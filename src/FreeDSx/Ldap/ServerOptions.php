@@ -114,7 +114,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
      * @param NetworkConfig $networkConfig Listener and TLS settings; defaults to a plaintext listener on 0.0.0.0:389.
      * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
-     * @param PasswordConfig $passwordConfig How passwords are governed and stored; defaults to enforcing no policy.
+     * @param PasswordConfig $passwordConfig How passwords are governed and stored; defaults to the standard policy.
      * @param SearchLimitsConfig $searchLimitsConfig The caps on searches; defaults to 1000 entries in 120 seconds.
      */
     public function __construct(

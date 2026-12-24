@@ -13,9 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
  * The password policy state a replica keeps locally for the accounts it binds.
@@ -47,6 +50,45 @@ trait ReplicaPasswordPolicyTestsTrait
         );
 
         // The correct password is now rejected: the replica enforces its local lock across connections.
+        $this->assertBind(
+            $lockme,
+            '12345',
+            false,
+        );
+    }
+
+    public function test_a_default_policy_changed_on_the_provider_applies_on_the_replica_without_a_restart(): void
+    {
+        $lockme = 'cn=lockme,ou=people,dc=foo,dc=bar';
+        $this->createServerProcess(
+            'tcp',
+            static::runnerArgs(),
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        self::assertNotNull($this->waitForReplica($lockme));
+
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::DefaultPasswordPolicy->value,
+            Change::replace(
+                'pwdMaxFailure',
+                '1',
+            ),
+        )));
+        self::assertSame(
+            '1',
+            $this->waitForReplicaConfigValue(
+                ConfigDn::DefaultPasswordPolicy->value,
+                'pwdMaxFailure',
+                '1',
+            ),
+        );
+
+        $this->assertBind(
+            $lockme,
+            'wrong',
+            false,
+        );
         $this->assertBind(
             $lockme,
             '12345',

@@ -32,7 +32,7 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
     private const RECORDING_MAX_FAILURE = 0;
 
     /**
-     * The lockout policy a provider forwards bind state under by default, which a replica mirrors.
+     * The lockout policy a provider merges forwarded bind state under, which a replica takes from it.
      *
      * @param non-negative-int $maxFailure
      */
@@ -155,7 +155,10 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $password->setPolicy(self::lockoutPolicy(self::RECORDING_MAX_FAILURE));
+        $password->setPolicy(match ($policy) {
+            PasswordPolicyMode::Lockout => self::lockoutPolicy(self::RECORDING_MAX_FAILURE),
+            PasswordPolicyMode::Standard => PasswordPolicy::standard(),
+        });
     }
 
     private function applyMinBcryptCost(

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -693,9 +694,11 @@ final class PasswordPolicyChangeGuardTest extends TestCase
                 [ClockInterface::class => $this->clock],
             ),
             new PasswordPolicyResolver(
-                $this->createMock(ReadBackendInterface::class),
-                null,
-                $policy,
+                $this->createStub(ReadBackendInterface::class),
+                new DefaultPolicySource(
+                    $this->createStub(ReadBackendInterface::class),
+                    $policy,
+                ),
             ),
             $this->context,
             $eventLogger,

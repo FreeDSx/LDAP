@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -41,10 +40,12 @@ final class PasswordConfigTest extends TestCase
         $this->subject->setMaxPasswordValues(0);
     }
 
-    public function test_no_password_policy_source_is_configured_by_default(): void
+    public function test_the_standard_policy_is_configured_by_default(): void
     {
-        self::assertNull($this->subject->getPolicy());
-        self::assertNull($this->subject->getDefaultPolicyDn());
+        self::assertEquals(
+            PasswordPolicy::standard(),
+            $this->subject->getPolicy(),
+        );
     }
 
     public function test_an_account_lock_is_not_reported_by_default(): void
@@ -96,16 +97,11 @@ final class PasswordConfigTest extends TestCase
         );
     }
 
-    public function test_the_default_policy_dn_is_retained(): void
+    public function test_a_server_can_be_given_no_policy(): void
     {
-        $dn = new Dn('cn=default,ou=policies,dc=example,dc=com');
+        $this->subject->setPolicy(null);
 
-        $this->subject->setDefaultPolicyDn($dn);
-
-        self::assertSame(
-            $dn,
-            $this->subject->getDefaultPolicyDn(),
-        );
+        self::assertNull($this->subject->getPolicy());
     }
 
     public function test_new_passwords_are_hashed_with_argon2id_at_7_mib_and_five_passes_by_default(): void

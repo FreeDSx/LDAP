@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -463,8 +464,10 @@ final class SaslBindPolicyEnforcerTest extends TestCase
             $this->backend,
             new PasswordPolicyResolver(
                 $this->backend,
-                null,
-                $policy,
+                new DefaultPolicySource(
+                    $this->backend,
+                    $policy,
+                ),
                 new GoverningSubentryResolver(
                     $this->backend,
                     new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),

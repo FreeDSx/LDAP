@@ -15,4 +15,9 @@ enum PasswordPolicyMode: string
      * Lockout on with no failure threshold, recording every bind's outcome without ever locking an account.
      */
     case Lockout = 'lockout';
+
+    /**
+     * The policy a server applies when it is configured with none.
+     */
+    case Standard = 'standard';
 }

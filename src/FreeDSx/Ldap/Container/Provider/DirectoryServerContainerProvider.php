@@ -210,6 +210,9 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNodeInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
@@ -361,10 +364,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
                 new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
             ),
+            DefaultPolicyGuard::class => static fn(Container $c): DefaultPolicyGuard => new DefaultPolicyGuard(
+                $c->get(ReadEntryInterface::class),
+                $c->get(RowLockableInterface::class),
+            ),
             ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
                 => new ServerOwnedEntryRules(
                     $c->get(SeededEntries::class),
                     $c->get(SharedEntryRules::class),
+                    $c->get(DefaultPolicyGuard::class),
                 ),
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
@@ -413,6 +421,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SharedConfigAdoptions::class => static fn(): SharedConfigAdoptions => new SharedConfigAdoptions(),
             ConfigEntryWriter::class => $this->makeConfigEntryWriter(...),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
+            DefaultPolicyInitializer::class => $this->makeDefaultPolicyInitializer(...),
             SeededEntryInitializer::class => $this->makeSeededEntryInitializer(...),
             OwnNodeInitializer::class => $this->makeOwnNodeInitializer(...),
             DataSyncMarker::class => static fn(Container $c): DataSyncMarker => new DataSyncMarker(
@@ -743,7 +752,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ReplayedPasswordResetHandler(
             $container->get(ReadBackendInterface::class),
             $container->get(WriteOperationDispatcher::class),
-            $container->get(SeededEntries::class),
             $container->get(PasswordPolicyResolver::class),
             $container->get(PasswordChangeRecorder::class),
         );
@@ -853,6 +861,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DeleteEntryHandler(
             writes: $container->get(TransactionalEntryWrite::class),
             placement: $container->get(EntryPlacementGuard::class),
+            defaultPolicy: $container->get(DefaultPolicyGuard::class),
         );
     }
 
@@ -877,6 +886,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             locked: $container->get(LockedEntryAccess::class),
             subtree: $container->get(SubtreeEnumerator::class),
             storage: $container->get(WriteEntryInterface::class),
+            defaultPolicy: $container->get(DefaultPolicyGuard::class),
             changeRecorder: $this->changeRecorderFor($container),
         );
     }
@@ -943,6 +953,22 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ConfigContextBuilder::class),
             $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
+        );
+    }
+
+    private function makeDefaultPolicyInitializer(Container $container): DefaultPolicyInitializer
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new DefaultPolicyInitializer(
+            $container->get(ConfigEntryWriter::class),
+            $container->get(ReadEntryInterface::class),
+            $options->getPasswordConfig()->getPolicy(),
+            $container->get(DefaultPolicySource::class),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
         );
     }
 
@@ -1371,6 +1397,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             [new NamingContextKeyInitializer($container->get(NamingContextKeyStoreInterface::class))],
             [
                 $container->get(ConfigContextInitializer::class),
+                // Ahead of the settings that name it as the default, and never on a replica, which syncs both.
+                ...($options->getReplicationConfig()->isConsumer()
+                    ? []
+                    : [$container->get(DefaultPolicyInitializer::class)]),
                 $container->get(SeededEntryInitializer::class),
                 $container->get(OwnNodeInitializer::class),
                 $container->get(DataSyncMarkerInitializer::class),

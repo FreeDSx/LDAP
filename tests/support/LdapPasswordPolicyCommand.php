@@ -168,6 +168,7 @@ final class LdapPasswordPolicyCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
+            passwordConfig: TestServerOptions::withoutPolicy(),
         ))
             ->setSaslMechanisms(
                 ServerOptions::SASL_PLAIN,
@@ -207,7 +208,7 @@ final class LdapPasswordPolicyCommand extends Command
                 'title',
             )->forWrite()));
 
-        // Left unset for the subentry run, so any enforcement observed can only come from the DIT.
+        // The subentry run has no default, so any enforcement observed can only come from the subentry.
         if (!$useSubentries) {
             $options->getPasswordConfig()
                 // pwdMustChange is what makes the seeded pwdReset binding, per draft-behera-11 7.2.

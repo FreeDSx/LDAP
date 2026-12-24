@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 
@@ -105,6 +106,27 @@ readonly class SettingValues
         );
 
         return $value;
+    }
+
+    /**
+     * @throws InvalidArgumentException when the attribute holds anything but one DN
+     */
+    public function dn(string $attribute): ?Dn
+    {
+        $accepted = 'one DN';
+        $value = $this->single(
+            $attribute,
+            $accepted,
+        );
+
+        return match (true) {
+            $value === null => null,
+            Dn::isValid($value) => new Dn($value),
+            default => self::refuse(
+                $attribute,
+                $accepted,
+            ),
+        };
     }
 
     /**

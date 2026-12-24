@@ -148,6 +148,7 @@ final readonly class TransactionalEntryWrite
      * Removes the entry with it locked, so what is journaled is what was actually taken away.
      *
      * @param Closure(Entry): void $check Runs with the target loaded, to refuse the removal before it happens.
+     * @param list<Dn> $alsoLocked What the check reads, locked with the entry before anything is read.
      *
      * @throws OperationException
      */
@@ -155,6 +156,7 @@ final readonly class TransactionalEntryWrite
         Dn $dn,
         WriteContext $context,
         Closure $check,
+        array $alsoLocked = [],
     ): void {
         $this->locked->withEntry(
             $dn,
@@ -169,6 +171,7 @@ final readonly class TransactionalEntryWrite
                 );
             },
             EntryProjection::forRemoval($context->controlEvaluator()?->inspectsEntry() === true),
+            $alsoLocked,
         );
     }
 

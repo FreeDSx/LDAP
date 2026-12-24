@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -122,8 +123,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                     new PasswordGenerator(
                         new PasswordPolicyResolver(
                             $this->mockBackend,
-                            null,
-                            null,
+                            new DefaultPolicySource($this->mockBackend),
                         ),
                         512,
                     ),

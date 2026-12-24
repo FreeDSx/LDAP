@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordReplacement;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetEntry;
@@ -266,13 +267,14 @@ final class PasswordReplacementTest extends TestCase
 
     private function replacement(bool $isProtected = true): PasswordReplacement
     {
+        $backend = $this->createStub(ReadBackendInterface::class);
+
         return new PasswordReplacement(
             new FixedPasswordStorageSelector($this->storage),
             new PasswordGenerator(
                 new PasswordPolicyResolver(
-                    $this->createStub(ReadBackendInterface::class),
-                    null,
-                    null,
+                    $backend,
+                    new DefaultPolicySource($backend),
                 ),
                 512,
             ),

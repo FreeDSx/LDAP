@@ -40,6 +40,9 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindSuccessRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -422,8 +425,12 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
         try {
             $this->authenticator(
                 null,
-                $this->notAPolicy(),
-                new Dn(self::NOT_A_POLICY_DN),
+                [
+                    ConfigDn::Password->value => Entry::fromArray(
+                        ConfigDn::Password->value,
+                        [PasswordSection::DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
+                    ),
+                ],
             )->authenticate(
                 'foo',
                 'wrong',
@@ -577,7 +584,6 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     private function authenticator(
         ?PasswordPolicy $policy,
         array $stored = [],
-        ?Dn $defaultPolicyDn = null,
         CredentialPolicyGateInterface $credentialPolicy = new NoCredentialPolicyGate(),
     ): PasswordPolicyAwareAuthenticator {
         $backend = $this->createMock(ReadBackendInterface::class);
@@ -623,8 +629,10 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             $backend,
             new PasswordPolicyResolver(
                 $backend,
-                $defaultPolicyDn,
-                $policy,
+                new DefaultPolicySource(
+                    $backend,
+                    $policy,
+                ),
             ),
             $guard,
             $credentialPolicy,

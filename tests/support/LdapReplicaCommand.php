@@ -15,7 +15,6 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
@@ -39,7 +38,6 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\Process;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AdministrationOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
-use Tests\Support\FreeDSx\Ldap\Server\Command\PasswordOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerOptionGroupInterface;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
@@ -355,7 +353,6 @@ final class LdapReplicaCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-            passwordConfig: (new PasswordConfig())->setPolicy(PasswordOptionGroup::lockoutPolicy()),
         ))
             // The only identity here allowed to read the replicated policy state.
             ->setManagerPassword(AuthOptionGroup::managerPassword())
@@ -473,7 +470,7 @@ final class LdapReplicaCommand extends Command
         $args = $input->getOption('keep-provider-db') === true
             ? ['--keep-db']
             : ['--seed=' . $seed];
-        // The manager registers this replica once the provider serves, under the lockout policy the replica applies.
+        // The manager registers this replica once the provider serves, under the lockout policy the replica takes from it.
         $args[] = '--manager';
         $args[] = '--lockout-policy';
         $args[] = '--deny-replica-forward=dc=other,dc=test';

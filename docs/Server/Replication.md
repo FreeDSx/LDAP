@@ -304,9 +304,9 @@ entryUUID, and replace every entry on their next full refresh from a provider wi
 
 ### Shared Configuration
 
-A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings and the registered nodes)
-whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A replica refuses every node's bind, as
-nodes bind only to their provider, and is not sent the nodes' passwords.
+A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings, the registered nodes and
+the password policies) whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A replica refuses
+every node's bind, as nodes bind only to their provider, and is not sent the nodes' passwords.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
 own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the
@@ -413,9 +413,9 @@ $aclRules = $myAclRules->prepend(OperationRule::deny(
 
 ### Password Policy
 
-With a password policy enabled on both the provider and the replica (`PasswordConfig::setPolicy(...)`), a replica
-applies the provider's lockout, expiry and grace state, and its bind failures and grace logins count across the whole
-cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
+A replica takes its [default policy](Password-Policy.md#the-default-policy) from the provider and ignores one set in its
+own options. It applies the provider's lockout, expiry and grace state, and its bind failures and grace logins count
+across the whole cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
 The default rules grant registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
 with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind connection rate limiting, as

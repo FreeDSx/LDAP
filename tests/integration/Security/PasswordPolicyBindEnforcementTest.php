@@ -36,8 +36,12 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -131,6 +135,35 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         self::assertSame(
             [2.0],
             $this->sleeper->durations,
+        );
+    }
+
+    public function test_the_standard_policy_delays_repeated_failures_alike_for_an_account_and_an_unknown_name(): void
+    {
+        $authenticator = $this->authenticatorFor(
+            $this->user(),
+            PasswordPolicy::standard(),
+        );
+        $delays = [];
+
+        foreach ([self::USER_DN, 'cn=nobody,dc=foo,dc=bar'] as $dn) {
+            $this->sleeper->durations = [];
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                $this->attemptBind(
+                    $authenticator,
+                    'wrong',
+                    $dn,
+                );
+            }
+            $delays[] = $this->sleeper->durations;
+        }
+
+        self::assertSame(
+            [
+                [2.0, 2.0, 2.0],
+                [2.0, 2.0, 2.0],
+            ],
+            $delays,
         );
     }
 
@@ -1480,8 +1513,10 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $this->backend,
             new PasswordPolicyResolver(
                 $this->backend,
-                null,
-                $policy,
+                new DefaultPolicySource(
+                    $this->backend,
+                    $policy,
+                ),
                 new GoverningSubentryResolver(
                     $this->backend,
                     new SubtreeSpecificationEvaluator($container->get(FilterEvaluatorInterface::class)),
@@ -1499,8 +1534,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     private function replicaAuthenticatorFor(PasswordPolicy $policy): PasswordPolicyAwareAuthenticator
     {
         $options = TestServerOptions::replicaOn(PdoConfig::forSqlite(':memory:'))
-            ->setLogger($this->logger)
-            ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
+            ->setLogger($this->logger);
         $container = KeyedNamingContexts::in(Container::forServer(
             $options,
             [ClockInterface::class => $this->clock],
@@ -1512,8 +1546,18 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $options->getReplicationConfig()->getId() ?? throw new RuntimeException('A replica has a node id.'),
             NodeRole::ReadOnly,
         );
+        $synced = [
+            Entry::fromArray(
+                ConfigDn::Password->value,
+                [PasswordSection::DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
+            ),
+            PolicyEntry::build(
+                ConfigDn::DefaultPasswordPolicy,
+                $policy,
+            ),
+        ];
 
-        foreach ([...$this->directoryHolding($this->user()), $node] as $entry) {
+        foreach ([...$this->directoryHolding($this->user()), $node, ...$synced] as $entry) {
             $writes->store(EntryFixture::withUuid($entry));
         }
 

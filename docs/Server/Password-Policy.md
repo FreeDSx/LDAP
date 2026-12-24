@@ -2,9 +2,10 @@ Password Policy
 ================
 
 * [Overview](#overview)
-* [Enabling Password Policy](#enabling-password-policy)
+* [The Default Policy](#the-default-policy)
+    * [Choosing Another Default](#choosing-another-default)
 * [Defining a Policy](#defining-a-policy)
-    * [In Memory](#in-memory)
+    * [In PHP](#in-php)
     * [In the Directory](#in-the-directory)
     * [Policy Resolution Order](#policy-resolution-order)
 * [Enforced Behaviours](#enforced-behaviours)
@@ -25,55 +26,115 @@ Password Policy
 
 ## Overview
 
-The server implements the password policy described in `draft-behera-ldap-password-policy-10`. When enabled it
-enforces policy across four paths:
+The server implements the password policy described in `draft-behera-ldap-password-policy-10`. It enforces policy
+across four paths:
 
 - **Simple bind** — account lockout, expiration, grace logins, the validity window, and the change-after-reset flag.
 - **SASL bind** — the same bind-time checks, applied once the identity is resolved.
 - **RFC 3062 Password Modify** — quality, history, minimum age, safe-modify, and self-service rules on the new password.
 - **Plain `ldapmodify` of `userPassword`** — the same change-time rules as the Password Modify extended operation.
 
-Policy is **opt-in**: nothing is enforced until a policy source is configured, except an administrator's
-[disable](#locking-and-unlocking-an-account) and the [validity window](#validity-window), which apply to every account.
+An administrator's [disable](#locking-and-unlocking-an-account) and the [validity window](#validity-window) apply to
+every account, whether or not a policy governs it.
 
-## Enabling Password Policy
+## The Default Policy
 
-Configure a policy on `ServerOptions`, either in memory or by pointing at a policy entry in the directory:
+Every account without a policy of its own is held to the default policy. It requires a password of at least 12
+characters and answers a wrong one after two seconds. It does not lock accounts, expire passwords or keep a history.
+
+The first start stores it as `cn=default,cn=password policies,cn=shared`. From then on the directory owns it, and the
+[manager](Access-Control.md#manager) changes it with a modify, which applies at once:
+
+```ldif
+dn: cn=default,cn=password policies,cn=shared
+changetype: modify
+replace: pwdMinLength
+pwdMinLength: 8
+-
+```
+
+This one also locks an account for five minutes after 20 failures:
+
+```ldif
+dn: cn=default,cn=password policies,cn=shared
+changetype: modify
+replace: pwdLockout
+pwdLockout: TRUE
+-
+replace: pwdMaxFailure
+pwdMaxFailure: 20
+-
+replace: pwdLockoutDuration
+pwdLockoutDuration: 300
+-
+```
+
+To have the first start store another policy, set it on the `PasswordConfig`. `PasswordPolicy::standard()` takes any of
+the [rules](#in-php) and keeps the values above for whatever they leave out:
 
 ```php
-use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 
-$passwordConfig = (new PasswordConfig())
-    ->setPolicy(new PasswordPolicy(
-        quality: new PasswordQualityRules(minLength: 8),
-        lockout: new PasswordLockoutRules(
-            enabled: true,
-            duration: 300,
-            maxFailure: 5,
-        ),
-    ));
+$policy = PasswordPolicy::standard(
+    quality: new PasswordQualityRules(minLength: 8),
+    lockout: new PasswordLockoutRules(
+        enabled: true,
+        duration: 300,
+        maxFailure: 20,
+    ),
+);
 
-$ldap = new LdapServer(new ServerOptions(
+$options = new ServerOptions(
     $databaseConfig,
-    passwordConfig: $passwordConfig,
-));
+    passwordConfig: (new PasswordConfig())->setPolicy($policy),
+);
 ```
 
-Password policy is active when either `setPolicy()` or `setDefaultPolicyDn()` has been set on the `PasswordConfig`.
-The policy schema (the `pwdPolicy` auxiliary class and the `pwd*` attribute types) is part of the default server schema
-and is loaded whether or not a policy is active.
+To start from no limits instead, build a [`PasswordPolicy`](#in-php) of your own.
+
+`setPolicy(null)` stores no default, but a later start without it then stores one. To stay without a default, clear it in
+the directory instead:
+
+```ldif
+dn: cn=password,cn=shared
+changetype: modify
+replace: freeDSxPasswordDefaultPolicy
+-
+```
+
+### Choosing Another Default
+
+`freeDSxPasswordDefaultPolicy` on `cn=password,cn=shared` names the default. The manager can add policies directly
+beneath `cn=password policies,cn=shared` and name one of them there. The policy it names cannot be deleted. If it cannot
+be read, the server logs `ldap.password_policy.unreadable` and refuses the binds it governs until that is corrected.
+
+```ldif
+dn: cn=staff,cn=password policies,cn=shared
+changetype: add
+objectClass: freeDSxServerConfig
+objectClass: pwdPolicy
+cn: staff
+pwdAttribute: userPassword
+pwdCheckQuality: 1
+pwdMinLength: 14
+
+dn: cn=password,cn=shared
+changetype: modify
+replace: freeDSxPasswordDefaultPolicy
+freeDSxPasswordDefaultPolicy: cn=staff,cn=password policies,cn=shared
+-
+```
 
 ## Defining a Policy
 
-### In Memory
+### In PHP
 
-A `PasswordPolicy` is composed of four rule groups and can be composed directly in code and set in the server options.
-Every field is nullable. A `null` field means "unspecified" and is treated as "no limit".
+A `PasswordPolicy` is composed of four rule groups. Set in the server options, it is what the first start stores as the
+[default](#the-default-policy). Every field is nullable. A `null` field means "unspecified" and is treated as "no limit".
 
 ```php
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -114,15 +175,14 @@ $policy = new PasswordPolicy(
 
 ### In the Directory
 
-A policy can instead live in the DIT as an entry carrying the `pwdPolicy` object class. The only required attribute
-is `pwdAttribute`:
+A policy is an entry carrying the `pwdPolicy` object class. The only required attribute is `pwdAttribute`:
 
 ```ldif
-dn: cn=default,ou=policies,dc=example,dc=com
+dn: cn=contractors,ou=policies,dc=example,dc=com
 objectClass: top
 objectClass: device
 objectClass: pwdPolicy
-cn: default
+cn: contractors
 pwdAttribute: userPassword
 pwdMinLength: 8
 pwdInHistory: 5
@@ -135,22 +195,6 @@ pwdLockoutDuration: 300
 pwdFailureCountInterval: 900
 pwdMustChange: TRUE
 pwdSafeModify: TRUE
-```
-
-Register it as the default:
-
-```php
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
-use FreeDSx\Ldap\ServerOptions;
-
-$passwordConfig = (new PasswordConfig())
-    ->setDefaultPolicyDn(new Dn('cn=default,ou=policies,dc=example,dc=com'));
-
-$options = new ServerOptions(
-    $databaseConfig,
-    passwordConfig: $passwordConfig,
-);
 ```
 
 To assign a policy to one user, set `freeDSxPasswordPolicy` on the user entry to the DN of a `pwdPolicy` entry. Deleting
@@ -194,8 +238,7 @@ For a given user the governing policy is resolved as:
 
 1. The `pwdPolicy` entry named by the user's `freeDSxPasswordPolicy` (if present).
 2. The nearest governing `pwdPolicy` subentry whose `subtreeSpecification` covers the user.
-3. The default DN from `PasswordConfig::setDefaultPolicyDn()` (if configured).
-4. The in-memory policy from `PasswordConfig::setPolicy()` (if configured).
+3. The [default policy](#the-default-policy) (if one is named).
 
 If none apply, then no policy is enforced for the user beyond an administrator's disable and the validity window.
 
@@ -205,8 +248,8 @@ To see which policy governs an entry, request `pwdPolicySubentry` by name:
 ldapsearch ... -b "cn=user,dc=example,dc=com" -s base "(objectClass=*)" pwdPolicySubentry
 ```
 
-It holds the DN of the policy, and is absent when no policy applies or the policy is the in-memory one. It is not part of
-`*` or `+`, and cannot be written or used in a filter. Under the default rules only the administrator can read it.
+It holds the DN of the policy, and is absent when no policy applies. It is not part of `*` or `+`, and cannot be written
+or used in a filter. Under the default rules only the administrator can read it.
 
 ## Enforced Behaviours
 
@@ -356,7 +399,7 @@ doubles with each subsequent failure, capped at `pwdMaxDelay`. A bind the policy
 account, or one outside its validity window) also waits `pwdMinDelay`, which keeps it from answering faster than a wrong
 password.
 
-Note: Either value unset or `0` disables the delay (the default).
+Note: Either value unset or `0` disables the delay.
 
 ### Idle Lockout
 

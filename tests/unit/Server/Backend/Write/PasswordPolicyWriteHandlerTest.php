@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -728,8 +729,10 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
             ),
             new PasswordPolicyResolver(
                 $this->backend,
-                null,
-                $policy,
+                new DefaultPolicySource(
+                    $this->backend,
+                    $policy,
+                ),
             ),
             $this->context,
             new EventLogger(null, EventLogPolicy::all()),

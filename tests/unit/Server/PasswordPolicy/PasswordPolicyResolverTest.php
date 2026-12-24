@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
@@ -46,7 +47,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     private const SUBENTRY_DN = 'cn=subentry-policy,ou=policies,dc=example,dc=com';
 
-    private const DEFAULT_DN = 'cn=default,ou=policies,dc=example,dc=com';
+    private const DEFAULT_DN = ConfigDn::DefaultPasswordPolicy->value;
 
     private const NOT_A_POLICY_DN = 'ou=policies,dc=example,dc=com';
 
@@ -61,44 +62,26 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_returns_null_when_no_source_configured(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
-        );
+        $resolver = $this->resolver();
 
         self::assertNull($resolver->resolveFor($this->userEntry()));
     }
 
-    public function test_falls_back_to_in_memory_policy_when_no_dn_configured(): void
+    public function test_the_initial_policy_applies_until_the_password_settings_are_stored(): void
     {
-        $fallback = new PasswordPolicy(quality: new PasswordQualityRules(minLength: 8));
+        $initial = new PasswordPolicy(quality: new PasswordQualityRules(minLength: 8));
 
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: $fallback,
-        );
+        $resolver = $this->resolver(initial: $initial);
 
         self::assertSame(
-            $fallback,
+            $initial,
             $resolver->resolveFor($this->userEntry()),
         );
     }
 
-    public function test_resolves_from_default_dn_when_user_has_no_subentry(): void
+    public function test_resolves_from_the_stored_default_when_user_has_no_subentry(): void
     {
-        $defaultEntry = $this->policyEntry(
-            self::DEFAULT_DN,
-            ['pwdMinLength' => '10'],
-        );
-        $backend = $this->backend([self::DEFAULT_DN => $defaultEntry]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
+        $resolver = $this->resolver($this->storedDefault(['pwdMinLength' => '10']));
 
         $resolved = $resolver->resolveFor($this->userEntry());
 
@@ -115,20 +98,10 @@ final class PasswordPolicyResolverTest extends TestCase
             self::SUBENTRY_DN,
             ['pwdMinLength' => '12'],
         );
-        $defaultEntry = $this->policyEntry(
-            self::DEFAULT_DN,
-            ['pwdMinLength' => '6'],
-        );
-        $backend = $this->backend([
+        $resolver = $this->resolver([
             self::SUBENTRY_DN => $subentryEntry,
-            self::DEFAULT_DN => $defaultEntry,
+            ...$this->storedDefault(['pwdMinLength' => '6']),
         ]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
 
         $resolved = $resolver->resolveFor(
             $this->userEntry(['freeDSxPasswordPolicy' => self::SUBENTRY_DN]),
@@ -191,20 +164,13 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_tagged_assignment_does_not_name_the_policy(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend([
-                self::SUBENTRY_DN => $this->policyEntry(
-                    self::SUBENTRY_DN,
-                    ['pwdMinLength' => '12'],
-                ),
-                self::DEFAULT_DN => $this->policyEntry(
-                    self::DEFAULT_DN,
-                    ['pwdMinLength' => '6'],
-                ),
-            ]),
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
+        $resolver = $this->resolver([
+            self::SUBENTRY_DN => $this->policyEntry(
+                self::SUBENTRY_DN,
+                ['pwdMinLength' => '12'],
+            ),
+            ...$this->storedDefault(['pwdMinLength' => '6']),
+        ]);
 
         $resolved = $resolver->resolveFor(
             $this->userEntry(['freeDSxPasswordPolicy;x-tag' => self::SUBENTRY_DN]),
@@ -218,19 +184,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_missing_subentry_dn_falls_through_to_default(): void
     {
-        $defaultEntry = $this->policyEntry(
-            self::DEFAULT_DN,
-            ['pwdMinLength' => '6'],
-        );
-        $backend = $this->backend([
-            self::DEFAULT_DN => $defaultEntry,
-        ]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
+        $resolver = $this->resolver($this->storedDefault(['pwdMinLength' => '6']));
 
         $resolved = $resolver->resolveFor(
             $this->userEntry(['freeDSxPasswordPolicy' => 'cn=missing,ou=policies,dc=example,dc=com']),
@@ -248,17 +202,7 @@ final class PasswordPolicyResolverTest extends TestCase
      */
     public function test_each_resolution_re_reads_the_policy_entry(): void
     {
-        $defaultEntry = $this->policyEntry(
-            self::DEFAULT_DN,
-            ['pwdMinLength' => '6'],
-        );
-        $backend = $this->backend([self::DEFAULT_DN => $defaultEntry]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
+        $resolver = $this->resolver($this->storedDefault(['pwdMinLength' => '6']));
 
         $resolver->resolveFor($this->userEntry());
         $resolver->resolveFor($this->userEntry());
@@ -272,12 +216,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_resolves_from_a_governing_subentry_when_the_user_has_no_pointer(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
-            subentries: $this->governedBy(['pwdMinLength' => '9']),
-        );
+        $resolver = $this->resolver(subentries: $this->governedBy(['pwdMinLength' => '9']));
 
         $resolved = $resolver->resolveFor($this->userEntry());
 
@@ -290,17 +229,13 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_the_user_pointer_outranks_a_governing_subentry(): void
     {
-        $backend = $this->backend([
-            self::SUBENTRY_DN => $this->policyEntry(
-                self::SUBENTRY_DN,
-                ['pwdMinLength' => '12'],
-            ),
-        ]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
+        $resolver = $this->resolver(
+            [
+                self::SUBENTRY_DN => $this->policyEntry(
+                    self::SUBENTRY_DN,
+                    ['pwdMinLength' => '12'],
+                ),
+            ],
             subentries: $this->governedBy(['pwdMinLength' => '9']),
         );
 
@@ -315,19 +250,10 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
-    public function test_a_governing_subentry_outranks_the_default_dn(): void
+    public function test_a_governing_subentry_outranks_the_default(): void
     {
-        $backend = $this->backend([
-            self::DEFAULT_DN => $this->policyEntry(
-                self::DEFAULT_DN,
-                ['pwdMinLength' => '6'],
-            ),
-        ]);
-
-        $resolver = new PasswordPolicyResolver(
-            $backend,
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
+        $resolver = $this->resolver(
+            $this->storedDefault(['pwdMinLength' => '6']),
             subentries: $this->governedBy(['pwdMinLength' => '9']),
         );
 
@@ -342,12 +268,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_governing_subentry_without_a_policy_class_is_ignored(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
-            subentries: $this->governedBy(policyClass: false),
-        );
+        $resolver = $this->resolver(subentries: $this->governedBy(policyClass: false));
 
         self::assertNull($resolver->resolveFor($this->userEntry()));
     }
@@ -365,12 +286,7 @@ final class PasswordPolicyResolverTest extends TestCase
             ),
             $this->fromContainer(AttributeTypeSpelling::class),
         );
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
-            subentries: $subentries,
-        );
+        $resolver = $this->resolver(subentries: $subentries);
 
         $resolved = $resolver->resolveForUnknownName(
             'cn=' . str_repeat(
@@ -384,8 +300,8 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_pointer_to_an_entry_that_is_not_a_policy_is_unreadable(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend([
+        $resolver = $this->resolver(
+            [
                 self::SUBENTRY_DN => Entry::fromArray(
                     self::SUBENTRY_DN,
                     [
@@ -393,9 +309,8 @@ final class PasswordPolicyResolverTest extends TestCase
                         'pwdAttribute' => 'userPassword',
                     ],
                 ),
-            ]),
-            defaultPolicyDn: null,
-            inMemoryFallback: new PasswordPolicy(),
+            ],
+            new PasswordPolicy(),
         );
 
         $this->assertUnreadable(
@@ -406,15 +321,14 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_pointer_to_a_policy_without_its_password_attribute_is_unreadable(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend([
+        $resolver = $this->resolver(
+            [
                 self::SUBENTRY_DN => Entry::fromArray(
                     self::SUBENTRY_DN,
                     ['objectClass' => PasswordPolicyOid::NAME_PWD_POLICY],
                 ),
-            ]),
-            defaultPolicyDn: null,
-            inMemoryFallback: new PasswordPolicy(),
+            ],
+            new PasswordPolicy(),
         );
 
         $unreadable = $this->assertUnreadable(
@@ -428,17 +342,11 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
-    public function test_a_default_dn_naming_an_entry_that_is_not_a_policy_is_unreadable(): void
+    public function test_a_default_naming_an_entry_that_is_not_a_policy_is_unreadable(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend([
-                self::DEFAULT_DN => Entry::fromArray(
-                    self::DEFAULT_DN,
-                    ['objectClass' => 'organizationalUnit'],
-                ),
-            ]),
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: new PasswordPolicy(),
+        $resolver = $this->resolver(
+            $this->storedDefault(['objectClass' => 'organizationalUnit']),
+            new PasswordPolicy(),
         );
 
         $this->assertUnreadable(
@@ -449,10 +357,8 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_governing_policy_subentry_without_its_password_attribute_is_unreadable(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: new PasswordPolicy(),
+        $resolver = $this->resolver(
+            initial: new PasswordPolicy(),
             subentries: $this->governedBy(pwdAttribute: false),
         );
 
@@ -464,10 +370,8 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_a_governing_subentry_whose_specification_cannot_be_parsed_is_unreadable(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: new PasswordPolicy(),
+        $resolver = $this->resolver(
+            initial: new PasswordPolicy(),
             subentries: $this->governedBy(specification: '{ nonsense "ou=people" }'),
         );
 
@@ -479,10 +383,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_an_unparsable_subentry_without_a_policy_class_is_ignored(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
+        $resolver = $this->resolver(
             subentries: $this->governedBy(
                 policyClass: false,
                 specification: '{ nonsense "ou=people" }',
@@ -494,15 +395,9 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_an_unreadable_default_applies_no_policy_to_a_name_that_resolves_to_nothing(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend([
-                self::DEFAULT_DN => Entry::fromArray(
-                    self::DEFAULT_DN,
-                    ['objectClass' => 'organizationalUnit'],
-                ),
-            ]),
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: new PasswordPolicy(),
+        $resolver = $this->resolver(
+            $this->storedDefault(['objectClass' => 'organizationalUnit']),
+            new PasswordPolicy(),
         );
 
         self::assertNull($resolver->resolveDefault());
@@ -510,32 +405,28 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_an_unknown_name_that_is_not_a_dn_takes_the_default_policy(): void
     {
-        $fallback = new PasswordPolicy();
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: $fallback,
+        $default = new PasswordPolicy();
+        $resolver = $this->resolver(
+            initial: $default,
             subentries: $this->governedBy(['pwdMinLength' => '9']),
         );
 
         self::assertSame(
-            $fallback,
+            $default,
             $resolver->resolveForUnknownName('=nobody,dc=example,dc=com'),
         );
     }
 
     public function test_an_unknown_dn_under_an_unreadable_subentry_policy_takes_the_default_policy(): void
     {
-        $fallback = new PasswordPolicy();
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: $fallback,
+        $default = new PasswordPolicy();
+        $resolver = $this->resolver(
+            initial: $default,
             subentries: $this->governedBy(pwdAttribute: false),
         );
 
         self::assertSame(
-            $fallback,
+            $default,
             $resolver->resolveForUnknownName(self::UNKNOWN_DN),
         );
     }
@@ -596,12 +487,7 @@ final class PasswordPolicyResolverTest extends TestCase
 
     public function test_an_unreadable_subentry_policy_is_still_the_governing_dn(): void
     {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: null,
-            subentries: $this->governedBy(pwdAttribute: false),
-        );
+        $resolver = $this->resolver(subentries: $this->governedBy(pwdAttribute: false));
 
         self::assertSame(
             'cn=policy,dc=example,dc=com',
@@ -609,15 +495,44 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
-    public function test_a_policy_set_in_memory_has_no_governing_dn(): void
-    {
-        $resolver = new PasswordPolicyResolver(
-            $this->backend(),
-            defaultPolicyDn: null,
-            inMemoryFallback: new PasswordPolicy(),
-        );
+    /**
+     * @param array<string, Entry> $entries
+     */
+    private function resolver(
+        array $entries = [],
+        ?PasswordPolicy $initial = null,
+        ?GoverningSubentryResolver $subentries = null,
+    ): PasswordPolicyResolver {
+        $backend = $this->backend($entries);
 
-        self::assertNull($resolver->governingDn($this->userEntry()));
+        return new PasswordPolicyResolver(
+            $backend,
+            new DefaultPolicySource(
+                $backend,
+                $initial,
+            ),
+            $subentries,
+        );
+    }
+
+    /**
+     * The password settings and the policy they name as the default.
+     *
+     * @param array<string, string> $attributes
+     * @return array<string, Entry>
+     */
+    private function storedDefault(array $attributes): array
+    {
+        return [
+            ConfigDn::Password->value => Entry::fromArray(
+                ConfigDn::Password->value,
+                ['freeDSxPasswordDefaultPolicy' => self::DEFAULT_DN],
+            ),
+            self::DEFAULT_DN => $this->policyEntry(
+                self::DEFAULT_DN,
+                $attributes,
+            ),
+        ];
     }
 
     /**
@@ -695,9 +610,9 @@ final class PasswordPolicyResolverTest extends TestCase
             self::NODE_POLICY_DN => '7',
             ConfigDn::ManagerPolicy->value => '9',
             self::SUBENTRY_DN => '12',
-            self::DEFAULT_DN => '6',
         ];
         $entries = [
+            ...$this->storedDefault(['pwdMinLength' => '6']),
             self::NOT_A_POLICY_DN => Entry::fromArray(
                 self::NOT_A_POLICY_DN,
                 ['objectClass' => 'organizationalUnit'],
@@ -710,11 +625,7 @@ final class PasswordPolicyResolverTest extends TestCase
             );
         }
 
-        return new PasswordPolicyResolver(
-            $this->backend($entries),
-            defaultPolicyDn: new Dn(self::DEFAULT_DN),
-            inMemoryFallback: null,
-        );
+        return $this->resolver($entries);
     }
 
     /**
@@ -737,10 +648,10 @@ final class PasswordPolicyResolverTest extends TestCase
     ): Entry {
         return Entry::fromArray(
             $dn,
-            [
+            $extra + [
                 'objectClass' => PasswordPolicyOid::NAME_PWD_POLICY,
                 'pwdAttribute' => 'userPassword',
-            ] + $extra,
+            ],
         );
     }
 

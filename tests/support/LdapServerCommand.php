@@ -24,6 +24,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\SearchLimitOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\StorageOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class LdapServerCommand extends Command
 {
@@ -62,10 +63,13 @@ final class LdapServerCommand extends Command
 
     private function makeServerOptions(): ServerOptions
     {
-        return (new ServerOptions(new DatabaseConfig(
-            new InMemoryStorageConfig(),
-            self::NAMING_CONTEXTS,
-        )))->setAdministrators(Subject::dn(self::ADMIN_DN));
+        return (new ServerOptions(
+            new DatabaseConfig(
+                new InMemoryStorageConfig(),
+                self::NAMING_CONTEXTS,
+            ),
+            passwordConfig: TestServerOptions::withoutPolicy(),
+        ))->setAdministrators(Subject::dn(self::ADMIN_DN));
     }
 
     private function launcher(): ServerLauncher

@@ -1294,11 +1294,12 @@ that the stored value wins, and a start configured differently logs `server.conf
 does. A stored value the server cannot read stops it from starting; repair it by replaying a modify with
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
 
-The server owns two trees. `cn=shared` holds these settings and the [registered nodes](#registered-nodes), and a
-provider sends it to the nodes that [sync it](Replication.md#access-control). `cn=config` holds the manager and the
-system password policies, and stays with each server. Only the manager can read or change either tree, and only nodes
-can be added to or deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory)
-without a base DN, and nothing in them can currently be used within a linked attribute. A
+The server owns two trees. `cn=shared` holds these settings, the [registered nodes](#registered-nodes) and the
+[default password policy](Password-Policy.md#the-default-policy), and a provider sends it to the nodes that
+[sync it](Replication.md#access-control). `cn=config` holds the manager and the system password policies, and stays with
+each server. Only the manager can read or change either tree, and only nodes and password policies can be added to or
+deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and
+nothing in them can currently be used within a linked attribute. A
 [replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
 its own options, and refers a change to it there.
 
@@ -1354,9 +1355,9 @@ neither TLS nor a unix socket, since no connection could then satisfy it, the ma
 
 ### Stored Password Settings
 
-How `userPassword` values may be written, what a refused bind reports and how often a successful bind is recorded are
-stored in `cn=password,cn=shared`. The password policy itself, its default DN, the quality checker and the
-hashing settings stay in PHP.
+How `userPassword` values may be written, what a refused bind reports, how often a successful bind is recorded and
+which password policy is the default are stored in `cn=password,cn=shared`. The quality checker and the hashing settings
+stay in PHP.
 
 ```ldif
 dn: cn=password,cn=shared
@@ -1372,6 +1373,7 @@ freeDSxPasswordReportAccountLock: TRUE
 | `freeDSxPasswordReportAccountLock`    | [setReportAccountLock](#passwordconfigsetreportaccountlock)             |
 | `freeDSxPasswordMaxValues`            | [setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)             |
 | `freeDSxPasswordLastSuccessPrecision` | [setLastSuccessPrecision](#passwordconfigsetlastsuccessprecision)       |
+| `freeDSxPasswordDefaultPolicy`        | the [default password policy](Password-Policy.md#the-default-policy)    |
 
 The first two hold `TRUE` or `FALSE`, `freeDSxPasswordMaxValues` a whole number of one or more, and
 `freeDSxPasswordLastSuccessPrecision` a whole number of zero or more. A value that is not a boolean or an integer is

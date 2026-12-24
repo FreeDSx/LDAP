@@ -42,23 +42,21 @@ final readonly class PasswordPolicy
     ) {}
 
     /**
-     * The policy a server starts with unless given another: a minimum length and a delay on each wrong password.
-     *
-     * @param int<0, max> $minLength
+     * The policy a server starts with unless given another, keeping its own value for each one the given rules leave null.
      */
-    public static function standard(int $minLength = 12): self
-    {
+    public static function standard(
+        PasswordQualityRules $quality = new PasswordQualityRules(),
+        PasswordChangeRules $change = new PasswordChangeRules(),
+        PasswordExpirationRules $expiration = new PasswordExpirationRules(),
+        PasswordLockoutRules $lockout = new PasswordLockoutRules(),
+        ?PasswordStorageScheme $storageScheme = null,
+    ): self {
         return new self(
-            quality: new PasswordQualityRules(
-                minLength: $minLength,
-                checkQuality: 1,
-            ),
-            // Equal, as an unknown name always waits the first delay and a growing one would tell a real account apart.
-            lockout: new PasswordLockoutRules(
-                enabled: false,
-                minDelay: 2,
-                maxDelay: 2,
-            ),
+            quality: self::standardQuality($quality),
+            change: $change,
+            expiration: $expiration,
+            lockout: self::standardLockout($lockout),
+            storageScheme: $storageScheme,
         );
     }
 
@@ -86,6 +84,32 @@ final readonly class PasswordPolicy
             expiration: self::readExpiration($entry),
             lockout: self::readLockout($entry),
             storageScheme: self::readStorageScheme($entry),
+        );
+    }
+
+    private static function standardQuality(PasswordQualityRules $given): PasswordQualityRules
+    {
+        return new PasswordQualityRules(
+            minLength: $given->minLength ?? 12,
+            maxLength: $given->maxLength,
+            inHistory: $given->inHistory,
+            checkQuality: $given->checkQuality ?? 1,
+        );
+    }
+
+    private static function standardLockout(PasswordLockoutRules $given): PasswordLockoutRules
+    {
+        $minDelay = $given->minDelay ?? 2;
+
+        return new PasswordLockoutRules(
+            enabled: $given->enabled ?? false,
+            duration: $given->duration,
+            maxFailure: $given->maxFailure,
+            failureCountInterval: $given->failureCountInterval,
+            maxRecordedFailure: $given->maxRecordedFailure,
+            minDelay: $minDelay,
+            // Equal, as an unknown name always waits the first delay and a growing one would tell a real account apart.
+            maxDelay: $given->maxDelay ?? $minDelay,
         );
     }
 

@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryPlacementGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\LockedEntryAccess;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\SubtreeDelete\SubtreeChunkRemover;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -586,6 +587,7 @@ final class DeleteSubtreeHandlerTest extends TestCase
                 $this->graph->get(LockedEntryAccess::class),
                 $subtree ?? $this->graph->get(SubtreeEnumerator::class),
                 $this->graph->get(WriteEntryInterface::class),
+                $this->graph->get(DefaultPolicyGuard::class),
             ),
             eventLogger: $eventLogger,
             sleeper: $sleeper,

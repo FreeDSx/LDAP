@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -47,8 +48,40 @@ final class PasswordSectionTest extends TestCase
                 'freeDSxPasswordReportAccountLock',
                 'freeDSxPasswordMaxValues',
                 'freeDSxPasswordLastSuccessPrecision',
+                'freeDSxPasswordDefaultPolicy',
             ],
             $this->subject->settings(),
+        );
+    }
+
+    public function test_the_seed_names_the_default_policy_only_when_one_is_configured(): void
+    {
+        $options = TestServerOptions::defaults();
+        $without = $this->subject->seed($options);
+
+        $options->getPasswordConfig()->setPolicy(PasswordPolicy::standard());
+
+        self::assertSame(
+            [null, [ConfigDn::DefaultPasswordPolicy->value]],
+            [
+                $without->get(PasswordSection::DEFAULT_POLICY)?->getValues(),
+                $this->subject->seed($options)->get(PasswordSection::DEFAULT_POLICY)?->getValues(),
+            ],
+        );
+    }
+
+    public function test_the_default_policy_is_read_from_the_entry(): void
+    {
+        $default = 'cn=staff,' . ConfigDn::PasswordPolicies->value;
+
+        self::assertSame(
+            [$default, null],
+            [
+                PasswordSection::defaultPolicyOf($this->passwordEntry([
+                    PasswordSection::DEFAULT_POLICY => [$default],
+                ]))?->toString(),
+                PasswordSection::defaultPolicyOf($this->passwordEntry([])),
+            ],
         );
     }
 
@@ -165,6 +198,14 @@ final class PasswordSectionTest extends TestCase
         yield 'two booleans' => [
             ['freeDSxPasswordReportAccountLock' => ['TRUE', 'FALSE']],
             'freeDSxPasswordReportAccountLock',
+        ];
+        yield 'a default policy outside the shared policies' => [
+            [PasswordSection::DEFAULT_POLICY => ['cn=policy,dc=foo,dc=bar']],
+            PasswordSection::DEFAULT_POLICY,
+        ];
+        yield 'a default policy naming the container' => [
+            [PasswordSection::DEFAULT_POLICY => [ConfigDn::PasswordPolicies->value]],
+            PasswordSection::DEFAULT_POLICY,
         ];
         yield 'a maximum of zero' => [
             ['freeDSxPasswordMaxValues' => ['0']],

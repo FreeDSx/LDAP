@@ -28,7 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
@@ -87,7 +87,8 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         );
         $graph->get(ConfigContextInitializer::class)->initialize();
         $graph->get(SeededEntryInitializer::class)->initialize();
-        $this->storeManagerWith(
+        $this->storeWith(
+            ConfigDn::Manager,
             'pwdAccountLockedTime',
             self::LOCKED_AT,
         );
@@ -101,7 +102,6 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         $this->subject = new ReplayedPasswordResetHandler(
             $graph->get(ReadBackendInterface::class),
             $writes,
-            $graph->get(SeededEntries::class),
             $graph->get(PasswordPolicyResolver::class),
             new PasswordChangeRecorder(FrozenClock::fromString('2026-12-10 12:00:00')),
         );
@@ -247,8 +247,13 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         );
     }
 
-    public function test_a_seeded_entry_no_policy_governs_passes_through_unchanged(): void
+    public function test_a_seeded_entry_other_than_the_manager_passes_through_while_the_default_policy_is_missing(): void
     {
+        $this->storeWith(
+            ConfigDn::Password,
+            PasswordSection::DEFAULT_POLICY,
+            ConfigDn::DefaultPasswordPolicy->value,
+        );
         $request = new UpdateCommand(
             ConfigDn::Limits->dn(),
             [Change::replace(
@@ -301,14 +306,15 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
         return $this->handled;
     }
 
-    private function storeManagerWith(
+    private function storeWith(
+        ConfigDn $dn,
         string $attribute,
         string $value,
     ): void {
-        $manager = $this->storage->find(ConfigDn::Manager->dn()->normalize());
-        self::assertNotNull($manager);
+        $entry = $this->storage->find($dn->dn()->normalize());
+        self::assertNotNull($entry);
 
-        $this->storage->store($manager->set(
+        $this->storage->store($entry->set(
             $attribute,
             $value,
         ));

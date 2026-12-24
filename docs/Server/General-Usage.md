@@ -268,8 +268,8 @@ the running options untouched until the reload succeeds.
 **What reloads.** Anything resolved per connection:
 
 * **Authorization:** access control rules and privileged controls
-* **Schema and validation:** schema, validation mode, and password policy. A change to how stored values are indexed
-  still needs a [reindex](Database-Schema.md#rebuilding-the-indexes)
+* **Schema and validation:** schema and validation mode. A change to how stored values are indexed still needs a
+  [reindex](Database-Schema.md#rebuilding-the-indexes)
 * **Limits and logging:** search limits, logger, and event-log policy
 * **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication settings read from the
   directory (see [Stored Auth Settings](Configuration.md#stored-auth-settings))
@@ -752,8 +752,9 @@ The optional second argument is a `ReplayOptions`:
 Operational attributes (`entryUUID`, `createTimestamp`, etc.) are preserved. So `dump()` then `seed()` restores the
 entries exactly as they were, since seeding keeps the ones its source supplies rather than stamping new. A dump with no
 base DN leaves out `cn=config` and `cn=shared`. The server rebuilds them from its configuration when it starts.
-Settings changed in the directory then go back to the configured ones and must be changed again after a restore, and
-every [registered node](Configuration.md#registered-nodes) but the provider itself must be registered again (see
+Settings changed in the directory then go back to the configured ones and must be changed again after a restore. Each
+password policy added to `cn=shared` must be added again, and every
+[registered node](Configuration.md#registered-nodes) but the provider itself must be registered again (see
 [Directory Stored Configuration](Configuration.md#directory-stored-configuration)).
 
 **Note**: Running dump on a directory that is not being written to produces the best results. A move during the dump can

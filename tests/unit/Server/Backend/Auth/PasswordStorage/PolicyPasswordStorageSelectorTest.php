@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PolicyPasswordStorageSelect
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use PHPUnit\Framework\TestCase;
@@ -91,12 +92,16 @@ final class PolicyPasswordStorageSelectorTest extends TestCase
 
     private function selectorFor(?PasswordPolicy $governing): PolicyPasswordStorageSelector
     {
+        $backend = $this->createStub(ReadBackendInterface::class);
+
         return new PolicyPasswordStorageSelector(
             $this->services,
             new PasswordPolicyResolver(
-                $this->createMock(ReadBackendInterface::class),
-                null,
-                $governing,
+                $backend,
+                new DefaultPolicySource(
+                    $backend,
+                    $governing,
+                ),
             ),
         );
     }

@@ -25,7 +25,10 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,7 +37,7 @@ use PHPUnit\Framework\TestCase;
 
 final class EffectivePolicyAttributeTest extends TestCase
 {
-    private const POLICY_DN = 'cn=default,dc=example,dc=com';
+    private const POLICY_DN = ConfigDn::DefaultPasswordPolicy->value;
 
     private const USER_DN = 'cn=user,dc=example,dc=com';
 
@@ -61,8 +64,10 @@ final class EffectivePolicyAttributeTest extends TestCase
             $this->backend,
             new PasswordPolicyResolver(
                 $this->backend,
-                defaultPolicyDn: new Dn(self::POLICY_DN),
-                inMemoryFallback: null,
+                new DefaultPolicySource(
+                    $this->createStub(ReadBackendInterface::class),
+                    new PasswordPolicy(),
+                ),
             ),
             $accessControl,
         );

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\QualityCheck\DefaultPasswordQualityChecker;
@@ -34,9 +33,7 @@ final class PasswordConfig
 
     public const DEFAULT_LAST_SUCCESS_PRECISION = 60;
 
-    private ?PasswordPolicy $policy = null;
-
-    private ?Dn $defaultPolicyDn = null;
+    private ?PasswordPolicy $policy;
 
     private PasswordStorage $storage;
 
@@ -62,6 +59,7 @@ final class PasswordConfig
     ) {
         self::assertMaxPasswordValues($maxPasswordValues);
         $this->storage = $storage ?? PasswordStorage::argon2id();
+        $this->policy = PasswordPolicy::standard();
     }
 
     public function __clone()
@@ -70,7 +68,7 @@ final class PasswordConfig
     }
 
     /**
-     * In-memory fallback policy applied to users that do not resolve a pwdPolicy entry from the DIT.
+     * The default policy first stored for the server, after which the directory owns it; null stores none.
      */
     public function getPolicy(): ?PasswordPolicy
     {
@@ -80,21 +78,6 @@ final class PasswordConfig
     public function setPolicy(?PasswordPolicy $policy): self
     {
         $this->policy = $policy;
-
-        return $this;
-    }
-
-    /**
-     * DN of the default pwdPolicy entry used when a user is assigned no policy of its own.
-     */
-    public function getDefaultPolicyDn(): ?Dn
-    {
-        return $this->defaultPolicyDn;
-    }
-
-    public function setDefaultPolicyDn(?Dn $dn): self
-    {
-        $this->defaultPolicyDn = $dn;
 
         return $this;
     }

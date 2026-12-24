@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -1303,8 +1304,10 @@ final class PasswordModifyServiceTest extends TestCase
         );
         $policies = new PasswordPolicyResolver(
             $this->backend,
-            null,
-            $policy,
+            new DefaultPolicySource(
+                $this->createStub(ReadBackendInterface::class),
+                $policy,
+            ),
         );
         $changeGuard = new PasswordPolicyChangeGuard(
             $this->fromContainer(PasswordChangeConstraintChain::class),
