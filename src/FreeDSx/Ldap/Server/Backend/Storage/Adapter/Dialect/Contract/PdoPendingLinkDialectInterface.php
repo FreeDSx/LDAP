@@ -36,6 +36,13 @@ interface PdoPendingLinkDialectInterface
     public function queryInsertPending(int $count): string;
 
     /**
+     * Parks a copy of every link to one stored entry.
+     *
+     * Parameters: [target_lc_dn]
+     */
+    public function queryParkLinksTo(): string;
+
+    /**
      * Sets which of one owner's parked values back-links will count, those under any of $count attribute names.
      *
      * Parameters: [attr_name_lower per name, then owner_entry_id]

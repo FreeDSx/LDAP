@@ -204,6 +204,32 @@ corrected. The manager and registered nodes keep policies of their own.
 Under the default rules only the administrator can assign a policy, and an identity granted every attribute still
 cannot. To let another identity do it, put an [attribute rule](Access-Control.md#attribute-rules) for it first.
 
+A policy the manager keeps beneath `cn=password policies,cn=shared` is assigned the same way, and the administrator can
+do so without being able to read it. It cannot be deleted while a user is assigned it. To move its users to another
+policy first, search for them by the assignment:
+
+```php
+use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filters;
+
+$assigned = $ldap->paging(
+    Operations::search(
+        Filters::equal('freeDSxPasswordPolicy', 'cn=staff,cn=password policies,cn=shared'),
+        '1.1',
+    )->base('dc=example,dc=com'),
+);
+
+while ($assigned->hasEntries()) {
+    foreach ($assigned->getEntries() as $user) {
+        $ldap->sendAndReceive(Operations::modify(
+            $user->getDn(),
+            Change::replace('freeDSxPasswordPolicy', 'cn=contractors,cn=password policies,cn=shared'),
+        ));
+    }
+}
+```
+
 ### Subtree-Scoped Policies
 
 A policy can govern a branch of the directory rather than one entry at a time. Add a subentry that carries both

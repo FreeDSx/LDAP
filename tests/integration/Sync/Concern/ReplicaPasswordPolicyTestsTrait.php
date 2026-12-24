@@ -25,6 +25,10 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
  */
 trait ReplicaPasswordPolicyTestsTrait
 {
+    private const LOCKME_DN = 'cn=lockme,ou=people,dc=foo,dc=bar';
+
+    private const STRICT_DN = 'cn=strict,' . ConfigDn::PasswordPolicies->value;
+
     public function test_repeated_failed_binds_lock_the_account_locally_on_the_replica(): void
     {
         $lockme = 'cn=lockme,ou=people,dc=foo,dc=bar';
@@ -94,6 +98,31 @@ trait ReplicaPasswordPolicyTestsTrait
             '12345',
             false,
         );
+    }
+
+    public function test_a_shared_policy_recreated_and_reassigned_on_the_provider_governs_the_account_on_the_replica(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            static::runnerArgs(),
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $this->addStrictPolicyOnProvider();
+        $this->assignOnProvider('assigned');
+        self::assertNotNull($this->waitForReplicaConfig(self::STRICT_DN));
+
+        $this->writeToProvider(static function (LdapClient $provider): void {
+            $provider->sendAndReceive(Operations::modify(
+                self::LOCKME_DN,
+                Change::reset(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY),
+            ));
+        });
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->delete(self::STRICT_DN));
+        $this->addStrictPolicyOnProvider();
+        $this->assignOnProvider('reassigned');
+
+        $this->assertStrictPolicyLocksOnReplica('reassigned');
     }
 
     public function test_a_bind_on_the_replica_keeps_the_account_from_idling_until_max_idle_passes_since_it(): void
@@ -240,6 +269,87 @@ trait ReplicaPasswordPolicyTestsTrait
         $this->assertBind(
             $renamed,
             'secret',
+            false,
+        );
+    }
+
+    /**
+     * A policy locking after one failure, where the default allows two.
+     */
+    private function addStrictPolicyOnProvider(): void
+    {
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(Entry::fromArray(
+            self::STRICT_DN,
+            [
+                'objectClass' => ['freeDSxServerConfig', 'pwdPolicy'],
+                'cn' => 'strict',
+                'pwdAttribute' => 'userPassword',
+                'pwdLockout' => 'TRUE',
+                'pwdMaxFailure' => '1',
+            ],
+        )));
+    }
+
+    /**
+     * Assigns the policy, marking the account to tell when the replica has received the change.
+     */
+    private function assignOnProvider(string $marker): void
+    {
+        $this->writeToProvider(static function (LdapClient $provider) use ($marker): void {
+            $provider->sendAndReceive(Operations::modify(
+                self::LOCKME_DN,
+                Change::replace(
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                    self::STRICT_DN,
+                ),
+                Change::replace(
+                    'description',
+                    $marker,
+                ),
+            ));
+        });
+    }
+
+    private function assertStrictPolicyLocksOnReplica(string $marker): void
+    {
+        $uuid = $this->asProviderManager(static fn(LdapClient $manager): ?string => $manager->read(
+            self::STRICT_DN,
+            ['entryUUID'],
+        )?->get('entryUUID')?->firstValue());
+        self::assertIsString($uuid);
+
+        self::assertSame(
+            [
+                $uuid,
+                $marker,
+                self::STRICT_DN,
+            ],
+            [
+                $this->waitForReplicaConfigValue(
+                    self::STRICT_DN,
+                    'entryUUID',
+                    $uuid,
+                ),
+                $this->waitForReplicaConfigValue(
+                    self::LOCKME_DN,
+                    'description',
+                    $marker,
+                ),
+                $this->waitForReplicaConfigValue(
+                    self::LOCKME_DN,
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                    self::STRICT_DN,
+                ),
+            ],
+        );
+        $this->assertBind(
+            self::LOCKME_DN,
+            'wrong',
+            false,
+        );
+        $this->assertBind(
+            self::LOCKME_DN,
+            '12345',
             false,
         );
     }

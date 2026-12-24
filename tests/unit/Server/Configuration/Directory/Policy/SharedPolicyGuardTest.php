@@ -19,19 +19,21 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
-final class DefaultPolicyGuardTest extends TestCase
+final class SharedPolicyGuardTest extends TestCase
 {
     private const OTHER_DN = 'cn=other,' . ConfigDn::PasswordPolicies->value;
 
-    private DefaultPolicyGuard $subject;
+    private const ASSIGNED_DN = 'cn=assigned,' . ConfigDn::PasswordPolicies->value;
+
+    private SharedPolicyGuard $subject;
 
     protected function setUp(): void
     {
@@ -41,8 +43,17 @@ final class DefaultPolicyGuardTest extends TestCase
                 ConfigDn::DefaultPasswordPolicy,
                 PasswordPolicy::standard(),
             ),
+            Entry::fromArray(
+                'cn=user,dc=foo,dc=bar',
+                [
+                    'cn' => ['user'],
+                    'freeDSxPasswordPolicy' => [self::ASSIGNED_DN],
+                    'freeDSxPasswordPolicy;x-tag' => [self::OTHER_DN],
+                ],
+            ),
         );
-        $this->subject = new DefaultPolicyGuard(
+        $this->subject = new SharedPolicyGuard(
+            $storage,
             $storage,
             new UnlockedRows($storage),
         );
@@ -95,8 +106,17 @@ final class DefaultPolicyGuardTest extends TestCase
         yield 'in another case' => ['CN=Default, CN=Password Policies, CN=Shared'];
     }
 
+    public function test_an_assigned_policy_cannot_be_deleted_naming_the_attribute_to_change(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+        $this->expectExceptionMessage('Reassign the entries whose freeDSxPasswordPolicy names it first.');
+
+        $this->subject->assertDeletable(new Dn(self::ASSIGNED_DN));
+    }
+
     #[DataProvider('deletableDnProvider')]
-    public function test_an_entry_that_is_not_the_default_can_be_deleted(string $dn): void
+    public function test_an_entry_neither_the_default_nor_an_assignment_names_can_be_deleted(string $dn): void
     {
         $this->expectNotToPerformAssertions();
 
@@ -108,7 +128,7 @@ final class DefaultPolicyGuardTest extends TestCase
      */
     public static function deletableDnProvider(): iterable
     {
-        yield 'another policy' => [self::OTHER_DN];
+        yield 'a policy only a tagged attribute names' => [self::OTHER_DN];
         yield 'an entry elsewhere' => ['cn=default,dc=foo,dc=bar'];
     }
 

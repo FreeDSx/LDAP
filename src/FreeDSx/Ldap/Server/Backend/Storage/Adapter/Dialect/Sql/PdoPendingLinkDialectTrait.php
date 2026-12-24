@@ -44,6 +44,18 @@ trait PdoPendingLinkDialectTrait
         SQL;
     }
 
+    public function queryParkLinksTo(): string
+    {
+        return <<<SQL
+            INSERT INTO entry_link_pending
+                (owner_entry_id, attr_name_lower, attr_options, target_lc_dn, target_value, target_uid, backlinked)
+            SELECT l.owner_entry_id, l.attr_name_lower, l.attr_options, e.lc_dn, e.dn, l.target_uid, l.backlinked
+            FROM entry_attribute_links l
+            JOIN entries e ON e.entry_id = l.target_entry_id
+            WHERE e.lc_dn = ?
+        SQL;
+    }
+
     public function queryRestampPending(int $count): string
     {
         $backlinked = SqlFilterUtility::isAmong(

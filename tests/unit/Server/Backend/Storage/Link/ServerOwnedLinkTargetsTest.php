@@ -25,11 +25,13 @@ use PHPUnit\Framework\TestCase;
 
 final class ServerOwnedLinkTargetsTest extends TestCase
 {
+    private const STAFF_DN = 'cn=staff,' . ConfigDn::PasswordPolicies->value;
+
     private ServerOwnedLinkTargets $subject;
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
+        $schema = SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load());
         $this->subject = new ServerOwnedLinkTargets(
             NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]),
             new LinkedAttributes($schema),
@@ -162,5 +164,81 @@ final class ServerOwnedLinkTargetsTest extends TestCase
                 $value,
             ),
         );
+    }
+
+    #[DataProvider('policyAssignmentProvider')]
+    public function test_only_an_assignment_of_a_shared_policy_may_link_into_a_server_owned_context(
+        string $attribute,
+        string $value,
+        bool $isAssignment,
+    ): void {
+        self::assertSame(
+            [
+                $isAssignment,
+                !$isAssignment,
+            ],
+            [
+                $this->subject->isSharedPolicyAssignment(
+                    $attribute,
+                    $value,
+                ),
+                $this->subject->isServerOwned(
+                    $attribute,
+                    $value,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string, bool}>
+     */
+    public static function policyAssignmentProvider(): iterable
+    {
+        yield 'a shared policy' => [
+            'freeDSxPasswordPolicy',
+            self::STAFF_DN,
+            true,
+        ];
+        yield 'a shared policy named under the attribute OID' => [
+            '1.3.6.1.4.1.66207.1.2.37',
+            self::STAFF_DN,
+            true,
+        ];
+        yield 'a shared policy spelled with type aliases, an OID and an escape' => [
+            'freedsxpasswordpolicy',
+            'commonName=Staff, 2.5.4.3=Password Policies, cn=\73hared',
+            true,
+        ];
+        yield 'a shared policy named by a tagged attribute' => [
+            'freeDSxPasswordPolicy;x-tag',
+            self::STAFF_DN,
+            false,
+        ];
+        yield 'a shared policy named by another attribute' => [
+            'seeAlso',
+            self::STAFF_DN,
+            false,
+        ];
+        yield 'the policies container' => [
+            'freeDSxPasswordPolicy',
+            ConfigDn::PasswordPolicies->value,
+            false,
+        ];
+        yield 'an entry beneath a shared policy' => [
+            'freeDSxPasswordPolicy',
+            'cn=nested,' . self::STAFF_DN,
+            false,
+        ];
+        yield 'another shared entry' => [
+            'freeDSxPasswordPolicy',
+            ConfigDn::Limits->value,
+            false,
+        ];
+        yield 'a system policy' => [
+            'freeDSxPasswordPolicy',
+            ConfigDn::ManagerPolicy->value,
+            false,
+        ];
     }
 }

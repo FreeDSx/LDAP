@@ -41,7 +41,7 @@ final class LinkedValueFilterTest extends TestCase
     protected function setUp(): void
     {
         $this->logger = new RecordingLogger();
-        $schema = SchemaResource::Core->load();
+        $schema = SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load());
         $linked = new LinkedAttributes($schema);
         $this->subject = new LinkedValueFilter(
             $linked,
@@ -79,6 +79,51 @@ final class LinkedValueFilterTest extends TestCase
             [
                 $stored->get('uniqueMember')?->getValues(),
                 $this->logger->records,
+            ],
+        );
+    }
+
+    public function test_a_replicated_assignment_of_a_shared_policy_is_kept(): void
+    {
+        $entry = $this->group(self::BOB);
+        $entry->add(new Attribute(
+            'freeDSxPasswordPolicy',
+            'cn=staff,' . ConfigDn::PasswordPolicies->value,
+        ));
+
+        self::assertSame(
+            [
+                $entry,
+                [],
+            ],
+            [
+                $this->subject->storable($entry),
+                $this->logger->records,
+            ],
+        );
+    }
+
+    public function test_a_tagged_assignment_of_a_shared_policy_is_left_out_and_logged(): void
+    {
+        $entry = $this->group(self::BOB);
+        $entry->add(new Attribute(
+            'freeDSxPasswordPolicy;x-tag',
+            'cn=staff,' . ConfigDn::PasswordPolicies->value,
+        ));
+
+        $stored = $this->subject->storable($entry);
+
+        self::assertSame(
+            [
+                false,
+                ['A replicated value names an entry in a server-owned naming context and was left out.'],
+            ],
+            [
+                $stored->has('freeDSxPasswordPolicy;x-tag'),
+                array_column(
+                    $this->logger->records,
+                    'message',
+                ),
             ],
         );
     }

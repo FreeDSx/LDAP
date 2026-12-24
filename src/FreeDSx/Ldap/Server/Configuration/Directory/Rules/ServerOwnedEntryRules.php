@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Rules;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 
 /**
@@ -31,7 +31,7 @@ readonly class ServerOwnedEntryRules
     public function __construct(
         private SeededEntries $seeded,
         private SharedEntryRules $shared,
-        private DefaultPolicyGuard $defaultPolicy,
+        private SharedPolicyGuard $policies,
     ) {}
 
     /**
@@ -45,7 +45,7 @@ readonly class ServerOwnedEntryRules
     ): void {
         $this->seeded->assertValid($updated);
         $this->shared->assertValid($updated);
-        $this->defaultPolicy->assertNamesStored($updated);
+        $this->policies->assertNamesStored($updated);
         $this->seeded->markChangedSettings(
             $updated,
             $changes,

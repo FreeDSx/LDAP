@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Write\Command\DeleteCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 
 /**
  * Removes one entry, which has to be a leaf.
@@ -29,7 +29,7 @@ readonly class DeleteEntryHandler
     public function __construct(
         private TransactionalEntryWrite $writes,
         private EntryPlacementGuard $placement,
-        private DefaultPolicyGuard $defaultPolicy,
+        private SharedPolicyGuard $policies,
     ) {}
 
     /**
@@ -44,9 +44,9 @@ readonly class DeleteEntryHandler
             $context,
             function (Entry $current) use ($command): void {
                 $this->placement->assertDeletePlacement($command->dn);
-                $this->defaultPolicy->assertDeletable($command->dn);
+                $this->policies->assertDeletable($command->dn);
             },
-            $this->defaultPolicy->locksToDelete($command->dn),
+            $this->policies->locksToDelete($command->dn),
         );
     }
 }
