@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
@@ -47,6 +48,7 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         private readonly SearchResultGateFactory $gateFactory,
         private readonly Schema $schema,
         private readonly WithheldSortKeyFilter $withheldSortKeys,
+        private readonly EffectivePolicyAttribute $effectivePolicy,
         private readonly SearchLimits $limits = new SearchLimits(),
     ) {}
 
@@ -108,11 +110,15 @@ class ServerSearchHandler implements ServerProtocolHandlerInterface
         );
 
         $searchResult = SearchResult::makeSuccessResult(
-            $this->filteredEntryStream(
-                $backendResult,
+            $this->effectivePolicy->addTo(
+                $this->filteredEntryStream(
+                    $backendResult,
+                    $request,
+                    $state,
+                    $gate,
+                ),
                 $request,
-                $state,
-                $gate,
+                $token,
             ),
             $state,
         );

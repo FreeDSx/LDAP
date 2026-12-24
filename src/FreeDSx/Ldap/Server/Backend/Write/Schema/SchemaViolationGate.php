@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Exception\SchemaValidationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Text;
@@ -381,11 +382,21 @@ final readonly class SchemaViolationGate
                 continue;
             }
 
+            $message = sprintf(
+                'The attribute "%s" is maintained by the server and cannot be written.',
+                $name,
+            );
+
+            // Other directories assign a policy by writing this attribute.
+            if (self::describesPolicyInEffect($name)) {
+                $message .= sprintf(
+                    ' Assign a password policy with "%s".',
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                );
+            }
+
             throw new OperationException(
-                sprintf(
-                    'The attribute "%s" is maintained by the server and cannot be written.',
-                    $name,
-                ),
+                $message,
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }

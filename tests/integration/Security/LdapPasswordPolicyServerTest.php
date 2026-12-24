@@ -425,6 +425,58 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testTheAdministratorReadsWhichPolicyGovernsEachUser(): void
+    {
+        $this->useSubentryPolicyServer();
+        $administrator = $this->asAdministrator();
+        $governing = [];
+
+        foreach (['inside-user', 'pointer-user', 'exempt-user', 'outside-user'] as $user) {
+            $governing[$user] = $administrator
+                ->search(
+                    Operations::search(
+                        Filters::equal(
+                            'cn',
+                            $user,
+                        ),
+                        PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+                    )
+                        ->base('dc=foo,dc=bar')
+                        ->useSubtreeScope(),
+                )
+                ->first()
+                ?->toArray();
+        }
+
+        self::assertSame(
+            [
+                'inside-user' => [
+                    PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => ['cn=policy,ou=secure,dc=foo,dc=bar'],
+                ],
+                'pointer-user' => [
+                    PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [self::LENIENT_POLICY_DN],
+                ],
+                'exempt-user' => [],
+                'outside-user' => [],
+            ],
+            $governing,
+        );
+    }
+
+    public function testAPolicyThatCannotBeReadIsStillReportedAsTheOneInEffect(): void
+    {
+        self::assertSame(
+            ['dc=foo,dc=bar'],
+            $this->asAdministrator()
+                ->readOrFail(
+                    self::UNUSABLE_POLICY_DN,
+                    [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY],
+                )
+                ->get(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY)
+                ?->getValues(),
+        );
+    }
+
     /**
      * @return array<string, array{string}>
      */

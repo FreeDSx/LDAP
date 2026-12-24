@@ -48,6 +48,8 @@ final class PasswordPolicyResolverTest extends TestCase
 
     private const DEFAULT_DN = 'cn=default,ou=policies,dc=example,dc=com';
 
+    private const NOT_A_POLICY_DN = 'ou=policies,dc=example,dc=com';
+
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_POLICY_DN = ConfigDn::NodePolicy->value;
@@ -539,6 +541,86 @@ final class PasswordPolicyResolverTest extends TestCase
     }
 
     /**
+     * @return array<string, array{string, array<string, string>, string}>
+     */
+    public static function governingDnProvider(): array
+    {
+        return [
+            'the manager' => [
+                ConfigDn::Manager->value,
+                ['freeDSxPasswordPolicy' => self::SUBENTRY_DN],
+                ConfigDn::ManagerPolicy->value,
+            ],
+            'a node' => [
+                self::NODE_DN,
+                ['freeDSxPasswordPolicy' => self::SUBENTRY_DN],
+                self::NODE_POLICY_DN,
+            ],
+            'an assigned policy' => [
+                self::USER_DN,
+                ['freeDSxPasswordPolicy' => self::SUBENTRY_DN],
+                self::SUBENTRY_DN,
+            ],
+            'an assigned entry that is not a policy' => [
+                self::USER_DN,
+                ['freeDSxPasswordPolicy' => self::NOT_A_POLICY_DN],
+                self::NOT_A_POLICY_DN,
+            ],
+            'the default policy' => [
+                self::USER_DN,
+                [],
+                self::DEFAULT_DN,
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, string> $attributes
+     */
+    #[DataProvider('governingDnProvider')]
+    public function test_the_governing_dn_is_that_of_the_policy_an_entry_is_held_to(
+        string $dn,
+        array $attributes,
+        string $expected,
+    ): void {
+        self::assertSame(
+            $expected,
+            $this->systemPolicyResolver()
+                ->governingDn(Entry::fromArray(
+                    $dn,
+                    $attributes,
+                ))
+                ?->toString(),
+        );
+    }
+
+    public function test_an_unreadable_subentry_policy_is_still_the_governing_dn(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: null,
+            subentries: $this->governedBy(pwdAttribute: false),
+        );
+
+        self::assertSame(
+            'cn=policy,dc=example,dc=com',
+            $resolver->governingDn($this->userEntry())?->toString(),
+        );
+    }
+
+    public function test_a_policy_set_in_memory_has_no_governing_dn(): void
+    {
+        $resolver = new PasswordPolicyResolver(
+            $this->backend(),
+            defaultPolicyDn: null,
+            inMemoryFallback: new PasswordPolicy(),
+        );
+
+        self::assertNull($resolver->governingDn($this->userEntry()));
+    }
+
+    /**
      * A real resolver over a backend that hosts one administrative point holding one subentry.
      *
      * @param array<string, string> $extra
@@ -615,7 +697,12 @@ final class PasswordPolicyResolverTest extends TestCase
             self::SUBENTRY_DN => '12',
             self::DEFAULT_DN => '6',
         ];
-        $entries = [];
+        $entries = [
+            self::NOT_A_POLICY_DN => Entry::fromArray(
+                self::NOT_A_POLICY_DN,
+                ['objectClass' => 'organizationalUnit'],
+            ),
+        ];
         foreach ($policies as $dn => $minLength) {
             $entries[$dn] = $this->policyEntry(
                 $dn,

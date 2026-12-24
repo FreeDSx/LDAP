@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Control\Sorting\SortKey;
 use FreeDSx\Ldap\Control\Vlv\VlvControl;
 use FreeDSx\Ldap\Control\Vlv\VlvResponseControl;
+use FreeDSx\Ldap\Entry\Entries;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -29,6 +30,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\Server\Vlv\ValueTarget;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
@@ -52,6 +54,7 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
         private Schema $schema,
         private WithheldSortKeyFilter $withheldSortKeys,
         private ValueTargetValidator $valueTargets,
+        private EffectivePolicyAttribute $effectivePolicy,
     ) {}
 
     /**
@@ -79,19 +82,26 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
             $sortResponse,
         );
 
+        $window = $this->windows->read(
+            $request,
+            $this->vlvControlsForBackend(
+                $message,
+                $sortResponse,
+                $vlv,
+            ),
+            $vlv,
+            $token,
+            $message,
+        );
+
         return $this->windowStream(
             $message,
-            $this->windows->read(
+            $window,
+            new Entries(...$this->effectivePolicy->addTo(
+                $window->entries,
                 $request,
-                $this->vlvControlsForBackend(
-                    $message,
-                    $sortResponse,
-                    $vlv,
-                ),
-                $vlv,
                 $token,
-                $message,
-            ),
+            )),
             $sortResponse,
         );
     }
@@ -213,11 +223,12 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
     private function windowStream(
         LdapMessageRequest $message,
         VlvWindow $window,
+        Entries $entries,
         SortingResponseControl $sortResponse,
     ): ResponseStream {
         $result = $window->isSizeLimited
-            ? SearchResult::makeSizeLimitResult($window->entries)
-            : SearchResult::makeSuccessResult($window->entries);
+            ? SearchResult::makeSizeLimitResult($entries)
+            : SearchResult::makeSuccessResult($entries);
 
         // A pre-collected, bounded window is bulk-sent without mid-window cancel polling.
         return ResponseStream::of(
@@ -237,7 +248,7 @@ readonly class ServerVlvHandler implements ServerProtocolHandlerInterface
             ),
             SearchOperationResult::success(
                 $message,
-                $window->entries->count(),
+                $entries->count(),
             ),
         );
     }

@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -1464,6 +1465,7 @@ final class ServerSearchHandlerTest extends TestCase
                 WithheldSortKeyFilter::class,
                 [AccessControlInterface::class => $accessControl],
             ),
+            effectivePolicy: $this->fromContainer(EffectivePolicyAttribute::class),
             limits: $limits ?? new SearchLimits(),
         );
     }

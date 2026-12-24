@@ -26,8 +26,7 @@ enum AttributeFilterSupport
     case Exact;
 
     /**
-     * The schema does not define the type, so every assertion on it is Undefined and no entry can match it, negated
-     * or not (RFC 4511 4.5.1.7).
+     * Every assertion on the type is Undefined and no entry can match it, negated or not (RFC 4511 4.5.1.7).
      */
     case NeverMatches;
 

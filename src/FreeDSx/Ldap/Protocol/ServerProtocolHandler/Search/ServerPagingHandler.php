@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Paging\PagingSession;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
 use FreeDSx\Ldap\Server\Operation\FailureAnswerTrait;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
@@ -54,6 +55,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
         private readonly Schema $schema,
         private readonly PageFiller $pageFiller,
         private readonly WithheldSortKeyFilter $withheldSortKeys,
+        private readonly EffectivePolicyAttribute $effectivePolicy,
     ) {}
 
     /**
@@ -104,6 +106,7 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
                     $collected,
                     $pagingRequest,
                     $session,
+                    $token,
                 );
             if ($response->isSizeLimitExceeded()) {
                 $searchResult = SearchResult::makeSizeLimitResult($response->getEntries());
@@ -265,8 +268,14 @@ class ServerPagingHandler implements ServerProtocolHandlerInterface
         CollectedPage $collected,
         PagingRequest $pagingRequest,
         ?PagingSession $session,
+        TokenInterface $token,
     ): PagingResponse {
-        $entries = new Entries(...$collected->entries);
+        // Completed before the session is kept, as a failure must leave no session behind.
+        $entries = new Entries(...$this->effectivePolicy->addTo(
+            $collected->entries,
+            $pagingRequest->getSearchRequest(),
+            $token,
+        ));
 
         if ($collected->isSizeLimitExceeded) {
             return PagingResponse::makeSizeLimitExceeded($entries);

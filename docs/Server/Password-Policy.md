@@ -199,6 +199,15 @@ For a given user the governing policy is resolved as:
 
 If none apply, then no policy is enforced for the user beyond an administrator's disable and the validity window.
 
+To see which policy governs an entry, request `pwdPolicySubentry` by name:
+
+```bash
+ldapsearch ... -b "cn=user,dc=example,dc=com" -s base "(objectClass=*)" pwdPolicySubentry
+```
+
+It holds the DN of the policy, and is absent when no policy applies or the policy is the in-memory one. It is not part of
+`*` or `+`, and cannot be written or used in a filter. Under the default rules only the administrator can read it.
+
 ## Enforced Behaviours
 
 When a check denies an operation, the server returns the appropriate LDAP result code and (when applicable) a

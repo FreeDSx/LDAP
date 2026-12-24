@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 
 use function array_filter;
 use function array_values;
@@ -49,6 +50,15 @@ trait DerivedAttributeTrait
         AttributeTypeOid::OID_SUBSCHEMA_SUBENTRY => true,
         'hassubordinates' => true,
         AttributeTypeOid::OID_HAS_SUBORDINATES => true,
+        ...self::POLICY_IN_EFFECT_KEYS,
+    ];
+
+    /**
+     * The password policy in effect, which only a request naming it is answered with and no filter can match.
+     */
+    private const POLICY_IN_EFFECT_KEYS = [
+        'pwdpolicysubentry' => true,
+        PasswordPolicyOid::OID_PWD_POLICY_SUBENTRY => true,
     ];
 
     /**
@@ -84,6 +94,11 @@ trait DerivedAttributeTrait
     private static function describesAnyDerivedAttribute(string $attributeDescription): bool
     {
         return isset(self::DERIVED_TYPE_KEYS[Attribute::normalizeName($attributeDescription)]);
+    }
+
+    private static function describesPolicyInEffect(string $attributeDescription): bool
+    {
+        return isset(self::POLICY_IN_EFFECT_KEYS[Attribute::normalizeName($attributeDescription)]);
     }
 
     /**

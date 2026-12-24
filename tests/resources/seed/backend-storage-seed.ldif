@@ -57,7 +57,6 @@ pwdStartTime: 20250101000000Z
 pwdEndTime: 20300101000000Z
 pwdLastSuccess: 20260104000000Z
 pwdReset: TRUE
-pwdPolicySubentry: ou=people,dc=foo,dc=bar
 freeDSxPasswordPolicy: ou=people,dc=foo,dc=bar
 
 dn: cn=alice,ou=people,dc=foo,dc=bar

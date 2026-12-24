@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\CompareOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -88,6 +89,7 @@ final class ServerCompareHandlerTest extends TestCase
             withheld: new WithheldAttributePolicy($this->mockAccessControl),
             accessControl: $this->mockAccessControl,
             linked: new LinkedAttributes($schema),
+            effectivePolicy: $this->fromContainer(EffectivePolicyAttribute::class),
         );
     }
 
@@ -298,6 +300,7 @@ final class ServerCompareHandlerTest extends TestCase
             withheld: new WithheldAttributePolicy($accessControl),
             accessControl: $accessControl,
             linked: $linked,
+            effectivePolicy: $this->fromContainer(EffectivePolicyAttribute::class),
         );
 
         $this->mockBackend

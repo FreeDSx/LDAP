@@ -24,6 +24,7 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\TaggedLinkTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\AliasDereferencingTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\AttributeSelectionTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\CompareTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\EffectivePolicyTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\EntryReadTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\FilterEvaluationTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\FilterMatchingTestsTrait;
@@ -60,6 +61,7 @@ abstract class LdapBackendStorageTestCase extends ServerTestCase
     use FilterMatchingTestsTrait;
     use AttributeSelectionTestsTrait;
     use CompareTestsTrait;
+    use EffectivePolicyTestsTrait;
     use AliasDereferencingTestsTrait;
     use SearchLimitTestsTrait;
     use DefaultAclTestsTrait;

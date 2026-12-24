@@ -287,6 +287,7 @@ final class SyncResultProjectorTest extends TestCase
                     'entryDN' => 'cn=a,dc=example,dc=com',
                     'hasSubordinates' => 'TRUE',
                     'subschemaSubentry' => 'cn=Subschema',
+                    'pwdPolicySubentry' => 'cn=policy,dc=example,dc=com',
                 ],
             ),
             $this->request(

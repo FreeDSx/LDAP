@@ -80,11 +80,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Generator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
@@ -1828,6 +1830,61 @@ class ServerPagingHandlerTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function pageCookieProvider(): array
+    {
+        return [
+            'the first page' => [''],
+            'a later page' => ['foo'],
+        ];
+    }
+
+    #[DataProvider('pageCookieProvider')]
+    public function test_a_failure_to_read_the_policy_in_effect_sends_no_entry_and_leaves_no_session(string $cookie): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willReturnCallback($this->sliceAware(...self::numberedEntries(5)));
+        $this->mockBackend
+            ->method('get')
+            ->willThrowException(new StorageIoException('The connection to the database was lost.'));
+        $request = $this->makeSearchRequest()->select('pwdPolicySubentry');
+
+        if ($cookie !== '') {
+            $this->pagingSessions->add(new PagingSession(
+                $this->fingerprintOf($request),
+                $cookie,
+                PageCursor::afterEntry(1),
+            ));
+        }
+
+        $this->drive(
+            $this->makeHandler(),
+            $this->makeSearchMessage(
+                size: 2,
+                cookie: $cookie,
+                searchRequest: $request,
+            ),
+        );
+        $done = $this->doneMessage()->getResponse();
+
+        self::assertInstanceOf(
+            SearchResultDone::class,
+            $done,
+        );
+        self::assertSame(
+            [ResultCode::UNAVAILABLE, [], 0, ''],
+            [
+                $done->getResultCode(),
+                $this->entryDns(),
+                $this->pagingSessions->count(),
+                $this->donePagingControl()->getCookie(),
+            ],
+        );
+    }
+
     public function test_a_first_page_refused_as_busy_returns_an_empty_cookie(): void
     {
         $entries = self::numberedEntries(3);
@@ -2099,6 +2156,13 @@ class ServerPagingHandlerTest extends TestCase
             withheldSortKeys: $this->fromContainer(
                 WithheldSortKeyFilter::class,
                 [AccessControlInterface::class => $accessControl],
+            ),
+            effectivePolicy: $this->fromContainer(
+                EffectivePolicyAttribute::class,
+                [
+                    AccessControlInterface::class => $accessControl,
+                    ReadBackendInterface::class => $backend,
+                ],
             ),
         );
     }
