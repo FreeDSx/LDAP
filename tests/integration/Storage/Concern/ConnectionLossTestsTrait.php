@@ -49,6 +49,7 @@ trait ConnectionLossTestsTrait
     public function testABindOnALostDatabaseConnectionIsAnsweredAsUnavailableAndTheSessionStaysOpen(): void
     {
         $this->authenticateUser();
+        $this->ldapClient()->readOrFail('cn=user,dc=foo,dc=bar');
 
         $this->dropTheServersDatabaseConnections();
 
