@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
+namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -21,10 +21,10 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;

@@ -11,14 +11,14 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
+namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Withheld;
 
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\WithheldAttributePolicy;
+use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

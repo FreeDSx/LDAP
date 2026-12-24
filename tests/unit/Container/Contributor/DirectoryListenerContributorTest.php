@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;

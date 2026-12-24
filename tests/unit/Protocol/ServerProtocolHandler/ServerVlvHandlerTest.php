@@ -52,7 +52,7 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadVerdict;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
-use FreeDSx\Ldap\Server\AccessControl\WithheldSortKeyFilter;
+use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;

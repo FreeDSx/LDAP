@@ -11,15 +11,15 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl;
+namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
-use FreeDSx\Ldap\Server\AccessControl\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -31,7 +31,7 @@ final class AccessControlReloaderTest extends TestCase
 {
     private const OID = '1.2.3.4';
 
-    private const RELOADED_SCHEMA = __DIR__ . '/../../../resources/schema/reloaded-alias.ldif';
+    private const RELOADED_SCHEMA = __DIR__ . '/../../../../resources/schema/reloaded-alias.ldif';
 
     private ServerOptions $options;
 

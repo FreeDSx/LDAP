@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\AccessControl;
+namespace FreeDSx\Ldap\Server\AccessControl\Spelling;
 
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 

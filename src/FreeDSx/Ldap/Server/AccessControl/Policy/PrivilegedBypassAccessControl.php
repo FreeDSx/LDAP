@@ -11,29 +11,29 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\AccessControl;
+namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\AccessControl\Read\ConfidentialReadScope;
+use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
+use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Wraps a policy so withheld confidential attributes are stripped from results whatever its own rules allow.
+ * Wraps an access-control policy so a privileged (manager) token bypasses every check.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class ConfidentialAttributeAccessControl implements AccessControlInterface, BackendAwareInterface
+final readonly class PrivilegedBypassAccessControl implements AccessControlInterface, BackendAwareInterface
 {
-    public function __construct(
-        private AccessControlInterface $inner,
-        private WithheldAttributePolicy $policy,
-    ) {}
+    public function __construct(private AccessControlInterface $inner) {}
 
     public function setBackend(ReadBackendInterface $backend): void
     {
@@ -42,20 +42,15 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         }
     }
 
-    public function readScope(TokenInterface $token): ReadScopeInterface
-    {
-        return new ConfidentialReadScope(
-            $this->inner->readScope($token),
-            $this->policy,
-            $token,
-        );
-    }
-
     public function authorizeOperation(
         OperationType $operation,
         TokenInterface $token,
         Dn $dn,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeOperation(
             $operation,
             $token,
@@ -68,6 +63,10 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         Dn $dn,
         array $attributes,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeModify(
             $token,
             $dn,
@@ -80,6 +79,10 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         Dn $container,
         RelocationAccess $direction,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeRelocation(
             $token,
             $container,
@@ -93,6 +96,10 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         string $attribute,
         AttributeAccess $access,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeAttribute(
             $token,
             $dn,
@@ -104,12 +111,16 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
     public function authorizeControl(
         TokenInterface $token,
         Dn $dn,
-        string $oid,
+        string $controlOid,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeControl(
             $token,
             $dn,
-            $oid,
+            $controlOid,
         );
     }
 
@@ -117,6 +128,10 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         TokenInterface $token,
         string $oid,
     ): void {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return;
+        }
+
         $this->inner->authorizeExtendedOperation(
             $token,
             $oid,
@@ -127,36 +142,55 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         TokenInterface $token,
         string $controlOid,
     ): bool {
-        return $this->inner->mayUseControl(
-            $token,
-            $controlOid,
-        );
+        return $token instanceof PrivilegedTokenInterface
+            || $this->inner->mayUseControl(
+                $token,
+                $controlOid,
+            );
     }
 
     public function hasConfidentialAccess(
         TokenInterface $token,
         string $attribute,
     ): bool {
-        return $this->inner->hasConfidentialAccess(
-            $token,
-            $attribute,
-        );
+        return $token instanceof PrivilegedTokenInterface
+            || $this->inner->hasConfidentialAccess(
+                $token,
+                $attribute,
+            );
     }
 
     public function mayFilterOnAttribute(
         TokenInterface $token,
         string $attribute,
     ): bool {
-        return $this->inner->mayFilterOnAttribute(
-            $token,
-            $attribute,
-        );
+        return $token instanceof PrivilegedTokenInterface
+            || $this->inner->mayFilterOnAttribute(
+                $token,
+                $attribute,
+            );
+    }
+
+    public function readScope(TokenInterface $token): ReadScopeInterface
+    {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return new UnrestrictedReadScope();
+        }
+
+        return $this->inner->readScope($token);
     }
 
     public function isEntryVisible(
         TokenInterface $token,
         Entry $entry,
     ): bool {
-        return $this->inner->isEntryVisible($token, $entry);
+        if ($token instanceof PrivilegedTokenInterface) {
+            return true;
+        }
+
+        return $this->inner->isEntryVisible(
+            $token,
+            $entry,
+        );
     }
 }

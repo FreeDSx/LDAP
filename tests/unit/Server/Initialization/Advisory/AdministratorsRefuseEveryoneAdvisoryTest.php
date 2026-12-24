@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Server\AccessControl\AclRuleNames;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Initialization\Advisory\AdministratorsRefuseEveryoneAdvisory;

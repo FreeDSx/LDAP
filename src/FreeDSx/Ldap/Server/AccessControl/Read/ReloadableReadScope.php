@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Read;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\AccessControl\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 
 /**
  * The decisions of the policy installed when the request began, which stop being current once a reload replaces it.
