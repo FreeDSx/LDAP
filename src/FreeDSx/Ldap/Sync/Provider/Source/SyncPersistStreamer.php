@@ -16,9 +16,7 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\JournalLapsedException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\JournalPosition;
@@ -59,8 +57,8 @@ final readonly class SyncPersistStreamer
      *
      * @return Generator<LdapMessageResponse>
      *
-     * @throws OperationException when the identity the search runs as is revoked.
-     * @throws SessionEndedException when the account the search runs as can no longer be used.
+     * @throws OperationException when the identity a proxied search acts as can no longer be used.
+     * @throws SessionEndedException when the account or node the session bound as can no longer be used.
      */
     public function stream(
         JournalPosition $start,
@@ -77,12 +75,6 @@ final readonly class SyncPersistStreamer
                 ? $this->standings->proxiedStandingOf($query->audience->token)
                 : $this->standings->standingOf($query->audience->token);
 
-            if ($standing->isRevoked) {
-                throw new OperationException(
-                    AccessControlInterface::ACCESS_DENIED,
-                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                );
-            }
             if ($standing->endedBy !== null) {
                 throw new SessionEndedException($standing->endedBy);
             }

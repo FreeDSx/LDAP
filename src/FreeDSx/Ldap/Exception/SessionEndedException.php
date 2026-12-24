@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Exception;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 
 /**
- * Thrown when the account a session bound as can no longer be used, ending the session rather than one request.
+ * Thrown when the account or node a session bound as can no longer be used, ending the session rather than one request.
  */
 class SessionEndedException extends RuntimeException implements UnrecoverableExceptionInterface
 {

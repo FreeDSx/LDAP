@@ -524,7 +524,7 @@ final class SessionStandingVerifierTest extends TestCase
         $this->subject->pin($token);
 
         self::assertEquals(
-            SessionStanding::revoked(),
+            SessionStanding::ended(SessionEndedReason::NodeRefused),
             $this->subject->standingOf($token),
         );
     }

@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -22,6 +23,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -73,6 +75,24 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
         } catch (ConnectionException $e) {
             self::assertSame(
                 [$failure, 1],
+                [$e, $this->reloads->requests],
+            );
+        }
+    }
+
+    public function test_a_stored_setting_change_from_a_session_that_ended_does_not_reload_the_server(): void
+    {
+        $ended = new SessionEndedException(SessionEndedReason::NodeRefused);
+
+        try {
+            $this->subject->process(
+                $this->contextFor(self::limitsModify()),
+                new ThrowingMiddlewareHandler($ended),
+            );
+            self::fail('The end of the session should have been rethrown.');
+        } catch (SessionEndedException $e) {
+            self::assertSame(
+                [$ended, 0],
                 [$e, $this->reloads->requests],
             );
         }

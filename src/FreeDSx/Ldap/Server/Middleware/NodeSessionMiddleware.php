@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Middleware;
 
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
@@ -21,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -30,7 +32,7 @@ use FreeDSx\Ldap\Server\Token\TokenRevocationInterface;
 use function in_array;
 
 /**
- * Refuses a node whose registration has changed since it bound, and any write it sends but a password change.
+ * Ends the session of a node that can no longer use it, and refuses any write a node sends but a password change.
  *
  * @internal
  *
@@ -57,6 +59,7 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
 
     /**
      * @throws OperationException
+     * @throws SessionEndedException
      */
     public function process(
         ServerRequestContext $context,
@@ -69,7 +72,10 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
         if (!$token instanceof NodeToken || $request instanceof AbandonRequest || $request instanceof UnbindRequest) {
             return $next->handle($context);
         }
-        if ($this->revocation->isRevoked($token) || $this->isWrite($context)) {
+        if ($this->revocation->isRevoked($token)) {
+            throw new SessionEndedException(SessionEndedReason::NodeRefused);
+        }
+        if ($this->isWrite($context)) {
             throw new OperationException(
                 AccessControlInterface::ACCESS_DENIED,
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,

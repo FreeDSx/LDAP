@@ -51,7 +51,7 @@ readonly class NodeCredentialAdmission implements NodeCredentialAdmissionInterfa
                 new Dn(''),
             );
         } catch (CredentialPolicyUnavailableException $e) {
-            // A node removed since its last check is refused as a revoked one is.
+            // A node removed since its last check is refused until its next request ends the session.
             if ($e->reason === CredentialPolicyReason::OwnNodeMissing) {
                 throw new OperationException(
                     AccessControlInterface::ACCESS_DENIED,
