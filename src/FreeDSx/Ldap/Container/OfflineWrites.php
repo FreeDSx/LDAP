@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
-use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
 use FreeDSx\Ldap\ServerOptions;
 
 /**

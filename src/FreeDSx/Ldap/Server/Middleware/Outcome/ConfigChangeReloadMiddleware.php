@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigSections;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;

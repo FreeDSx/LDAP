@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\Configuration\Directory\SaslEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 
 /**
  * Drops sensitive attributes from a pre-image before it leaves the server to an audit sink.

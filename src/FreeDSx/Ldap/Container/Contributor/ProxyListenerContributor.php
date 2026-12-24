@@ -15,8 +15,8 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\DirectorySettingsInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\NoDirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 

@@ -30,7 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PolicyPasswordStorageSelect
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredScramMockSecret;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredScramMockSecret;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\PasswordModify\NewPassword\PasswordGenerator;

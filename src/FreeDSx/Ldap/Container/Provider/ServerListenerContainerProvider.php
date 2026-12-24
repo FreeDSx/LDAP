@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
