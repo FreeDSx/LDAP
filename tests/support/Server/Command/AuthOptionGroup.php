@@ -29,7 +29,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     public const MANAGER_DN = ConfigDn::Manager->value;
 
-    public const MANAGER_PASSWORD = 'manager-pass';
+    public const MANAGER_PASSWORD = 'test-manager-pass';
 
     /**
      * The entry the EXTERNAL client certificate's subject "/DC=bar/DC=foo/CN=extuser" maps to.
@@ -39,8 +39,8 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
     /**
      * The manager password hashed with argon2id at the minimum cost, fixed so a test's hash is the same run to run.
      */
-    private const MANAGER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$d3lBQTQ2TS9KV3lvNzRPUg'
-        . '$DFq7FW/Cl1hkmIUILHM1Rens4u6n+iE2fxWzRQbwrKI';
+    private const MANAGER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$SnBXVkNMVW1QblJNbDBmZA'
+        . '$vfjCENdTeG1phHGcXorDOR6nWmTcQ8Glptu0nQBbW9M';
 
     private const EXTERNAL_CA_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-ca.crt';
 

@@ -49,6 +49,7 @@ readonly class ConfigContextBuilder
                     ConfigDn::SystemPolicies,
                     ConfigDn::Shared,
                     ConfigDn::Nodes,
+                    ConfigDn::PasswordPolicies,
                 ]
                 : [
                     ConfigDn::Root,

@@ -48,6 +48,10 @@ enum ConfigDn: string
 
     case Password = 'cn=password,cn=shared';
 
+    case PasswordPolicies = 'cn=password policies,cn=shared';
+
+    case DefaultPasswordPolicy = 'cn=default,cn=password policies,cn=shared';
+
     case Replication = 'cn=replication,cn=shared';
 
     case Nodes = 'cn=nodes,cn=shared';

@@ -20,12 +20,12 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps writes off a naming context the server owns, save a modify of an entry it seeds or a permitted one to a node.
+ * Keeps writes off a naming context the server owns, save a modify of an entry it seeds or one to a node or policy.
  *
  * @internal
  *
@@ -36,11 +36,11 @@ readonly class ReservedContextWriteGuard
     public function __construct(
         private NamingContextRegistry $registry,
         private SeededEntries $seeded,
-        private NodeRegistrations $nodes = new NodeRegistrations(),
+        private SharedEntryRules $sharedEntries = new SharedEntryRules(),
     ) {}
 
     /**
-     * @param bool $isBulkLoad Whether content is being loaded, which registers no nodes.
+     * @param bool $isBulkLoad Whether content is being loaded, which holds no nodes or policies of the server.
      *
      * @throws OperationException
      */
@@ -51,7 +51,7 @@ readonly class ReservedContextWriteGuard
         if ($request instanceof ModifyRequest && $this->seeded->isSeededEntry($request->getDn())) {
             return;
         }
-        if (!$isBulkLoad && $this->nodes->permits($request)) {
+        if (!$isBulkLoad && $this->sharedEntries->permits($request)) {
             return;
         }
 

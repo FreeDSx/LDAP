@@ -25,8 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\EntrySizeLimit;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 
 /**
  * The entry a command leaves behind: applied, held to the schema and any rules of a server-owned entry, then stamped.
@@ -40,8 +39,7 @@ readonly class EntryMutation
         private SchemaViolationGate $schemaGate,
         private OperationalAttributeGenerator $operationalAttrs,
         private StoredPassword $password,
-        private SeededEntries $seeded,
-        private NodeRegistrations $nodes,
+        private ServerOwnedEntryRules $serverOwned,
         private EntrySizeLimit $entrySize,
     ) {}
 
@@ -87,9 +85,7 @@ readonly class EntryMutation
             $context,
             $sizeBefore,
         );
-        $this->seeded->assertValid($updated);
-        $this->nodes->assertValid($updated);
-        $this->seeded->markChangedSettings(
+        $this->serverOwned->applyTo(
             $updated,
             array_values($resolved->changes),
         );
