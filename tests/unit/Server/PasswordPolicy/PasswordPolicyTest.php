@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;

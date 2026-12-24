@@ -15,8 +15,8 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use SensitiveParameter;
 

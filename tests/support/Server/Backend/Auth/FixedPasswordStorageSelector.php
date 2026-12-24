@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageSelector;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 
 /**
  * A selector that returns one fixed service for every entry.

@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Constraint;
 use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Ldap\Control\PwdPolicyError;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\HistoryConstraint;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;

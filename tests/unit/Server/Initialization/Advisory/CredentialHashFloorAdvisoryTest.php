@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;

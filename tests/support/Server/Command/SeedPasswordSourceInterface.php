@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use Symfony\Component\Console\Input\InputInterface;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
 

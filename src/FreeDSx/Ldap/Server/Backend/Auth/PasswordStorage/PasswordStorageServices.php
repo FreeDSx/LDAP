@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Backend\Auth;
+namespace FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage;
 
 /**
  * The storage service for each scheme, each with its own cost ceiling, selected by a policy's scheme.

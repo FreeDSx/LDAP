@@ -11,9 +11,9 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage;
 
-use FreeDSx\Ldap\Server\Backend\Auth\HashCostCeiling;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\HashCostCeiling;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use Generator;
