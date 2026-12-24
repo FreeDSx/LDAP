@@ -89,6 +89,7 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyService;
 use FreeDSx\Ldap\Server\PasswordModify\Target\NodeRotationAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetAuthorizer;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Acknowledgement\ForwardAcknowledgementInterface;
@@ -137,6 +138,11 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             WithheldAttributePolicy::class => $this->makeWithheldAttributePolicy(...),
             WithheldSortKeyFilter::class => $this->makeWithheldSortKeyFilter(...),
             ValueTargetValidator::class => $this->makeValueTargetValidator(...),
+            EffectivePolicyAttribute::class => static fn(Container $c): EffectivePolicyAttribute => new EffectivePolicyAttribute(
+                $c->get(ReadBackendInterface::class),
+                $c->get(PasswordPolicyResolver::class),
+                $c->get(AccessControlInterface::class),
+            ),
             NodeWithholding::class => static fn(): NodeWithholding => new NodeWithholding(),
             SyncAccessGuard::class => static fn(Container $c): SyncAccessGuard => new SyncAccessGuard(
                 $c->get(NamingContextRegistry::class),
@@ -471,6 +477,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             withheld: $container->get(WithheldAttributePolicy::class),
             accessControl: $container->get(AccessControlInterface::class),
             linked: $container->get(LinkedAttributes::class),
+            effectivePolicy: $container->get(EffectivePolicyAttribute::class),
         );
     }
 
@@ -485,6 +492,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             gateFactory: $container->get(SearchResultGateFactory::class),
             schema: $options->getSchema(),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
+            effectivePolicy: $container->get(EffectivePolicyAttribute::class),
             limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
         );
     }
@@ -513,6 +521,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $limits,
             ),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
+            effectivePolicy: $container->get(EffectivePolicyAttribute::class),
         );
     }
 
@@ -545,6 +554,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             schema: $options->getSchema(),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
             valueTargets: $container->get(ValueTargetValidator::class),
+            effectivePolicy: $container->get(EffectivePolicyAttribute::class),
         );
     }
 

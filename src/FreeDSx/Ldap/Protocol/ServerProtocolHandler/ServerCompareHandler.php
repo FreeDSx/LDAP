@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
@@ -23,12 +24,14 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
+use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Operation\CompareOperationResult;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
@@ -44,6 +47,7 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
         private WithheldAttributePolicy $withheld,
         private AccessControlInterface $accessControl,
         private LinkedAttributes $linked,
+        private EffectivePolicyAttribute $effectivePolicy,
         private ResponseFactory $responseFactory = new ResponseFactory(),
     ) {}
 
@@ -74,17 +78,10 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
             $token,
         );
 
-        $filter = $request->getFilter();
-        $scope = $this->accessControl->readScope($token);
-        $withheldLinks = $this->withheldLinks(
-            $scope,
-            $entry->getDn(),
-            $filter->getAttribute(),
-        );
-        $match = !$this->withheld->isWithheldFromFilter($filter->getAttribute(), $token) && $this->backend->compare(
-            $scope->readable($entry),
-            $filter,
-            $withheldLinks,
+        $match = $this->matches(
+            $entry,
+            $request->getFilter(),
+            $token,
         );
 
         return ResponseStream::of(
@@ -97,6 +94,37 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
             CompareOperationResult::completed(
                 $message,
                 $match,
+            ),
+        );
+    }
+
+    /**
+     * @throws OperationException
+     */
+    private function matches(
+        Entry $entry,
+        EqualityFilter $filter,
+        TokenInterface $token,
+    ): bool {
+        if ($this->withheld->isWithheldFromFilter($filter->getAttribute(), $token)) {
+            return false;
+        }
+        if ($this->effectivePolicy->answers($filter)) {
+            return $this->effectivePolicy->matches(
+                $entry,
+                $filter,
+                $token,
+            );
+        }
+        $scope = $this->accessControl->readScope($token);
+
+        return $this->backend->compare(
+            $scope->readable($entry),
+            $filter,
+            $this->withheldLinks(
+                $scope,
+                $entry->getDn(),
+                $filter->getAttribute(),
             ),
         );
     }

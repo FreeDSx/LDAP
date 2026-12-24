@@ -141,8 +141,9 @@ password hashes a read-only node's [credential policy](#credential-policy) withh
 only what its own search of the base would return. A replica bound as another account holds only what that account can
 read.
 
-The operational attributes computed on every read, `entryDN`, `hasSubordinates` and `subschemaSubentry`, are never sent
-(RFC 4533 §4.2). A replica computes its own and does not store them if a provider sends them.
+The operational attributes computed on every read, `entryDN`, `hasSubordinates`, `subschemaSubentry` and
+`pwdPolicySubentry`, are never sent (RFC 4533 §4.2). A replica computes its own and does not store them if a provider
+sends them.
 
 A refresh is not held to the provider's search size, lookthrough or time limits
 ([setMaxSearchSize](Configuration.md#setmaxsearchsize),

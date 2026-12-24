@@ -174,7 +174,7 @@ existing entry.
 | Changing the structural object class                                                                                                         | Waived              | Waived    |
 | Writing `createTimestamp`, `modifyTimestamp`, `creatorsName` or `modifiersName`                                                              | Waived              | Waived    |
 | Writing `entryUUID` on Add                                                                                                                   | Waived              | Waived    |
-| Changing `entryUUID`, writing a derived attribute (`entryDN`, `hasSubordinates`, `subschemaSubentry`) or a back-link such as `memberOf`      | Refused             | Refused   |
+| Changing `entryUUID`, writing a derived attribute (such as `entryDN` or `pwdPolicySubentry`) or a back-link such as `memberOf`               | Refused             | Refused   |
 | Naming an entry by an operational or linked attribute                                                                                        | Refused             | Refused   |
 | Writing any other `NO-USER-MODIFICATION` attribute                                                                                           | Refused             | Waived    |
 | Required and allowed attributes, a structural object class, undefined types, undefined object classes, single-valued types, naming attributes | Refused             | Waived    |

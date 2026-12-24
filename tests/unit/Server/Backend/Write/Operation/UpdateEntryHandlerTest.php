@@ -410,6 +410,13 @@ final class UpdateEntryHandlerTest extends TestCase
                     'TRUE',
                 ),
             ];
+            yield "add pwdPolicySubentry under {$mode->name}" => [
+                $mode,
+                Change::add(
+                    'pwdPolicySubentry',
+                    self::ADMINS,
+                ),
+            ];
             yield "add memberOf under {$mode->name}" => [
                 $mode,
                 Change::add(

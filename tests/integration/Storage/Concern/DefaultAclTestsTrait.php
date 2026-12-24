@@ -140,7 +140,7 @@ trait DefaultAclTestsTrait
         );
     }
 
-    #[DataProvider('passwordPolicyStateAttributeProvider')]
+    #[DataProvider('storedPasswordPolicyStateAttributeProvider')]
     public function testTheAdministratorReadsAndFiltersOnAPasswordPolicyStateAttribute(string $attribute): void
     {
         $this->authenticateAdmin();
@@ -230,6 +230,18 @@ trait DefaultAclTestsTrait
         }
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function storedPasswordPolicyStateAttributeProvider(): iterable
+    {
+        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+            if ($attribute !== PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY) {
+                yield $attribute => [$attribute];
+            }
+        }
+    }
+
     public function testNegatingAWithheldAssertionMatchesEveryEntry(): void
     {
         $this->authenticateUser();
@@ -310,7 +322,6 @@ trait DefaultAclTestsTrait
             PasswordPolicyOid::NAME_PWD_END_TIME => '20300101000000Z',
             PasswordPolicyOid::NAME_PWD_LAST_SUCCESS => '20260104000000Z',
             PasswordPolicyOid::NAME_PWD_RESET => 'TRUE',
-            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'ou=people,dc=foo,dc=bar',
             PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => 'ou=people,dc=foo,dc=bar',
         ];
 

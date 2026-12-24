@@ -106,6 +106,14 @@ final class AttributeContextTest extends TestCase
         );
     }
 
+    public function test_the_password_policy_in_effect_can_never_match(): void
+    {
+        self::assertSame(
+            AttributeFilterSupport::NeverMatches,
+            $this->subject->filterSupport('pwdPolicySubentry'),
+        );
+    }
+
     public function test_a_type_the_schema_does_not_define_can_never_match(): void
     {
         self::assertSame(

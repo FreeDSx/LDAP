@@ -162,6 +162,11 @@ readonly class AssertionPreconditions
             return false;
         }
 
+        // Found only for the entries a search returns, leaving a filter unable to tell whether one matches.
+        if (self::describesPolicyInEffect($attributeDescription)) {
+            return false;
+        }
+
         return self::describesAnyDerivedAttribute($attributeDescription)
             || $this->schema->getAttributeType(Attribute::normalizeName($attributeDescription)) !== null;
     }

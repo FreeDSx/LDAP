@@ -89,6 +89,10 @@ trait VerbatimStorageApplierTests
             'subschemaSubentry',
             'cn=Subschema',
         );
+        $entry->set(
+            'pwdPolicySubentry',
+            'cn=policy,dc=example,dc=com',
+        );
 
         $this->subject->apply(
             $this->syncResult(
@@ -104,11 +108,16 @@ trait VerbatimStorageApplierTests
                 null,
                 null,
                 null,
+                null,
             ],
             [
                 $this->value(
                     'cn=alice,dc=example,dc=com',
                     'cn',
+                ),
+                $this->value(
+                    'cn=alice,dc=example,dc=com',
+                    'pwdPolicySubentry',
                 ),
                 $this->value(
                     'cn=alice,dc=example,dc=com',

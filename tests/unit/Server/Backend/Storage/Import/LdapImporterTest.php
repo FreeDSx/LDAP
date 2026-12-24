@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -325,7 +326,29 @@ final class LdapImporterTest extends TestCase
         );
     }
 
-    public function test_importEntries_ignoreValidation_still_refuses_a_derived_attribute(): void
+    /**
+     * @return array<string, array{Attribute}>
+     */
+    public static function derivedAttributeProvider(): array
+    {
+        return [
+            'whether the entry has children' => [
+                new Attribute(
+                    'hasSubordinates',
+                    'TRUE',
+                ),
+            ],
+            'the password policy in effect' => [
+                new Attribute(
+                    'pwdPolicySubentry',
+                    'cn=policy,dc=example,dc=com',
+                ),
+            ],
+        ];
+    }
+
+    #[DataProvider('derivedAttributeProvider')]
+    public function test_importEntries_ignoreValidation_still_refuses_a_derived_attribute(Attribute $derived): void
     {
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
@@ -339,7 +362,7 @@ final class LdapImporterTest extends TestCase
                     new Dn('dc=example,dc=com'),
                     new Attribute('dc', 'example'),
                     new Attribute('objectClass', 'top', 'domain'),
-                    new Attribute('hasSubordinates', 'TRUE'),
+                    $derived,
                 ),
             ],
             ignoreValidation: true,

@@ -62,6 +62,10 @@ final readonly class AttributeContext implements AttributeContextInterface
             return AttributeFilterSupport::Exact;
         }
 
+        if (self::describesPolicyInEffect($attribute)) {
+            return AttributeFilterSupport::NeverMatches;
+        }
+
         // Derived on read rather than stored, so no rows answer it and only the evaluator can.
         if (self::describesAnyDerivedAttribute($attribute)) {
             return AttributeFilterSupport::NeedsEvaluator;

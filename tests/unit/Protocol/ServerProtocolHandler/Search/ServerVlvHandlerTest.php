@@ -56,6 +56,7 @@ use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldSortKeyFilter;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
 use FreeDSx\Ldap\Server\Backend\Storage\EntryStream;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
@@ -65,6 +66,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
+use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
@@ -1446,6 +1448,29 @@ final class ServerVlvHandlerTest extends TestCase
         ];
     }
 
+    public function testAFailureToReadThePolicyInEffectIsRaisedBeforeAnythingIsSent(): void
+    {
+        $this->listing($this->entries);
+        $this->mockBackend
+            ->method('get')
+            ->willThrowException(new StorageIoException('The connection to the database was lost.'));
+
+        $this->expectException(StorageIoException::class);
+
+        $this->subject->handleRequest(
+            new LdapMessageRequest(
+                1,
+                $this->search()->select('pwdPolicySubentry'),
+                self::offset(
+                    offset: 1,
+                    count: 0,
+                ),
+                new SortingControl(new SortKey('cn')),
+            ),
+            $this->createMock(TokenInterface::class),
+        );
+    }
+
     private static function offset(
         int $offset,
         int $count,
@@ -1538,6 +1563,13 @@ final class ServerVlvHandlerTest extends TestCase
             valueTargets: $this->fromContainer(
                 ValueTargetValidator::class,
                 options: $options,
+            ),
+            effectivePolicy: $this->fromContainer(
+                EffectivePolicyAttribute::class,
+                [
+                    AccessControlInterface::class => $accessControl,
+                    ReadBackendInterface::class => $this->mockBackend,
+                ],
             ),
         );
     }
