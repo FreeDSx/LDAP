@@ -320,7 +320,7 @@ final class ReconcilingChangeApplierTest extends TestCase
     private function lockedEntryUnderPolicy(): Entry
     {
         return $this->lockedEntry()->set(
-            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
             self::POLICY_DN,
         );
     }

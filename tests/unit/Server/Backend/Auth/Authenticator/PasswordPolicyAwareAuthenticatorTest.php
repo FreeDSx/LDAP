@@ -350,7 +350,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry([PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => self::NOT_A_POLICY_DN]));
+            ->willReturn($this->entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
         $this->inner
             ->expects(self::once())
             ->method('authenticate')
@@ -377,7 +377,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry([PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => self::NOT_A_POLICY_DN]));
+            ->willReturn($this->entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
         $this->inner
             ->method('authenticate')
             ->willThrowException(new OperationException(

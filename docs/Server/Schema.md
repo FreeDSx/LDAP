@@ -357,7 +357,7 @@ attributeTypes: ( 2.5.4.31 NAME 'member' SUP 2.5.4.49 EQUALITY 2.5.13.1
 ```
 
 The shipped schema declares `member`, `uniqueMember`, `owner`, `seeAlso`, `roleOccupant`, `associatedName` and
-`pwdPolicySubentry` this way. The point is that a group no longer has to be rewritten to add one member, and that a reference cannot outlive the
+`freeDSxPasswordPolicy` this way. The point is that a group no longer has to be rewritten to add one member, and that a reference cannot outlive the
 entry it names.
 
 An object class may not require a linked attribute. Removing an entry takes every reference to it along, which would

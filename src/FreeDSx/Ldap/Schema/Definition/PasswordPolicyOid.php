@@ -151,6 +151,15 @@ final class PasswordPolicyOid
 
     public const DESC_PWD_STORAGE_SCHEME = 'storage scheme new passwords under this policy are stored with';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .2 attribute types, .37 the policy assigned to an entry.
+     */
+    public const OID_FREEDSX_PASSWORD_POLICY = '1.3.6.1.4.1.66207.1.2.37';
+
+    public const NAME_FREEDSX_PASSWORD_POLICY = 'freeDSxPasswordPolicy';
+
+    public const DESC_FREEDSX_PASSWORD_POLICY = 'DN of the pwdPolicy entry assigned to this entry';
+
     public const OID_PWD_FAILURE_TIME = '1.3.6.1.4.1.42.2.27.8.1.19';
 
     public const NAME_PWD_FAILURE_TIME = 'pwdFailureTime';

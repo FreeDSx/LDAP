@@ -23,7 +23,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
-use function count;
 use function sprintf;
 
 /**
@@ -51,10 +50,7 @@ readonly class ManagerEntry implements SeededEntryInterface
 
     public function settings(): array
     {
-        return [
-            AttributeTypeOid::NAME_USER_PASSWORD,
-            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
-        ];
+        return [AttributeTypeOid::NAME_USER_PASSWORD];
     }
 
     public function seed(ServerOptions $options): Entry
@@ -68,7 +64,6 @@ readonly class ManagerEntry implements SeededEntryInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['manager'],
-                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => [ConfigDn::ManagerPolicy->value],
             ],
         );
         $password = $options->getManagerPassword();
@@ -96,21 +91,11 @@ readonly class ManagerEntry implements SeededEntryInterface
     }
 
     /**
-     * @throws InvalidArgumentException when the entry names any policy but its own, which no recovery could then read
+     * @throws InvalidArgumentException when the entry is assigned a policy, which would never apply to it
      */
     public function assertValid(Entry $entry): void
     {
-        $pointers = $entry->get(
-            PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
-            strict: true,
-        )?->getValues() ?? [];
-        $policy = ConfigDn::ManagerPolicy->dn();
-
-        // A write can leave the linked pointer unread, and an entry with none falls back to a policy that can be read.
-        if ($pointers === []) {
-            return;
-        }
-        if (count($pointers) === 1 && Dn::isValid($pointers[0]) && $policy->equals(new Dn($pointers[0]))) {
+        if (!$entry->has(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY)) {
             return;
         }
 

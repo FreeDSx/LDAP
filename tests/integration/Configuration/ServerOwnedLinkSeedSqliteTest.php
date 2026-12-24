@@ -53,8 +53,8 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
     private const MANAGER_POLICY_LDIF = <<<LDIF
         dn: cn=user,dc=foo,dc=bar
         changetype: modify
-        replace: pwdPolicySubentry
-        pwdPolicySubentry: cn=manager,cn=system policies,cn=config
+        replace: freeDSxPasswordPolicy
+        freeDSxPasswordPolicy: cn=manager,cn=system policies,cn=config
         -
         LDIF;
 
@@ -105,7 +105,7 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
 
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
-        $this->expectExceptionMessage('pwdPolicySubentry');
+        $this->expectExceptionMessage('freeDSxPasswordPolicy');
 
         (new LdapServer($this->options()))->applyChanges(new StringLdifLoader(self::MANAGER_POLICY_LDIF));
     }

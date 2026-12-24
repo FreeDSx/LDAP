@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy;
 use DateTimeImmutable;
 use DateTimeZone;
 use FreeDSx\Ldap\Entry\Attribute;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -53,7 +52,6 @@ final class UserPasswordStateTest extends TestCase
             $state->expiration->graceUseTimes,
         );
         self::assertFalse($state->change->mustChange);
-        self::assertNull($state->policySubentry);
         self::assertFalse($state->lockout->isLocked());
     }
 
@@ -70,7 +68,6 @@ final class UserPasswordStateTest extends TestCase
                 ],
                 'pwdGraceUseTime' => ['20250102000000Z'],
                 'pwdReset' => 'TRUE',
-                'pwdPolicySubentry' => 'cn=default,ou=policies,dc=example,dc=com',
             ],
         );
 
@@ -109,10 +106,6 @@ final class UserPasswordStateTest extends TestCase
             $state->expiration->graceUseTimes,
         );
         self::assertTrue($state->change->mustChange);
-        self::assertSame(
-            'cn=default,ou=policies,dc=example,dc=com',
-            $state->policySubentry?->toString(),
-        );
     }
 
     public function test_from_entry_reads_the_creation_time(): void
@@ -169,7 +162,6 @@ final class UserPasswordStateTest extends TestCase
                 'pwdHistory' => ['20240101000000Z#1.3.6.1.4.1.1466.115.121.1.40#9#{SSHA}old'],
                 'pwdGraceUseTime' => ['20250102000000Z'],
                 'pwdReset' => 'TRUE',
-                'pwdPolicySubentry' => 'cn=default,ou=policies,dc=example,dc=com',
                 'pwdStartTime' => '20240101000000Z',
                 'pwdEndTime' => '20300101000000Z',
                 'pwdLastSuccess' => '20250104000000Z',
@@ -292,10 +284,6 @@ final class UserPasswordStateTest extends TestCase
         yield 'an undecodable history value' => [
             'pwdHistory',
             'not-a-history-value',
-        ];
-        yield 'the policy subentry' => [
-            'pwdPolicySubentry',
-            'cn=default,ou=policies,dc=example,dc=com',
         ];
         yield 'the start time' => [
             'pwdStartTime',
@@ -477,7 +465,6 @@ final class UserPasswordStateTest extends TestCase
                 startTime: $this->at('20250105080000.000006Z'),
                 endTime: $this->at('20250105080000.000007Z'),
             ),
-            'policySubentry' => new Dn('cn=policy,dc=example,dc=com'),
         ];
         $changedAt = $this->at('20250105080000.000001Z');
         $graceUseTimes = [$this->at('20250105080000.000005Z')];

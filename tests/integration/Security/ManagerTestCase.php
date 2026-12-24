@@ -117,6 +117,20 @@ abstract class ManagerTestCase extends ServerTestCase
         self::assertNotNull($this->ldapClient()->read(self::PASSWORD_SECTION_DN));
     }
 
+    public function test_the_manager_cannot_assign_itself_another_policy(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            AuthOptionGroup::MANAGER_DN,
+            Change::replace(
+                'freeDSxPasswordPolicy',
+                self::USER_DN,
+            ),
+        )));
+    }
+
     public function test_a_lockout_the_manager_turns_on_in_its_own_policy_applies_to_it(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(

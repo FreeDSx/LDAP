@@ -32,6 +32,7 @@ use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\Subentry\GoverningSubentryResolver;
 use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationEvaluator;
 use Generator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -106,7 +107,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
-    public function test_resolves_from_user_subentry_when_present(): void
+    public function test_an_assigned_policy_outranks_the_default(): void
     {
         $subentryEntry = $this->policyEntry(
             self::SUBENTRY_DN,
@@ -128,7 +129,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $resolved = $resolver->resolveFor(
-            $this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN]),
+            $this->userEntry(['freeDSxPasswordPolicy' => self::SUBENTRY_DN]),
         );
 
         self::assertNotNull($resolved);
@@ -138,28 +139,55 @@ final class PasswordPolicyResolverTest extends TestCase
         );
     }
 
-    public function test_a_node_is_governed_by_the_node_policy_whatever_it_points_at(): void
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function serverOwnedAccountProvider(): array
     {
-        $resolved = $this->nodePolicyResolver()->resolveFor(Entry::fromArray(
-            self::NODE_DN,
-            ['pwdPolicySubentry' => self::SUBENTRY_DN],
+        return [
+            'a node' => [
+                self::NODE_DN,
+                7,
+            ],
+            'the manager' => [
+                ConfigDn::Manager->value,
+                9,
+            ],
+            'the manager under another spelling' => [
+                'CN=Manager, CN=Config',
+                9,
+            ],
+        ];
+    }
+
+    #[DataProvider('serverOwnedAccountProvider')]
+    public function test_a_server_owned_account_is_governed_by_its_own_policy_whatever_is_assigned(
+        string $dn,
+        int $minLength,
+    ): void {
+        $resolved = $this->systemPolicyResolver()->resolveFor(Entry::fromArray(
+            $dn,
+            ['freeDSxPasswordPolicy' => self::SUBENTRY_DN],
         ));
 
         self::assertSame(
-            7,
+            $minLength,
             $resolved?->quality->minLength,
         );
     }
 
-    public function test_an_unknown_node_name_waits_what_a_registered_one_does(): void
-    {
+    #[DataProvider('serverOwnedAccountProvider')]
+    public function test_the_name_of_a_server_owned_account_waits_what_the_account_does(
+        string $dn,
+        int $minLength,
+    ): void {
         self::assertSame(
-            7,
-            $this->nodePolicyResolver()->resolveForUnknownName(self::NODE_DN)?->quality->minLength,
+            $minLength,
+            $this->systemPolicyResolver()->resolveForUnknownName($dn)?->quality->minLength,
         );
     }
 
-    public function test_a_tagged_user_subentry_does_not_name_the_policy(): void
+    public function test_a_tagged_assignment_does_not_name_the_policy(): void
     {
         $resolver = new PasswordPolicyResolver(
             $this->backend([
@@ -177,7 +205,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $resolved = $resolver->resolveFor(
-            $this->userEntry(['pwdPolicySubentry;x-tag' => self::SUBENTRY_DN]),
+            $this->userEntry(['freeDSxPasswordPolicy;x-tag' => self::SUBENTRY_DN]),
         );
 
         self::assertSame(
@@ -203,7 +231,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $resolved = $resolver->resolveFor(
-            $this->userEntry(['pwdPolicySubentry' => 'cn=missing,ou=policies,dc=example,dc=com']),
+            $this->userEntry(['freeDSxPasswordPolicy' => 'cn=missing,ou=policies,dc=example,dc=com']),
         );
 
         self::assertNotNull($resolved);
@@ -275,7 +303,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $resolved = $resolver->resolveFor(
-            $this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN]),
+            $this->userEntry(['freeDSxPasswordPolicy' => self::SUBENTRY_DN]),
         );
 
         self::assertNotNull($resolved);
@@ -369,7 +397,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $this->assertUnreadable(
-            fn() => $resolver->resolveFor($this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN])),
+            fn() => $resolver->resolveFor($this->userEntry(['freeDSxPasswordPolicy' => self::SUBENTRY_DN])),
             self::SUBENTRY_DN,
         );
     }
@@ -388,7 +416,7 @@ final class PasswordPolicyResolverTest extends TestCase
         );
 
         $unreadable = $this->assertUnreadable(
-            fn() => $resolver->resolveFor($this->userEntry(['pwdPolicySubentry' => self::SUBENTRY_DN])),
+            fn() => $resolver->resolveFor($this->userEntry(['freeDSxPasswordPolicy' => self::SUBENTRY_DN])),
             self::SUBENTRY_DN,
         );
 
@@ -579,10 +607,11 @@ final class PasswordPolicyResolverTest extends TestCase
         return $backend;
     }
 
-    private function nodePolicyResolver(): PasswordPolicyResolver
+    private function systemPolicyResolver(): PasswordPolicyResolver
     {
         $policies = [
             self::NODE_POLICY_DN => '7',
+            ConfigDn::ManagerPolicy->value => '9',
             self::SUBENTRY_DN => '12',
             self::DEFAULT_DN => '6',
         ];

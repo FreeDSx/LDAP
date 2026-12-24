@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy\State;
 
 use DateTimeImmutable;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
@@ -112,17 +111,6 @@ readonly class StateAttributes
                 $name,
             )),
         };
-    }
-
-    public function dn(string $name): ?Dn
-    {
-        $raw = $this->values($name)[0] ?? null;
-
-        if ($raw === null || $raw === '') {
-            return null;
-        }
-
-        return new Dn($raw);
     }
 
     /**

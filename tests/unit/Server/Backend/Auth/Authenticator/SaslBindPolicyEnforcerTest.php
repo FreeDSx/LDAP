@@ -212,7 +212,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
     {
         $enforcer = $this->enforcer(
             $this->lockoutPolicy(),
-            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => 'dc=foo,dc=bar'],
         );
 
         try {
@@ -236,7 +236,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
     {
         $enforcer = $this->enforcer(
             $this->lockoutPolicy(),
-            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => 'dc=foo,dc=bar'],
         );
 
         try {
@@ -257,7 +257,7 @@ final class SaslBindPolicyEnforcerTest extends TestCase
     {
         $enforcer = $this->enforcer(
             $this->delayPolicy(),
-            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => 'dc=foo,dc=bar'],
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => 'dc=foo,dc=bar'],
         );
 
         try {

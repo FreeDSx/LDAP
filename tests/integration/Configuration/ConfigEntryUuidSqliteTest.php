@@ -105,16 +105,6 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         );
     }
 
-    public function test_the_manager_links_to_its_system_policy(): void
-    {
-        $this->start();
-
-        self::assertSame(
-            [ConfigDn::ManagerPolicy->value],
-            $this->stored(ConfigDn::Manager->value)->get('pwdPolicySubentry')?->getValues(),
-        );
-    }
-
     private function start(): void
     {
         Container::forServer($this->options())

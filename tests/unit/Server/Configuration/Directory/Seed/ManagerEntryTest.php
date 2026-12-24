@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -31,16 +30,13 @@ final class ManagerEntryTest extends TestCase
         $this->subject = new ManagerEntry();
     }
 
-    public function test_the_seed_holds_the_configured_password_and_points_at_the_manager_policy(): void
+    public function test_the_seed_holds_the_configured_password(): void
     {
         $seed = $this->subject->seed(TestServerOptions::defaults()->setManagerPassword(self::HASH));
 
         self::assertSame(
-            [[self::HASH], [ConfigDn::ManagerPolicy->value]],
-            [
-                $seed->get('userPassword')?->getValues(),
-                $seed->get('pwdPolicySubentry')?->getValues(),
-            ],
+            [self::HASH],
+            $seed->get('userPassword')?->getValues(),
         );
     }
 
@@ -72,48 +68,21 @@ final class ManagerEntryTest extends TestCase
         ));
     }
 
-    public function test_the_manager_governed_by_its_own_policy_is_valid(): void
+    public function test_the_manager_as_seeded_is_valid(): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
-            'pwdPolicySubentry',
-            'CN=Manager,CN=System Policies,CN=Config',
-        ));
+        $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults()));
     }
 
-    public function test_the_manager_read_without_its_linked_policy_pointer_is_valid(): void
-    {
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->reset('pwdPolicySubentry'));
-    }
-
-    /**
-     * @return iterable<string, array{list<string>}>
-     */
-    public static function otherPolicyPointerProvider(): iterable
-    {
-        yield 'another policy' => [['cn=weak,dc=foo,dc=bar']];
-        yield 'an entry that is no policy' => [[ConfigDn::Root->value]];
-        yield 'its own policy and another' => [[
-            ConfigDn::ManagerPolicy->value,
-            'cn=weak,dc=foo,dc=bar',
-        ]];
-        yield 'a value that is no DN' => [['not a dn']];
-    }
-
-    /**
-     * @param list<string> $pointers
-     */
-    #[DataProvider('otherPolicyPointerProvider')]
-    public function test_the_manager_pointing_at_any_policy_but_its_own_is_refused(array $pointers): void
+    public function test_the_manager_assigned_a_policy_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(ConfigDn::ManagerPolicy->value);
 
         $this->subject->assertValid($this->subject->seed(TestServerOptions::defaults())->set(
-            'pwdPolicySubentry',
-            ...$pointers,
+            'freeDSxPasswordPolicy',
+            'cn=weak,dc=foo,dc=bar',
         ));
     }
 

@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\PasswordPolicy;
 
 use DateTimeImmutable;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\PasswordPolicyException;
@@ -44,7 +43,6 @@ final readonly class UserPasswordState
         PasswordPolicyOid::NAME_PWD_HISTORY,
         PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
         PasswordPolicyOid::NAME_PWD_RESET,
-        PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
         PasswordPolicyOid::NAME_PWD_START_TIME,
         PasswordPolicyOid::NAME_PWD_END_TIME,
         PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
@@ -75,7 +73,6 @@ final readonly class UserPasswordState
         public ExpirationState $expiration = new ExpirationState(),
         public ChangeState $change = new ChangeState(),
         public ValidityWindow $validity = new ValidityWindow(),
-        public ?Dn $policySubentry = null,
     ) {}
 
     /**
@@ -93,7 +90,6 @@ final readonly class UserPasswordState
                 expiration: ExpirationState::fromAttributes($attributes),
                 change: ChangeState::fromAttributes($attributes),
                 validity: ValidityWindow::fromAttributes($attributes),
-                policySubentry: $attributes->dn(PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY),
             );
         } catch (PasswordPolicyException $e) {
             throw new OperationException(
@@ -158,7 +154,6 @@ final readonly class UserPasswordState
             expiration: $expiration,
             change: $this->change,
             validity: $this->validity,
-            policySubentry: $this->policySubentry,
         );
     }
 }

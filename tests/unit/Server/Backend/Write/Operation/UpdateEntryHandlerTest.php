@@ -716,37 +716,22 @@ final class UpdateEntryHandlerTest extends TestCase
         );
     }
 
-    public function test_a_user_adding_a_password_policy_pointer_is_refused(): void
+    public function test_a_user_adding_a_second_assigned_password_policy_is_refused(): void
     {
-        $this->validatedGraph(
-            SchemaValidationMode::Strict,
-            SchemaResource::PasswordPolicy,
-        );
+        $this->storeAliceUnderAPolicy();
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
         $this->modify(Change::add(
-            'pwdPolicySubentry',
-            'dc=example,dc=com',
+            'freeDSxPasswordPolicy',
+            self::ALICE,
         ));
     }
 
-    public function test_a_system_write_adding_a_second_password_policy_pointer_is_refused(): void
+    public function test_a_system_write_adding_a_second_assigned_password_policy_is_refused(): void
     {
-        $this->validatedGraph(
-            SchemaValidationMode::Strict,
-            SchemaResource::PasswordPolicy,
-        );
-        $this->storage->store(EntryFixture::withUuid(Entry::fromArray(
-            self::ALICE,
-            [
-                'objectClass' => ['top', 'person'],
-                'cn' => ['Alice'],
-                'sn' => ['Smith'],
-                'pwdPolicySubentry' => ['dc=example,dc=com'],
-            ],
-        )));
+        $this->storeAliceUnderAPolicy();
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
@@ -756,7 +741,7 @@ final class UpdateEntryHandlerTest extends TestCase
                 new Dn(self::ALICE),
                 [
                     Change::add(
-                        'pwdPolicySubentry',
+                        'freeDSxPasswordPolicy',
                         self::ALICE,
                     ),
                 ],
@@ -1278,6 +1263,23 @@ final class UpdateEntryHandlerTest extends TestCase
             ),
             $options,
         );
+    }
+
+    private function storeAliceUnderAPolicy(): void
+    {
+        $this->validatedGraph(
+            SchemaValidationMode::Strict,
+            SchemaResource::PasswordPolicy,
+        );
+        $this->storage->store(EntryFixture::withUuid(Entry::fromArray(
+            self::ALICE,
+            [
+                'objectClass' => ['top', 'person'],
+                'cn' => ['Alice'],
+                'sn' => ['Smith'],
+                'freeDSxPasswordPolicy' => ['dc=example,dc=com'],
+            ],
+        )));
     }
 
     /**

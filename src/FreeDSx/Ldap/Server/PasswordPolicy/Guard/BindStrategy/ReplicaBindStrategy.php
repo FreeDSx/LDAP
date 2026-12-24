@@ -326,7 +326,6 @@ final readonly class ReplicaBindStrategy implements PasswordPolicyBindStrategyIn
             ),
             change: new ChangeState(mustChange: $entry->change->mustChange),
             validity: $entry->validity,
-            policySubentry: $entry->policySubentry,
         );
     }
 

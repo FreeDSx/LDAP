@@ -254,9 +254,13 @@ trait LinkedAttributeTestsTrait
         );
     }
 
-    public function testAUserAddingAPasswordPolicyPointerIsRefused(): void
+    public function testAddingASecondValueToASingleValuedLinkedAttributeIsRefused(): void
     {
-        $person = $this->seedPerson('link-policy');
+        $person = $this->seedPerson(
+            'link-policy',
+            [],
+            ['freeDSxPasswordPolicy' => 'ou=people,dc=foo,dc=bar'],
+        );
         $this->authenticateAdmin();
 
         $this->expectOperationCode(ResultCode::CONSTRAINT_VIOLATION);
@@ -264,7 +268,7 @@ trait LinkedAttributeTestsTrait
         $this->ldapClient()->send(Operations::modify(
             $person,
             Change::add(
-                'pwdPolicySubentry',
+                'freeDSxPasswordPolicy',
                 self::LINKED_ADMIN,
             ),
         ));

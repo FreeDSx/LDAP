@@ -76,11 +76,11 @@ final class ManagerRecoverySqliteTest extends TestCase
         -
         LDIF;
 
-    private const REPOINT_POLICY_LDIF = <<<LDIF
+    private const ASSIGN_POLICY_LDIF = <<<LDIF
         dn: cn=manager,cn=config
         changetype: modify
-        replace: pwdPolicySubentry
-        pwdPolicySubentry: cn=config
+        replace: freeDSxPasswordPolicy
+        freeDSxPasswordPolicy: cn=config
         -
         LDIF;
 
@@ -202,14 +202,14 @@ final class ManagerRecoverySqliteTest extends TestCase
         yield 'a read-only replica' => [true];
     }
 
-    public function test_an_offline_replay_pointing_the_manager_at_another_policy_is_refused(): void
+    public function test_an_offline_replay_assigning_the_manager_a_policy_is_refused(): void
     {
         $this->serveOnce(false);
 
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
-        (new LdapServer($this->options(false)))->applyChanges(new StringLdifLoader(self::REPOINT_POLICY_LDIF));
+        (new LdapServer($this->options(false)))->applyChanges(new StringLdifLoader(self::ASSIGN_POLICY_LDIF));
     }
 
     public function test_a_replicas_offline_replay_refuses_a_change_outside_its_configuration(): void
