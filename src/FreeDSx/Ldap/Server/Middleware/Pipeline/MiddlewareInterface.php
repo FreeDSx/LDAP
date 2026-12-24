@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Middleware\Pipeline;
 
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Socket\Exception\ConnectionException;
 
@@ -29,6 +30,7 @@ interface MiddlewareInterface
      * Process the request, optionally delegating to the next handler in the chain.
      *
      * @throws OperationException
+     * @throws SessionEndedException
      * @throws ConnectionException
      */
     public function process(

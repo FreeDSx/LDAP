@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Control\Sync\SyncDoneControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\CancelRequest;
@@ -235,35 +234,24 @@ final class SyncPersistStreamerTest extends TestCase
         ));
     }
 
-    public function test_a_revoked_identity_ends_the_stream_at_the_next_poll(): void
-    {
-        $this->onSleep = function (): void {
-            $this->standing = SessionStanding::revoked();
-        };
-
-        try {
-            $this->drive($this->subject);
-            self::fail('The stream should have ended with a refusal.');
-        } catch (OperationException $e) {
-            self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                $e->getCode(),
-            );
-        }
-        self::assertNotNull($this->firstSent(
-            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie,
-        ));
-    }
-
     public function test_an_account_that_can_no_longer_be_used_ends_the_session_at_the_next_poll(): void
     {
         $this->onSleep = function (): void {
             $this->standing = SessionStanding::ended(SessionEndedReason::Disabled);
         };
 
-        $this->expectException(SessionEndedException::class);
-
-        $this->drive($this->subject);
+        try {
+            $this->drive($this->subject);
+            self::fail('The session should have ended.');
+        } catch (SessionEndedException $e) {
+            self::assertSame(
+                SessionEndedReason::Disabled->diagnostic(),
+                $e->getMessage(),
+            );
+        }
+        self::assertNotNull($this->firstSent(
+            fn(LdapMessageResponse $m): bool => $m->getResponse() instanceof SyncNewCookie,
+        ));
     }
 
     public function test_a_proxied_search_is_checked_as_the_identity_it_acts_as(): void

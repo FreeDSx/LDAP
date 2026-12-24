@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Logging;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountState;
 
 /**
- * Why a server ended a session whose bound account changed after the bind.
+ * Why a server ended a session whose bound account or node changed after the bind.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -54,6 +54,11 @@ enum SessionEndedReason: string
     case NotAuthorized = 'not_authorized';
 
     /**
+     * The node the session bound as is refused, for a reason logged with the refusal itself.
+     */
+    case NodeRefused = 'node_refused';
+
+    /**
      * The reason an account state ends a session, or null when it does not.
      */
     public static function forState(AccountState $state): ?self
@@ -76,6 +81,7 @@ enum SessionEndedReason: string
             self::Disabled => 'The account bound to this session was disabled.',
             self::NotYetValid, self::NoLongerValid => 'The account bound to this session is outside its validity period.',
             self::NotAuthorized => 'The grant this session acts under was withdrawn.',
+            self::NodeRefused => 'The node bound to this session can no longer use it.',
         };
     }
 }

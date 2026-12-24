@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
 use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\LdapResult;
@@ -49,23 +50,6 @@ final class LdapClientForwardStateSenderTest extends TestCase
         $this->client = $this->createMock(LdapClient::class);
         $this->connections = $this->createMock(PrimaryConnectionFactory::class);
         $this->subject = new LdapClientForwardStateSender($this->connections);
-    }
-
-    public function test_a_session_that_forwarded_before_is_bound_again_once_refused_access(): void
-    {
-        $this->connections
-            ->expects(self::exactly(2))
-            ->method('connectLdapClient')
-            ->willReturn($this->client);
-        $this->answering(
-            ResultCode::SUCCESS,
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-            ResultCode::SUCCESS,
-        );
-
-        $this->subject->send($this->request());
-        $this->sendRefused();
-        $this->subject->send($this->request());
     }
 
     public function test_a_disconnected_session_is_bound_again_by_the_next_forward(): void
@@ -103,23 +87,38 @@ final class LdapClientForwardStateSenderTest extends TestCase
         $this->subject->send($this->request());
     }
 
-    public function test_a_session_refused_access_before_it_ever_forwarded_is_kept(): void
+    public function test_a_session_the_primary_ended_is_bound_again_by_the_next_forward(): void
     {
+        $ended = $this->createMock(LdapClient::class);
+        $ended
+            ->method('sendAndReceive')
+            ->willThrowException(new NoticeOfDisconnectException(
+                'The session ended.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
         $this->connections
-            ->expects(self::once())
+            ->expects(self::exactly(2))
             ->method('connectLdapClient')
-            ->willReturn($this->client);
-        $this->answering(
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-        );
+            ->willReturn(
+                $ended,
+                $this->client,
+            );
+        $this->answering(ResultCode::SUCCESS);
 
-        $this->sendRefused();
-        $this->sendRefused();
+        try {
+            $this->subject->send($this->request());
+            self::fail('The forward should have failed.');
+        } catch (ForwardStateException $e) {
+            self::assertNotInstanceOf(
+                ForwardStateRejectedException::class,
+                $e,
+            );
+        }
+        $this->subject->send($this->request());
     }
 
-    #[DataProvider('otherRefusalProvider')]
-    public function test_any_other_refusal_keeps_the_session(int $resultCode): void
+    #[DataProvider('refusalProvider')]
+    public function test_a_refusal_keeps_the_session(int $resultCode): void
     {
         $this->connections
             ->expects(self::once())
@@ -139,8 +138,9 @@ final class LdapClientForwardStateSenderTest extends TestCase
     /**
      * @return iterable<string, array{int}>
      */
-    public static function otherRefusalProvider(): iterable
+    public static function refusalProvider(): iterable
     {
+        yield 'insufficient access rights' => [ResultCode::INSUFFICIENT_ACCESS_RIGHTS];
         yield 'a constraint violation' => [ResultCode::CONSTRAINT_VIOLATION];
         yield 'a protocol error' => [ResultCode::PROTOCOL_ERROR];
     }

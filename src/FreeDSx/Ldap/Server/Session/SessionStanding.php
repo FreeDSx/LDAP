@@ -28,7 +28,6 @@ final readonly class SessionStanding
     private function __construct(
         public ?Dn $movedTo = null,
         public ?SessionEndedReason $endedBy = null,
-        public bool $isRevoked = false,
     ) {}
 
     public static function current(): self
@@ -44,13 +43,5 @@ final readonly class SessionStanding
     public static function ended(SessionEndedReason $reason): self
     {
         return new self(endedBy: $reason);
-    }
-
-    /**
-     * A node's session, which its own refusal ends rather than any account state.
-     */
-    public static function revoked(): self
-    {
-        return new self(isRevoked: true);
     }
 }

@@ -301,7 +301,7 @@ enum ServerEvent: string
             self::ConfigOverridden => 'Settings stored in the directory replace configured options that differ.',
             self::SharedConfigNotAdopted => 'A replica could not adopt a section of the shared configuration.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
-            self::NodeRefused => 'A node\'s bind or session was refused.',
+            self::NodeRefused => 'A node\'s bind was refused or its session ended.',
             self::CredentialPolicyRefused => 'A read-only node\'s credential policy refused an account.',
             self::CredentialPolicyRefusesEveryone
                 => 'A read-only node\'s credential policy refuses every account as an administrator.',

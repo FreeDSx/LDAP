@@ -37,11 +37,6 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
 {
     private ?LdapClient $client = null;
 
-    /**
-     * Whether the current connection has had a forward accepted since it bound.
-     */
-    private bool $accepted = false;
-
     public function __construct(private readonly PrimaryConnectionFactory $connectionFactory) {}
 
     /**
@@ -50,7 +45,6 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     public function send(ForwardPasswordPolicyStateRequest $request): ?PrimaryPosition
     {
         $response = $this->assertAccepted($this->exchange($request));
-        $this->accepted = true;
 
         return PrimaryPosition::fromCookie($response->getValue());
     }
@@ -59,7 +53,6 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     {
         $this->client?->disconnect();
         $this->client = null;
-        $this->accepted = false;
     }
 
     /**
@@ -110,9 +103,7 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
     }
 
     /**
-     * A session that forwarded before and is now refused access is dropped, as its registration may have changed.
-     *
-     * Note: A refusal on a session that never forwarded is for the subject, and keeps the session.
+     * Keeps the session, as a refusal is for the one subject and the primary closes a session it no longer accepts.
      *
      * @throws ForwardStateRejectedException
      */
@@ -120,10 +111,6 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
         int $resultCode,
         ?Throwable $previous = null,
     ): never {
-        if ($resultCode === ResultCode::INSUFFICIENT_ACCESS_RIGHTS && $this->accepted) {
-            $this->disconnect();
-        }
-
         throw new ForwardStateRejectedException(
             sprintf(
                 'The primary rejected the password-policy forward with result code %d.',

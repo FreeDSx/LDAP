@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Middleware;
 
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
@@ -46,6 +47,9 @@ readonly class ConfigChangeReloadMiddleware implements MiddlewareInterface
 
         try {
             $stream = $next->handle($context);
+        } catch (SessionEndedException $e) {
+            // The session ends before its change is attempted, which leaves nothing stored to reload.
+            throw $e;
         } catch (Throwable $e) {
             // A change committed before its answer failed to write is stored all the same; an extra reload is harmless.
             if ($this->isSettingChange($request)) {

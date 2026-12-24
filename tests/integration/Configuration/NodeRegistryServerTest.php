@@ -19,6 +19,9 @@ use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\ForwardStateException;
+use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ForwardPasswordPolicyStateRequest;
@@ -30,7 +33,9 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
+use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSender;
 use FreeDSx\Ldap\Server\Utility\Uuid;
+use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use FreeDSx\Sasl\Options\ScramOptions;
@@ -598,7 +603,7 @@ final class NodeRegistryServerTest extends ServerTestCase
      * @param callable(LdapClient): mixed $change
      */
     #[DataProvider('registrationChangeProvider')]
-    public function test_a_bound_node_is_refused_once_its_registration_changes(callable $change): void
+    public function test_the_session_of_a_bound_node_ends_once_its_registration_changes(callable $change): void
     {
         $this->register(self::NODE_DN);
         $this->ldapClient()->bind(
@@ -608,8 +613,8 @@ final class NodeRegistryServerTest extends ServerTestCase
 
         $this->asManager($change);
 
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+        $this->expectException(NoticeOfDisconnectException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
         $this->ldapClient()->whoami();
     }
@@ -645,10 +650,10 @@ final class NodeRegistryServerTest extends ServerTestCase
 
         try {
             $node->whoami();
-            self::fail('The session of a node whose password changed should have been refused.');
-        } catch (OperationException $e) {
+            self::fail('The session of a node whose password changed should have ended.');
+        } catch (NoticeOfDisconnectException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::INVALID_CREDENTIALS,
                 $e->getCode(),
             );
         }
@@ -779,6 +784,48 @@ final class NodeRegistryServerTest extends ServerTestCase
         ));
     }
 
+    public function test_a_node_refused_its_first_forward_forwards_again_after_its_password_changes(): void
+    {
+        $this->register(self::NODE_DN);
+        $password = self::PASSWORD;
+        $connections = $this->createStub(PrimaryConnectionFactory::class);
+        $connections
+            ->method('connectLdapClient')
+            ->willReturnCallback(function () use (&$password): LdapClient {
+                return $this->protectedNode($password);
+            });
+        $sender = new LdapClientForwardStateSender($connections);
+        $outcomes = [self::forwardOutcome(
+            $sender,
+            '+1 hour',
+        )];
+
+        $password = self::OTHER_PASSWORD;
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(new PasswordModifyRequest(
+            self::NODE_DN,
+            null,
+            self::OTHER_PASSWORD,
+        )));
+        $outcomes[] = self::forwardOutcome(
+            $sender,
+            '-1 second',
+        );
+        $outcomes[] = self::forwardOutcome(
+            $sender,
+            '-1 second',
+        );
+        $sender->disconnect();
+
+        self::assertSame(
+            [
+                ForwardStateRejectedException::class,
+                ForwardStateException::class,
+                null,
+            ],
+            $outcomes,
+        );
+    }
+
     public function test_not_even_the_manager_may_act_as_a_node(): void
     {
         $this->register(self::NODE_DN);
@@ -833,6 +880,25 @@ final class NodeRegistryServerTest extends ServerTestCase
             null,
             self::OTHER_PASSWORD,
         ));
+    }
+
+    /**
+     * @return class-string<ForwardStateException>|null
+     */
+    private static function forwardOutcome(
+        LdapClientForwardStateSender $sender,
+        string $failedAt,
+    ): ?string {
+        try {
+            $sender->send(new ForwardPasswordPolicyStateRequest(
+                Uuid::v4(),
+                [new DateTimeImmutable($failedAt)],
+            ));
+        } catch (ForwardStateException $e) {
+            return $e::class;
+        }
+
+        return null;
     }
 
     private function setPolicy(

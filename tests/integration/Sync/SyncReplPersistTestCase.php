@@ -679,9 +679,9 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
                 $this->asManager($cutOff);
             });
             self::fail('The listen should have ended with an error.');
-        } catch (OperationException $e) {
+        } catch (NoticeOfDisconnectException $e) {
             self::assertSame(
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::INVALID_CREDENTIALS,
                 $e->getCode(),
             );
         } finally {

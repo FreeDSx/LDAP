@@ -84,7 +84,7 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
     {
         if ($token instanceof NodeToken) {
             return $this->nodeRevocation->isRevoked($token)
-                ? SessionStanding::revoked()
+                ? SessionStanding::ended(SessionEndedReason::NodeRefused)
                 : SessionStanding::current();
         }
         if (!$token instanceof BindToken) {

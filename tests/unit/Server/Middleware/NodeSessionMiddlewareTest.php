@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -118,12 +120,24 @@ final class NodeSessionMiddlewareTest extends TestCase
     }
 
     #[DataProvider('revokedRequestProvider')]
-    public function test_a_revoked_node_is_refused(RequestInterface $request): void
+    public function test_a_request_from_a_revoked_node_ends_its_session(RequestInterface $request): void
     {
         $this->boundAs(NodeFixture::token(NodeFixture::entry()));
         $this->revoked(true);
 
-        $this->assertRefused($request);
+        try {
+            $this->subject->process(
+                $this->contextFor($request),
+                $this->next,
+            );
+            self::fail('The session should have ended.');
+        } catch (SessionEndedException $e) {
+            self::assertSame(
+                SessionEndedReason::NodeRefused->diagnostic(),
+                $e->getMessage(),
+            );
+        }
+        self::assertNull($this->next->received);
     }
 
     /**
@@ -133,6 +147,7 @@ final class NodeSessionMiddlewareTest extends TestCase
     {
         yield 'a who am i' => [Operations::whoami()];
         yield 'a password change' => [self::passwordChange()];
+        yield 'a write' => [Operations::delete('cn=x,dc=foo,dc=bar')];
     }
 
     #[DataProvider('unansweredProvider')]
