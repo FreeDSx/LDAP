@@ -423,7 +423,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         $options = TestServerOptions::cheaplyHashed()->setAclRules(
             AclRules::default()->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN))),
         );
-        $options->getPasswordConfig()->setPolicy($policy);
+        $options->getInitialSettings()->setPasswordPolicy($policy);
         $container = $this->containerFor(
             EntryFixture::inMemoryStorage(
                 Entry::fromArray(

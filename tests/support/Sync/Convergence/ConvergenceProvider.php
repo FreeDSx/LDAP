@@ -289,7 +289,7 @@ final class ConvergenceProvider
                 $storage,
                 [self::BASE],
             ),
-            passwordConfig: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy(),
         ))
             ->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('provider')));
 

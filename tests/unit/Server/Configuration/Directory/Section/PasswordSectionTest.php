@@ -59,7 +59,7 @@ final class PasswordSectionTest extends TestCase
         $options = TestServerOptions::defaults();
         $without = $this->subject->seed($options);
 
-        $options->getPasswordConfig()->setPolicy(PasswordPolicy::standard());
+        $options->getInitialSettings()->setPasswordPolicy(PasswordPolicy::standard());
 
         self::assertSame(
             [null, [ConfigDn::DefaultPasswordPolicy->value]],

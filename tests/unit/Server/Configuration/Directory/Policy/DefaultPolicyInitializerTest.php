@@ -281,7 +281,7 @@ final class DefaultPolicyInitializerTest extends TestCase
     private function start(?PasswordPolicy $configured): void
     {
         $options = TestServerOptions::defaults();
-        $options->getPasswordConfig()->setPolicy($configured);
+        $options->getInitialSettings()->setPasswordPolicy($configured);
         $writes = new ConfigEntryWriter(
             $this->storage,
             $this->storage,

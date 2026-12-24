@@ -168,7 +168,7 @@ final class LdapPasswordPolicyCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-            passwordConfig: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy(),
         ))
             ->setSaslMechanisms(
                 ServerOptions::SASL_PLAIN,
@@ -180,7 +180,8 @@ final class LdapPasswordPolicyCommand extends Command
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 
         if ($input->getOption('manager') === true) {
-            $options->setManagerPassword(AuthOptionGroup::managerPassword());
+            $options->getInitialSettings()
+                ->setManagerPassword(AuthOptionGroup::managerPassword());
         }
 
         $options->getPasswordConfig()
@@ -210,9 +211,9 @@ final class LdapPasswordPolicyCommand extends Command
 
         // The subentry run has no default, so any enforcement observed can only come from the subentry.
         if (!$useSubentries) {
-            $options->getPasswordConfig()
+            $options->getInitialSettings()
                 // pwdMustChange is what makes the seeded pwdReset binding, per draft-behera-11 7.2.
-                ->setPolicy(new PasswordPolicy(
+                ->setPasswordPolicy(new PasswordPolicy(
                     change: new PasswordChangeRules(
                         mustChange: true,
                         safeModify: $input->getOption('safe-modify') === true ? true : null,

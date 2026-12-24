@@ -195,10 +195,9 @@ class LdapAclCommand extends Command
             schemaConfig: (new SchemaConfig())->addSource(
                 new LdifSchemaSource(self::SECRET_CODE_SCHEMA),
             ),
-            passwordConfig: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy()->setManagerPassword(self::MANAGER_PASSWORD_HASH),
         ))
                 ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL))
-                ->setManagerPassword(self::MANAGER_PASSWORD_HASH)
                 ->setSearchLimitsConfig(new SearchLimitsConfig(
                     searchLimitRules: (new SearchLimitRules())->withRules(
                         SearchLimitRule::for(

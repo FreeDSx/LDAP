@@ -89,7 +89,7 @@ readonly class PasswordSection implements ConfigSectionInterface
                 self::REPORT_ACCOUNT_LOCK => [SettingValues::fromBoolean($config->isReportAccountLock())],
                 self::MAX_VALUES => [(string) $config->getMaxPasswordValues()],
                 self::LAST_SUCCESS_PRECISION => [(string) $config->getLastSuccessPrecision()],
-                ...($config->getPolicy() === null
+                ...($options->getInitialSettings()->getPasswordPolicy() === null
                     ? []
                     : [self::DEFAULT_POLICY => [ConfigDn::DefaultPasswordPolicy->value]]),
             ],

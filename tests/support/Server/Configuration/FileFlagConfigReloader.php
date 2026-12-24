@@ -79,7 +79,10 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         $reloaded = (clone $current)->setDseAltServer($altServer);
 
         if ($flag === 'unstartable') {
-            return $reloaded->setManagerPassword('{PBKDF2-SHA512}10000$c2FsdA$aGFzaA');
+            $reloaded->getInitialSettings()
+                ->setManagerPassword('{PBKDF2-SHA512}10000$c2FsdA$aGFzaA');
+
+            return $reloaded;
         }
 
         if ($flag === 'add-attribute') {

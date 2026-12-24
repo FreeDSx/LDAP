@@ -87,7 +87,7 @@ final class ConfigContextTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setManagerPassword(self::HASH);
+        $this->options = TestServerOptions::withManagerPassword(self::HASH);
         $this->storage = EntryFixture::inMemoryStorage(
             Entry::fromArray(
                 'dc=foo,dc=bar',

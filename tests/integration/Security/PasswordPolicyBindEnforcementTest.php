@@ -34,7 +34,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
@@ -1328,7 +1328,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $policy = new PasswordPolicy(lockout: new PasswordLockoutRules());
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setPasswordConfig((new PasswordConfig())->setPolicy($policy));
+            ->setInitialSettings((new InitialSettings())->setPasswordPolicy($policy));
         $options->getSchemaConfig()->setMaxAttributeValues(1);
         $authenticator = $this->containerFor(
             EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userWhoseFailuresAreFull())),

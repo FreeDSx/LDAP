@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -473,6 +474,10 @@ final class ServerOptionsTest extends TestCase
             static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->setAllowPreHashedPasswords(true),
             static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->isAllowPreHashedPasswords(),
         ];
+        yield 'initial settings' => [
+            static fn(ServerOptions $options): mixed => $options->getInitialSettings()->setManagerPassword('{SHA}aGFzaA=='),
+            static fn(ServerOptions $options): mixed => $options->getInitialSettings()->getManagerPassword(),
+        ];
         yield 'password hash limits' => [
             static fn(ServerOptions $options): mixed => $options->getPasswordConfig()
                 ->getHashLimits()
@@ -525,6 +530,18 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
+    public function test_the_initial_settings_are_round_tripped(): void
+    {
+        $settings = new InitialSettings();
+
+        $this->subject->setInitialSettings($settings);
+
+        self::assertSame(
+            $settings,
+            $this->subject->getInitialSettings(),
+        );
+    }
+
     public function test_the_default_schema_ships_the_expected_schemas(): void
     {
         $schema = $this->subject->getSchema();
@@ -541,8 +558,8 @@ final class ServerOptionsTest extends TestCase
     public function test_the_schema_carries_password_policy_whenever_a_policy_is_configured(): void
     {
         $this->subject->getSchema();
-        $this->subject->getPasswordConfig()
-            ->setPolicy(new PasswordPolicy());
+        $this->subject->getInitialSettings()
+            ->setPasswordPolicy(new PasswordPolicy());
 
         self::assertNotNull(
             $this->subject->getSchema()
@@ -552,8 +569,8 @@ final class ServerOptionsTest extends TestCase
 
     public function test_a_custom_source_list_still_carries_password_policy(): void
     {
-        $this->subject->getPasswordConfig()
-            ->setPolicy(new PasswordPolicy());
+        $this->subject->getInitialSettings()
+            ->setPasswordPolicy(new PasswordPolicy());
         $this->subject->getSchemaConfig()
             ->setSources(SchemaResource::Core, SchemaResource::PasswordPolicy);
 

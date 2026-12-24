@@ -66,7 +66,7 @@ readonly class ManagerEntry implements SeededEntryInterface
                 'cn' => ['manager'],
             ],
         );
-        $password = $options->getManagerPassword();
+        $password = $options->getInitialSettings()->getManagerPassword();
 
         // With no password configured the entry is stored unable to bind until one is given to it.
         return $password === null
@@ -81,7 +81,7 @@ readonly class ManagerEntry implements SeededEntryInterface
         Entry $stored,
         ServerOptions $options,
     ): bool {
-        $configured = $options->getManagerPassword();
+        $configured = $options->getInitialSettings()->getManagerPassword();
 
         return $configured !== null
             && $stored->get(

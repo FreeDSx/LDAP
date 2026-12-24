@@ -155,11 +155,12 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $this->applyAnonymousWrites($options);
         }
         if ($input->getOption('lockout-policy') === true) {
-            $options->getPasswordConfig()
-                ->setPolicy(PasswordOptionGroup::lockoutPolicy());
+            $options->getInitialSettings()
+                ->setPasswordPolicy(PasswordOptionGroup::lockoutPolicy());
         }
         if ($input->getOption('manager') === true) {
-            $options->setManagerPassword(self::managerPassword());
+            $options->getInitialSettings()
+                ->setManagerPassword(self::managerPassword());
         }
         if ($input->getOption('allow-proxy-to-manager') === true) {
             $options->setAclRules($options->getAclRules()->append(ControlRule::allow(

@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -35,7 +36,6 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
-use SensitiveParameter;
 
 /**
  * @api
@@ -85,8 +85,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private ?PasswordAuthenticatableInterface $passwordAuthenticator = null;
 
-    private ?string $managerPassword = null;
-
     private ?SubjectMatcherInterface $administrators = null;
 
     private ?BindNameResolverInterface $identityResolver = null;
@@ -114,8 +112,9 @@ final class ServerOptions implements ServerListenerOptionsInterface
      * @param NetworkConfig $networkConfig Listener and TLS settings; defaults to a plaintext listener on 0.0.0.0:389.
      * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
-     * @param PasswordConfig $passwordConfig How passwords are governed and stored; defaults to the standard policy.
+     * @param PasswordConfig $passwordConfig How passwords are checked and stored; defaults to argon2id.
      * @param SearchLimitsConfig $searchLimitsConfig The caps on searches; defaults to 1000 entries in 120 seconds.
+     * @param InitialSettings $initialSettings What a first start stores; defaults to the standard password policy.
      */
     public function __construct(
         private DatabaseConfig $databaseConfig,
@@ -125,6 +124,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
         private ReplicationConfig $replicationConfig = new ReplicationConfig(),
         private PasswordConfig $passwordConfig = new PasswordConfig(),
         private SearchLimitsConfig $searchLimitsConfig = new SearchLimitsConfig(),
+        private InitialSettings $initialSettings = new InitialSettings(),
     ) {}
 
     /**
@@ -139,6 +139,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
         $this->replicationConfig = clone $this->replicationConfig;
         $this->passwordConfig = clone $this->passwordConfig;
         $this->searchLimitsConfig = clone $this->searchLimitsConfig;
+        $this->initialSettings = clone $this->initialSettings;
     }
 
     public function getDseAltServer(): ?string
@@ -197,23 +198,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function setPasswordAuthenticator(?PasswordAuthenticatableInterface $passwordAuthenticator): self
     {
         $this->passwordAuthenticator = $passwordAuthenticator;
-
-        return $this;
-    }
-
-    public function getManagerPassword(): ?string
-    {
-        return $this->managerPassword;
-    }
-
-    /**
-     * The hashed password the manager entry in cn=config is first stored with, after which the directory owns it.
-     */
-    public function setManagerPassword(
-        #[SensitiveParameter]
-        ?string $hashedPassword,
-    ): self {
-        $this->managerPassword = $hashedPassword;
 
         return $this;
     }
@@ -405,6 +389,18 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function setSearchLimitsConfig(SearchLimitsConfig $searchLimitsConfig): self
     {
         $this->searchLimitsConfig = $searchLimitsConfig;
+
+        return $this;
+    }
+
+    public function getInitialSettings(): InitialSettings
+    {
+        return $this->initialSettings;
+    }
+
+    public function setInitialSettings(InitialSettings $initialSettings): self
+    {
+        $this->initialSettings = $initialSettings;
 
         return $this;
     }

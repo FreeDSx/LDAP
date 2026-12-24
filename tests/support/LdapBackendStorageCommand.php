@@ -63,7 +63,7 @@ final class LdapBackendStorageCommand extends Command
                 new InMemoryStorageConfig(),
                 [BackendSeedGrants::NAMING_CONTEXT],
             ),
-            passwordConfig: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy(),
         ))->setAdministrators(Subject::group(self::ADMINISTRATORS_DN));
 
         return $options->setAclRules(BackendSeedGrants::grant($options->getAclRules()));

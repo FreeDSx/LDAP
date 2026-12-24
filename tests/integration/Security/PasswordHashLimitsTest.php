@@ -116,7 +116,7 @@ final class PasswordHashLimitsTest extends TestCase
         $this->requirePosix();
         $container = $this->containerFor(
             EntryFixture::inMemoryStorage(),
-            TestServerOptions::defaults()->setManagerPassword(
+            TestServerOptions::withManagerPassword(
                 '{CRYPT}$6$rounds=2000000$saltsaltsalt$' . str_repeat(
                     'a',
                     86,

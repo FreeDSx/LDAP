@@ -69,12 +69,12 @@ pwdLockoutDuration: 300
 -
 ```
 
-To have the first start store another policy, set it on the `PasswordConfig`. `PasswordPolicy::standard()` takes any of
-the [rules](#in-php) and keeps the values above for whatever they leave out:
+To have the first start store another policy, set it in the [initial settings](Configuration.md#initial-settings).
+`PasswordPolicy::standard()` takes any of the [rules](#in-php) and keeps the values above for whatever they leave out:
 
 ```php
 use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
@@ -88,16 +88,19 @@ $policy = PasswordPolicy::standard(
     ),
 );
 
+$initialSettings = (new InitialSettings())
+    ->setPasswordPolicy($policy);
+
 $options = new ServerOptions(
     $databaseConfig,
-    passwordConfig: (new PasswordConfig())->setPolicy($policy),
+    initialSettings: $initialSettings,
 );
 ```
 
 To start from no limits instead, build a [`PasswordPolicy`](#in-php) of your own.
 
-`setPolicy(null)` stores no default, but a later start without it then stores one. To stay without a default, clear it in
-the directory instead:
+`setPasswordPolicy(null)` stores no default, but a later start without it then stores one. To stay without a default,
+clear it in the directory instead:
 
 ```ldif
 dn: cn=password,cn=shared
@@ -133,7 +136,7 @@ freeDSxPasswordDefaultPolicy: cn=staff,cn=password policies,cn=shared
 
 ### In PHP
 
-A `PasswordPolicy` is composed of four rule groups. Set in the server options, it is what the first start stores as the
+A `PasswordPolicy` is composed of four rule groups. Set in the initial settings, it is what the first start stores as the
 [default](#the-default-policy). Every field is nullable. A `null` field means "unspecified" and is treated as "no limit".
 
 ```php

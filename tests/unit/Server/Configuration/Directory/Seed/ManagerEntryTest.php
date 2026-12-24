@@ -32,7 +32,7 @@ final class ManagerEntryTest extends TestCase
 
     public function test_the_seed_holds_the_configured_password(): void
     {
-        $seed = $this->subject->seed(TestServerOptions::defaults()->setManagerPassword(self::HASH));
+        $seed = $this->subject->seed(TestServerOptions::withManagerPassword(self::HASH));
 
         self::assertSame(
             [self::HASH],
@@ -47,7 +47,7 @@ final class ManagerEntryTest extends TestCase
 
     public function test_a_password_the_manager_changed_overrides_the_configured_one(): void
     {
-        $options = TestServerOptions::defaults()->setManagerPassword(self::HASH);
+        $options = TestServerOptions::withManagerPassword(self::HASH);
 
         self::assertTrue($this->subject->isOverridden(
             $this->subject->seed($options)->set(
@@ -60,7 +60,7 @@ final class ManagerEntryTest extends TestCase
 
     public function test_the_configured_password_still_stored_is_not_overridden(): void
     {
-        $options = TestServerOptions::defaults()->setManagerPassword(self::HASH);
+        $options = TestServerOptions::withManagerPassword(self::HASH);
 
         self::assertFalse($this->subject->isOverridden(
             $this->subject->seed($options),
