@@ -19,9 +19,10 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 use function array_keys;
@@ -73,6 +74,13 @@ readonly class AuthSection implements ConfigSectionInterface
 
     public function seed(ServerOptions $options): Entry
     {
+        return $this->entryOf(ServedSettings::ofOptions($options));
+    }
+
+    public function entryOf(ServedSettings $settings): Entry
+    {
+        $auth = $settings->auth;
+
         return Entry::fromArray(
             ConfigDn::Auth->value,
             [
@@ -82,27 +90,33 @@ readonly class AuthSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['auth'],
-                self::REQUIRED => [SettingValues::fromBoolean($options->isRequireAuthentication())],
-                self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($options->isAllowAnonymous())],
-                self::CONFIDENTIALITY => [self::confidentialityValue($options->getRequireConfidentiality())],
+                self::REQUIRED => [SettingValues::fromBoolean($auth->isRequireAuthentication())],
+                self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($auth->isAllowAnonymous())],
+                self::CONFIDENTIALITY => [self::confidentialityValue($auth->getRequireConfidentiality())],
             ],
         );
     }
 
-    public function applyTo(
-        ServerOptions $options,
+    public function storedOver(
+        ServedSettings $settings,
         Entry $entry,
-    ): void {
-        $values = new SettingValues($entry);
+    ): ServedSettings {
+        return $settings->with(auth: $this->settingsOf($entry));
+    }
 
-        $options
-            ->setRequireAuthentication(
-                $values->boolean(self::REQUIRED) ?? ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION,
-            )
-            ->setAllowAnonymous(
-                $values->boolean(self::ALLOW_ANONYMOUS) ?? ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS,
-            )
-            ->setRequireConfidentiality(self::confidentialityIn($values));
+    /**
+     * @throws InvalidArgumentException when the entry holds a value the section does not accept
+     */
+    public function settingsOf(Entry $entry): AuthSettings
+    {
+        $values = new SettingValues($entry);
+        $defaults = new AuthSettings();
+
+        return new AuthSettings(
+            $values->boolean(self::REQUIRED) ?? $defaults->isRequireAuthentication(),
+            $values->boolean(self::ALLOW_ANONYMOUS) ?? $defaults->isAllowAnonymous(),
+            self::confidentialityIn($values) ?? $defaults->getRequireConfidentiality(),
+        );
     }
 
     /**
@@ -110,10 +124,7 @@ readonly class AuthSection implements ConfigSectionInterface
      */
     public function assertValid(Entry $entry): void
     {
-        $values = new SettingValues($entry);
-        $values->boolean(self::REQUIRED);
-        $values->boolean(self::ALLOW_ANONYMOUS);
-        $confidentiality = self::confidentialityIn($values);
+        $confidentiality = $this->settingsOf($entry)->getRequireConfidentiality();
 
         if ($confidentiality === ConfidentialityRequirement::None || $this->protection->canProtectConnections()) {
             return;
@@ -128,7 +139,7 @@ readonly class AuthSection implements ConfigSectionInterface
     /**
      * @throws InvalidArgumentException
      */
-    private static function confidentialityIn(SettingValues $values): ConfidentialityRequirement
+    private static function confidentialityIn(SettingValues $values): ?ConfidentialityRequirement
     {
         $requirements = [];
         foreach (ConfidentialityRequirement::cases() as $requirement) {
@@ -141,7 +152,7 @@ readonly class AuthSection implements ConfigSectionInterface
         );
 
         return $word === null
-            ? ServerListenerOptionsInterface::DEFAULT_REQUIRE_CONFIDENTIALITY
+            ? null
             : $requirements[$word];
     }
 

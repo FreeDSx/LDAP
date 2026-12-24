@@ -24,7 +24,10 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class NoDirectorySettings implements DirectorySettingsInterface
 {
-    public function applyTo(ServerOptions $options): void {}
+    public function servedOver(ServerOptions $options): ServedSettings
+    {
+        return ServedSettings::ofOptions($options);
+    }
 
     public function ownsAny(): bool
     {

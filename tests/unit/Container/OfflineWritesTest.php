@@ -20,8 +20,10 @@ use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -31,11 +33,18 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class OfflineWritesTest extends TestCase
 {
+    private ServedSettings $served;
+
+    protected function setUp(): void
+    {
+        $this->served = new ServedSettings(passwords: new PasswordSettings(maxPasswordValues: 2));
+    }
+
     /**
      * @param Closure(OfflineWrites, bool): object $writer
      */
     #[DataProvider('writerProvider')]
-    public function test_an_offline_writer_is_built_from_the_served_options_and_the_carried_instances(
+    public function test_an_offline_writer_is_built_with_the_served_settings_and_the_carried_instances(
         Closure $writer,
     ): void {
         [$options, $shared, $carried, $configured] = $this->build(
@@ -44,12 +53,11 @@ final class OfflineWritesTest extends TestCase
         );
 
         self::assertSame(
-            [2, 1, $carried],
             [
-                $options->getPasswordConfig()->getMaxPasswordValues(),
-                $configured->getPasswordConfig()->getMaxPasswordValues(),
-                $shared,
+                $configured,
+                [ServedSettings::class => $this->served] + $carried,
             ],
+            [$options, $shared],
         );
     }
 
@@ -57,7 +65,7 @@ final class OfflineWritesTest extends TestCase
      * @param Closure(OfflineWrites, bool): object $writer
      */
     #[DataProvider('writerProvider')]
-    public function test_an_offline_writer_ignoring_the_stored_settings_is_built_from_the_configured_options(
+    public function test_an_offline_writer_ignoring_the_stored_settings_is_built_with_only_the_carried_instances(
         Closure $writer,
     ): void {
         [$options, $shared, $carried, $configured] = $this->build(
@@ -105,8 +113,8 @@ final class OfflineWritesTest extends TestCase
         $built = [];
         $subject = new OfflineWrites(
             $configured,
-            new ServedOptions(
-                $this->settingsStoringAMaximumOfTwo(),
+            new ServedSettingsReader(
+                $this->directorySettings(),
                 new BlockingStartupTaskRunner(),
             ),
             new ContainerReloadFactory(static function (
@@ -146,17 +154,15 @@ final class OfflineWritesTest extends TestCase
         ];
     }
 
-    private function settingsStoringAMaximumOfTwo(): DirectorySettingsInterface
+    private function directorySettings(): DirectorySettingsInterface
     {
         $settings = $this->createStub(DirectorySettingsInterface::class);
         $settings
             ->method('ownsAny')
             ->willReturn(true);
         $settings
-            ->method('applyTo')
-            ->willReturnCallback(static fn(ServerOptions $options) => $options
-                ->getPasswordConfig()
-                ->setMaxPasswordValues(2));
+            ->method('servedOver')
+            ->willReturn($this->served);
 
         return $settings;
     }

@@ -50,6 +50,17 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         $this->ownerPid = (int) getmypid();
     }
 
+    /**
+     * The Root DSE altServer naming the maximum search size a reload was handed.
+     */
+    public static function altServerFor(int $maxSearchSize): string
+    {
+        return sprintf(
+            'ldap://search-size-%d.example.com',
+            $maxSearchSize,
+        );
+    }
+
     public function reload(ServerOptions $current): ServerOptions
     {
         $flag = is_file($this->flagFile)
@@ -94,6 +105,10 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
             )));
 
             return $reloaded;
+        }
+
+        if ($flag === 'advertise-search-size') {
+            return $reloaded->setDseAltServer(self::altServerFor($current->getSearchLimitsConfig()->getMaxSearchSize()));
         }
 
         if ($flag === 'more-server-memory') {

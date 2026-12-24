@@ -138,7 +138,7 @@ final class RunnerConfigurationTest extends TestCase
             ->willReturn(true);
         $settings
             ->expects(self::never())
-            ->method('applyTo');
+            ->method('servedOver');
         $subject = $this->makeSubject(
             TestServerOptions::defaults(),
             new ReloadCoordinator($settings),

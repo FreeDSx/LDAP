@@ -18,9 +18,10 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
-use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -101,55 +102,54 @@ final class AuthSectionTest extends TestCase
         );
     }
 
-    public function test_applying_an_entry_serves_its_settings_whatever_their_case(): void
+    public function test_the_settings_are_read_back_from_the_entry_that_stores_them(): void
     {
-        $options = TestServerOptions::defaults();
+        $settings = new ServedSettings(auth: new AuthSettings(
+            requireAuthentication: false,
+            allowAnonymous: true,
+            requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+        ));
 
-        $this->subject->applyTo(
-            $options,
-            $this->authEntry([
+        self::assertEquals(
+            $settings,
+            $this->subject->storedOver(
+                new ServedSettings(),
+                $this->subject->entryOf($settings),
+            ),
+        );
+    }
+
+    public function test_the_settings_are_read_whatever_their_case(): void
+    {
+        self::assertEquals(
+            new AuthSettings(
+                requireAuthentication: false,
+                allowAnonymous: true,
+                requireConfidentiality: ConfidentialityRequirement::AllOperations,
+            ),
+            $this->subject->settingsOf($this->authEntry([
                 'freeDSxAuthRequired' => ['false'],
                 'freeDSxAuthAllowAnonymous' => ['True'],
                 'freeDSxAuthConfidentiality' => ['ALLOPERATIONS'],
-            ]),
-        );
-
-        self::assertSame(
-            [false, true, ConfidentialityRequirement::AllOperations],
-            self::settingsOf($options),
+            ])),
         );
     }
 
-    public function test_a_setting_the_entry_does_not_hold_takes_its_default_rather_than_the_configured_value(): void
+    public function test_a_setting_the_entry_does_not_hold_takes_its_default(): void
     {
-        $options = TestServerOptions::defaults()
-            ->setRequireAuthentication(false)
-            ->setAllowAnonymous(true)
-            ->setRequireConfidentiality(ConfidentialityRequirement::AllOperations);
-
-        $this->subject->applyTo(
-            $options,
-            $this->authEntry([]),
-        );
-
-        self::assertSame(
-            [true, false, ConfidentialityRequirement::None],
-            self::settingsOf($options),
+        self::assertEquals(
+            new AuthSettings(),
+            $this->subject->settingsOf($this->authEntry([])),
         );
     }
 
-    public function test_applying_an_entry_serves_a_requirement_the_listener_cannot_satisfy(): void
+    public function test_a_requirement_the_listener_cannot_satisfy_is_still_read(): void
     {
-        $options = TestServerOptions::defaults();
-
-        $this->subject->applyTo(
-            $options,
-            $this->authEntry(['freeDSxAuthConfidentiality' => ['credentialBind']]),
-        );
-
         self::assertSame(
             ConfidentialityRequirement::CredentialBind,
-            $options->getRequireConfidentiality(),
+            $this->subject
+                ->settingsOf($this->authEntry(['freeDSxAuthConfidentiality' => ['credentialBind']]))
+                ->getRequireConfidentiality(),
         );
     }
 
@@ -242,18 +242,6 @@ final class AuthSectionTest extends TestCase
             'freeDSxAuthAllowAnonymous' => ['FALSE'],
             'freeDSxAuthConfidentiality' => ['none'],
         ]));
-    }
-
-    /**
-     * @return array{bool, bool, ConfidentialityRequirement}
-     */
-    private static function settingsOf(ServerOptions $options): array
-    {
-        return [
-            $options->isRequireAuthentication(),
-            $options->isAllowAnonymous(),
-            $options->getRequireConfidentiality(),
-        ];
     }
 
     /**

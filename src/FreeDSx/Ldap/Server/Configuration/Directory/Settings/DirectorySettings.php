@@ -31,20 +31,22 @@ readonly class DirectorySettings implements DirectorySettingsInterface
         private ConfigSections $sections,
     ) {}
 
-    public function applyTo(ServerOptions $options): void
+    public function servedOver(ServerOptions $options): ServedSettings
     {
+        $served = ServedSettings::ofOptions($options);
+
         foreach ($this->sections->all() as $section) {
             $entry = $this->storage->find($section->dn()->normalize());
 
-            if ($entry === null) {
-                continue;
+            if ($entry !== null) {
+                $served = $section->storedOver(
+                    $served,
+                    $entry,
+                );
             }
-
-            $section->applyTo(
-                $options,
-                $entry,
-            );
         }
+
+        return $served;
     }
 
     public function ownsAny(): bool

@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
-use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 
 /**
  * Answers whatever replication settings a test last gave it.

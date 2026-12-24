@@ -62,7 +62,7 @@ final readonly class RetentionSweeper
         $startedAt = microtime(true);
 
         try {
-            $policy = $this->settings->current()->retention;
+            $policy = $this->settings->current()->getRetention();
 
             if (!$policy->hasLimits()) {
                 return 0;

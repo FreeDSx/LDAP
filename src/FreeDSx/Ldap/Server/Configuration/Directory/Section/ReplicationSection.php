@@ -17,13 +17,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 use function max;
@@ -80,7 +78,13 @@ readonly class ReplicationSection implements ConfigSectionInterface
 
     public function seed(ServerOptions $options): Entry
     {
-        $settings = ReplicationSettings::ofOptions($options);
+        return $this->entryOf(ServedSettings::ofOptions($options));
+    }
+
+    public function entryOf(ServedSettings $settings): Entry
+    {
+        $replication = $settings->replication;
+        $retention = $replication->getRetention();
 
         return Entry::fromArray(
             ConfigDn::Replication->value,
@@ -91,35 +95,13 @@ readonly class ReplicationSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['replication'],
-                self::CONFIDENTIALITY => [SettingValues::fromBoolean($settings->requireConfidentiality)],
-                self::POLL_INTERVAL => [(string) self::milliseconds($settings->pollInterval)],
-                self::FORWARD_INTERVAL => [(string) self::milliseconds($settings->forwardInterval)],
-                self::RETENTION_RECORDS => [(string) ($settings->retention->maxRecords ?? 0)],
-                self::RETENTION_AGE => [(string) ($settings->retention->maxAgeSeconds ?? 0)],
+                self::CONFIDENTIALITY => [SettingValues::fromBoolean($replication->isRequireConfidentiality())],
+                self::POLL_INTERVAL => [(string) self::milliseconds($replication->getPollInterval())],
+                self::FORWARD_INTERVAL => [(string) self::milliseconds($replication->getForwardInterval())],
+                self::RETENTION_RECORDS => [(string) ($retention->maxRecords ?? 0)],
+                self::RETENTION_AGE => [(string) ($retention->maxAgeSeconds ?? 0)],
             ],
         );
-    }
-
-    public function applyTo(
-        ServerOptions $options,
-        Entry $entry,
-    ): void {
-        $settings = $this->settingsOf($entry);
-
-        $options->getReplicationConfig()
-            ->getProvider()
-            ?->setPollInterval($settings->pollInterval)
-            ->setRequireConfidentiality($settings->requireConfidentiality);
-        $options->getConsumerConfig()?->setForwardInterval($settings->forwardInterval);
-
-        $journal = $options->getChangeJournalConfig();
-
-        if ($journal !== null) {
-            $options->setChangeJournalConfig(new ChangeJournalConfig(
-                $settings->retention,
-                $journal->auditSink,
-            ));
-        }
     }
 
     /**
@@ -130,25 +112,31 @@ readonly class ReplicationSection implements ConfigSectionInterface
         $this->settingsOf($entry);
     }
 
+    public function storedOver(
+        ServedSettings $settings,
+        Entry $entry,
+    ): ServedSettings {
+        return $settings->with(replication: $this->settingsOf($entry));
+    }
+
     /**
-     * The settings the entry holds, each absent one at its default.
-     *
      * @throws InvalidArgumentException when the entry holds a value the section does not accept
      */
     public function settingsOf(Entry $entry): ReplicationSettings
     {
         $values = new SettingValues($entry);
+        $defaults = new ReplicationSettings();
         $pollInterval = $values->positiveInteger(self::POLL_INTERVAL);
         $forwardInterval = $values->positiveInteger(self::FORWARD_INTERVAL);
 
         return new ReplicationSettings(
             requireConfidentiality: $values->boolean(self::CONFIDENTIALITY)
-                ?? ProviderConfig::DEFAULT_REQUIRE_CONFIDENTIALITY,
+                ?? $defaults->isRequireConfidentiality(),
             pollInterval: $pollInterval === null
-                ? ProviderConfig::DEFAULT_POLL_INTERVAL
+                ? $defaults->getPollInterval()
                 : $pollInterval / self::MILLISECONDS,
             forwardInterval: $forwardInterval === null
-                ? ConsumerConfig::DEFAULT_FORWARD_INTERVAL
+                ? $defaults->getForwardInterval()
                 : $forwardInterval / self::MILLISECONDS,
             retention: new RetentionPolicy(
                 self::limit($values->nonNegativeInteger(self::RETENTION_RECORDS)),

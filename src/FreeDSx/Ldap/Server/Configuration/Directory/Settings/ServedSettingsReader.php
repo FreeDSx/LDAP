@@ -13,36 +13,45 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * The options a server serves: the configured options with the settings the directory owns applied over a copy.
+ * Reads the settings a container serves under, for the container to be built with.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ServedOptions
+readonly class ServedSettingsReader
 {
     public function __construct(
         private DirectorySettingsInterface $settings,
         private StartupTaskRunnerInterface $startupTasks,
     ) {}
 
-    public function of(ServerListenerOptionsInterface $options): ServerListenerOptionsInterface
+    /**
+     * The settings as an instance to seed the container with, or nothing for a server with no directory.
+     *
+     * @return array<class-string, object>
+     *
+     * @throws InvalidArgumentException when a stored setting holds a value its section does not accept
+     */
+    public function instancesFor(ServerListenerOptionsInterface $options): array
     {
         if (!$options instanceof ServerOptions || !$this->settings->ownsAny()) {
-            return $options;
+            return [];
         }
 
-        $served = clone $options;
         $settings = $this->settings;
 
         // The runner provides the runtime context a storage read needs, such as a coroutine under Swoole.
-        $this->startupTasks->run(static fn() => $settings->applyTo($served));
-
-        return $served;
+        return [
+            ServedSettings::class => $this->startupTasks->run(
+                static fn(): ServedSettings => $settings->servedOver($options),
+            ),
+        ];
     }
 }

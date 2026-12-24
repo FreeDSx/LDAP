@@ -189,25 +189,26 @@ final class ConfigContextTest extends TestCase
         );
 
         $restarted->get(SeededEntryInitializer::class)->initialize();
-        $served = clone $options;
-        $restarted->get(DirectorySettings::class)->applyTo($served);
 
         self::assertSame(
             42,
-            $served->getSearchLimitsConfig()->getMaxSearchTimeLimit(),
+            $restarted->get(DirectorySettings::class)
+                ->servedOver($options)
+                ->searchLimits
+                ->getMaxSearchTimeLimit(),
         );
     }
 
     public function test_a_replayed_change_to_the_search_limits_is_what_the_server_serves(): void
     {
         $this->replayMaxSearchSize('3');
-        $served = clone $this->options;
-
-        $this->graph->get(DirectorySettings::class)->applyTo($served);
 
         self::assertSame(
             3,
-            $served->getSearchLimitsConfig()->getMaxSearchSize(),
+            $this->graph->get(DirectorySettings::class)
+                ->servedOver($this->options)
+                ->searchLimits
+                ->getMaxSearchSize(),
         );
     }
 

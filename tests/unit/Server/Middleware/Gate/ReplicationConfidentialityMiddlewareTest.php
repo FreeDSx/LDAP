@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Middleware\Gate\ReplicationConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -42,7 +43,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ReplicationConfidentialityMiddlewareTest extends TestCase
 {
@@ -57,7 +57,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
     protected function setUp(): void
     {
         $this->next = new RecordingMiddlewareHandler(new CallLog());
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
     }
 
     /**

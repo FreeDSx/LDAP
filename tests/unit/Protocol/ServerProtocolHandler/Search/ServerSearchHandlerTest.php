@@ -63,6 +63,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -74,7 +75,6 @@ use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class ServerSearchHandlerTest extends TestCase
@@ -1487,11 +1487,11 @@ final class ServerSearchHandlerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                    new ServerAuthorization(new AuthSettings()),
                 ),
                 new OutOfSequenceResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(TestServerOptions::defaults()),
+                    new ServerAuthorization(new AuthSettings()),
                 ),
             ),
         ))->write(

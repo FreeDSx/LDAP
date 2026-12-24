@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageCursor;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -39,7 +40,6 @@ use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\Paging\PagingSessionTracker;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class PagingSessionTrackerTest extends TestCase
 {
@@ -61,7 +61,7 @@ final class PagingSessionTrackerTest extends TestCase
         $this->logger = new RecordingLogger();
         $this->budget = new RequestBudget();
         $share = new IdentityShare(
-            new ServerAuthorization(TestServerOptions::defaults()),
+            new ServerAuthorization(new AuthSettings()),
             self::BUDGET,
         );
         $this->subject = new PagingSessionTracker(

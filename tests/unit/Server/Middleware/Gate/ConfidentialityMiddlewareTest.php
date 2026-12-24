@@ -29,10 +29,10 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Gate\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\ServerOptions;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -217,19 +217,13 @@ final class ConfidentialityMiddlewareTest extends TestCase
 
     private function subjectFor(
         ConfidentialityRequirement $requirement,
-        ?NetworkConfig $networkConfig = null,
+        NetworkConfig $networkConfig = new NetworkConfig(),
     ): ConfidentialityMiddleware {
-        $options = new ServerOptions(
-            TestServerOptions::database(TestServerOptions::transientStorage()),
-            networkConfig: $networkConfig ?? new NetworkConfig(),
-        );
-        $options->setRequireConfidentiality($requirement);
-
         return new ConfidentialityMiddleware(
-            $options,
+            new AuthSettings(requireConfidentiality: $requirement),
             new ConnectionProtection(
                 $this->connection,
-                $options->getNetworkConfig()->isUnixSocket(),
+                $networkConfig->isUnixSocket(),
             ),
         );
     }

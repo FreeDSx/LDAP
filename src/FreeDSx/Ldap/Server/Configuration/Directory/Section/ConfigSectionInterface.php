@@ -16,10 +16,11 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * A section of the server's options that the directory owns as one entry in its cn=shared tree.
+ * A group of the server's settings that the directory owns as one entry in its cn=shared tree.
  *
  * @internal
  *
@@ -42,12 +43,19 @@ interface ConfigSectionInterface
     public function seed(ServerOptions $options): Entry;
 
     /**
+     * The entry that stores the section's group of the given settings.
+     */
+    public function entryOf(ServedSettings $settings): Entry;
+
+    /**
+     * The given settings with the section's group as the entry stores it, each absent setting at its default.
+     *
      * @throws InvalidArgumentException when the entry holds a value the section does not accept
      */
-    public function applyTo(
-        ServerOptions $options,
+    public function storedOver(
+        ServedSettings $settings,
         Entry $entry,
-    ): void;
+    ): ServedSettings;
 
     /**
      * @throws InvalidArgumentException when the entry holds a value the section does not accept

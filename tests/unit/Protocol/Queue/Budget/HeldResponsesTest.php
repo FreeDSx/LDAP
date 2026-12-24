@@ -25,11 +25,11 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class HeldResponsesTest extends TestCase
 {
@@ -53,7 +53,7 @@ final class HeldResponsesTest extends TestCase
             new CallbackSleeper(),
             $this->createMock(SystemResources::class),
         );
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->share = new IdentityShare(
             $this->authorization,
             self::SHARE,

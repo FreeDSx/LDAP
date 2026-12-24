@@ -74,6 +74,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
@@ -383,12 +384,12 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         HandlerContext $context,
         ServerRequestContext $request,
     ): ServerSyncHandler {
-        $options = $container->get(ServerOptions::class);
-        $provider = $options->getReplicationConfig()->getProvider();
+        $settings = $container->get(ServedSettings::class);
+        $isProvider = $container->get(ServerOptions::class)->getReplicationConfig()->isProvider();
         $journal = $this->syncJournalFor($container);
 
         // Only a provider is routed a sync, and a provider always keeps a journal.
-        if ($provider === null || $journal === null) {
+        if (!$isProvider || $journal === null) {
             throw new RuntimeException('Content synchronization is served only by a provider.');
         }
 
@@ -420,7 +421,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
                 changes: $changes,
-                limits: $request->searchLimits() ?? $options->getSearchLimitsConfig()->toSearchLimits(),
+                limits: $request->searchLimits() ?? $settings->searchLimits->toSearchLimits(),
             ),
             checkpoints: $checkpoints,
             // A persist sees every write, since a journal that is not shared belongs to a storage held to one process.
@@ -429,7 +430,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 checkpoints: $checkpoints,
                 poll: new PollInterval(
                     $container->get(SleeperInterface::class),
-                    $provider->getPollInterval(),
+                    $settings->replication->getPollInterval(),
                 ),
                 bases: $container->get(SyncBaseLocator::class),
                 standings: new SessionStandingVerifier(
@@ -485,15 +486,13 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         Container $container,
         ?SearchLimits $searchLimits,
     ): ServerSearchHandler {
-        $options = $container->get(ServerOptions::class);
-
         return new ServerSearchHandler(
             backend: $container->get(ReadBackendInterface::class),
             gateFactory: $container->get(SearchResultGateFactory::class),
-            schema: $options->getSchema(),
+            schema: $container->get(ServerOptions::class)->getSchema(),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
             effectivePolicy: $container->get(EffectivePolicyAttribute::class),
-            limits: $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits(),
+            limits: $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
         );
     }
 
@@ -503,7 +502,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerPagingHandler {
         $options = $container->get(ServerOptions::class);
-        $limits = $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits();
+        $limits = $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits();
 
         return new ServerPagingHandler(
             matchedDnFilter: $container->get(MatchedDnFilter::class),
@@ -531,7 +530,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         ?SearchLimits $searchLimits,
     ): ServerVlvHandler {
         $options = $container->get(ServerOptions::class);
-        $limits = $searchLimits ?? $options->getSearchLimitsConfig()->toSearchLimits();
+        $limits = $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits();
         $backend = $container->get(ReadBackendInterface::class);
 
         return new ServerVlvHandler(

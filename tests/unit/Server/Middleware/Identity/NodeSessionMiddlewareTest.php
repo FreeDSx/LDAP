@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Identity\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -38,7 +39,6 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class NodeSessionMiddlewareTest extends TestCase
 {
@@ -52,7 +52,7 @@ final class NodeSessionMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(TestServerOptions::defaults());
+        $this->authorization = new ServerAuthorization(new AuthSettings());
         $this->revocation = $this->createStub(TokenRevocationInterface::class);
         $this->next = new RecordingMiddlewareHandler(new CallLog());
         $this->subject = new NodeSessionMiddleware(

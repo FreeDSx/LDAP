@@ -17,8 +17,10 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -102,91 +104,57 @@ final class ReplicationSectionTest extends TestCase
         );
     }
 
-    public function test_applying_an_entry_to_a_provider_serves_its_settings(): void
+    public function test_the_settings_are_read_back_from_the_entry_that_stores_them(): void
     {
-        $options = TestServerOptions::provider();
+        $settings = new ServedSettings(replication: new ReplicationSettings(
+            requireConfidentiality: false,
+            pollInterval: 0.05,
+            forwardInterval: 0.25,
+            retention: new RetentionPolicy(
+                maxRecords: 100,
+                maxAgeSeconds: 3600,
+            ),
+        ));
 
-        $this->subject->applyTo(
-            $options,
-            $this->replicationEntry([
-                'freeDSxReplicationConfidentiality' => ['false'],
-                'freeDSxReplicationPollInterval' => ['250'],
-                'freeDSxReplicationRetentionRecords' => ['10'],
-                'freeDSxReplicationRetentionAge' => ['0'],
-            ]),
+        self::assertEquals(
+            $settings,
+            $this->subject->storedOver(
+                new ServedSettings(),
+                $this->subject->entryOf($settings),
+            ),
         );
+    }
 
-        $provider = $options->getReplicationConfig()->getProvider();
+    public function test_intervals_are_read_as_milliseconds_and_a_retention_of_zero_as_no_limit(): void
+    {
+        $settings = $this->subject->settingsOf($this->replicationEntry([
+            'freeDSxReplicationPollInterval' => ['250'],
+            'freeDSxReplicationForwardInterval' => ['1500'],
+            'freeDSxReplicationRetentionRecords' => ['10'],
+            'freeDSxReplicationRetentionAge' => ['0'],
+        ]));
+
         self::assertSame(
             [
-                false,
                 0.25,
+                1.5,
                 10,
                 null,
             ],
             [
-                $provider?->isRequireConfidentiality(),
-                $provider?->getPollInterval(),
-                $options->getChangeJournalConfig()?->retention->maxRecords,
-                $options->getChangeJournalConfig()?->retention->maxAgeSeconds,
+                $settings->getPollInterval(),
+                $settings->getForwardInterval(),
+                $settings->getRetention()->maxRecords,
+                $settings->getRetention()->maxAgeSeconds,
             ],
         );
     }
 
-    public function test_applying_an_entry_to_a_replica_serves_its_forward_interval(): void
+    public function test_a_setting_the_entry_does_not_hold_takes_its_default(): void
     {
-        $options = TestServerOptions::defaults()->setReplicationConfig(TestServerOptions::replicaRole());
-
-        $this->subject->applyTo(
-            $options,
-            $this->replicationEntry(['freeDSxReplicationForwardInterval' => ['1500']]),
-        );
-
-        self::assertSame(
-            1.5,
-            $options->getConsumerConfig()?->getForwardInterval(),
-        );
-    }
-
-    public function test_applying_an_entry_keeps_the_configured_audit_sink(): void
-    {
-        $journal = new ChangeJournalConfig();
-        $options = TestServerOptions::provider()->setChangeJournalConfig($journal);
-
-        $this->subject->applyTo(
-            $options,
-            $this->replicationEntry(['freeDSxReplicationRetentionRecords' => ['10']]),
-        );
-
-        self::assertSame(
-            $journal->auditSink,
-            $options->getChangeJournalConfig()?->auditSink,
-        );
-    }
-
-    public function test_a_setting_the_entry_does_not_hold_takes_its_default_rather_than_the_configured_value(): void
-    {
-        $options = TestServerOptions::provider();
-        $options->getReplicationConfig()
-            ->getProvider()
-            ?->setPollInterval(0.05)
-            ->setRequireConfidentiality(false);
-
-        $this->subject->applyTo(
-            $options,
-            $this->replicationEntry([]),
-        );
-
-        $provider = $options->getReplicationConfig()->getProvider();
-        self::assertSame(
-            [
-                true,
-                1.0,
-            ],
-            [
-                $provider?->isRequireConfidentiality(),
-                $provider?->getPollInterval(),
-            ],
+        self::assertEquals(
+            new ReplicationSettings(),
+            $this->subject->settingsOf($this->replicationEntry([])),
         );
     }
 

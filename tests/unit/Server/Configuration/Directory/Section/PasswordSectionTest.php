@@ -15,10 +15,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -132,43 +133,47 @@ final class PasswordSectionTest extends TestCase
         );
     }
 
-    public function test_applying_an_entry_serves_its_settings_whatever_their_case(): void
+    public function test_the_settings_are_read_back_from_the_entry_that_stores_them(): void
     {
-        $options = TestServerOptions::defaults();
+        $settings = new ServedSettings(passwords: new PasswordSettings(
+            allowPreHashedPasswords: true,
+            reportAccountLock: true,
+            maxPasswordValues: 3,
+            lastSuccessPrecision: 300,
+        ));
 
-        $this->subject->applyTo(
-            $options,
-            $this->passwordEntry([
+        self::assertEquals(
+            $settings,
+            $this->subject->storedOver(
+                new ServedSettings(),
+                $this->subject->entryOf($settings),
+            ),
+        );
+    }
+
+    public function test_the_settings_are_read_whatever_their_case(): void
+    {
+        self::assertEquals(
+            new PasswordSettings(
+                allowPreHashedPasswords: true,
+                reportAccountLock: true,
+                maxPasswordValues: 4,
+                lastSuccessPrecision: 0,
+            ),
+            $this->subject->settingsOf($this->passwordEntry([
                 'freeDSxPasswordAllowPreHashed' => ['true'],
                 'freeDSxPasswordReportAccountLock' => ['True'],
                 'freeDSxPasswordMaxValues' => ['4'],
                 'freeDSxPasswordLastSuccessPrecision' => ['0'],
-            ]),
-        );
-
-        self::assertSame(
-            [true, true, 4, 0],
-            self::settingsOf($options),
+            ])),
         );
     }
 
-    public function test_a_setting_the_entry_does_not_hold_takes_its_default_rather_than_the_configured_value(): void
+    public function test_a_setting_the_entry_does_not_hold_takes_its_default(): void
     {
-        $options = TestServerOptions::defaults();
-        $options->getPasswordConfig()
-            ->setAllowPreHashedPasswords(true)
-            ->setReportAccountLock(true)
-            ->setMaxPasswordValues(3)
-            ->setLastSuccessPrecision(300);
-
-        $this->subject->applyTo(
-            $options,
-            $this->passwordEntry([]),
-        );
-
-        self::assertSame(
-            [false, false, 1, 60],
-            self::settingsOf($options),
+        self::assertEquals(
+            new PasswordSettings(),
+            $this->subject->settingsOf($this->passwordEntry([])),
         );
     }
 
@@ -235,21 +240,6 @@ final class PasswordSectionTest extends TestCase
             'freeDSxPasswordMaxValues' => ['1'],
             'freeDSxPasswordLastSuccessPrecision' => ['0'],
         ]));
-    }
-
-    /**
-     * @return array{bool, bool, int, int}
-     */
-    private static function settingsOf(ServerOptions $options): array
-    {
-        $config = $options->getPasswordConfig();
-
-        return [
-            $config->isAllowPreHashedPasswords(),
-            $config->isReportAccountLock(),
-            $config->getMaxPasswordValues(),
-            $config->getLastSuccessPrecision(),
-        ];
     }
 
     /**

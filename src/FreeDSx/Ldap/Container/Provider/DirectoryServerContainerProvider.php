@@ -150,11 +150,11 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
@@ -219,8 +219,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedOptions;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -407,7 +407,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 => new StoredReplicationSettings(
                     $c->get(ReadEntryInterface::class),
                     $c->get(ReplicationSection::class),
-                    ReplicationSettings::ofOptions($c->get(ServerOptions::class)),
+                    $c->get(ServedSettings::class)->replication,
                 ),
             SeededEntries::class => $this->makeSeededEntries(...),
             ListenerProtection::class => static fn(Container $c): ListenerProtection => new ListenerProtection(
@@ -419,7 +419,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ConfigSections::class),
             ),
             DirectorySettingsInterface::class => $this->makeDirectorySettings(...),
-            SharedConfigAdoptions::class => static fn(): SharedConfigAdoptions => new SharedConfigAdoptions(),
+            // A container built to serve is given the stored settings instead.
+            ServedSettings::class => static fn(Container $c): ServedSettings => ServedSettings::ofOptions(
+                $c->get(ServerOptions::class),
+            ),
+            AuthSettings::class => static fn(Container $c): AuthSettings => $c->get(ServedSettings::class)->auth,
             ConfigEntryWriter::class => $this->makeConfigEntryWriter(...),
             ConfigContextInitializer::class => $this->makeConfigContextInitializer(...),
             DefaultPolicyInitializer::class => $this->makeDefaultPolicyInitializer(...),
@@ -702,7 +706,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ReadEntryInterface::class),
             $container->get(LinkedAttributes::class)->backlinks(),
             EntryProjection::linkCapFor(
-                $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits()->maxLinkedValues(),
+                $container->get(ServedSettings::class)->searchLimits->toSearchLimits()->maxLinkedValues(),
             ),
         );
     }
@@ -836,9 +840,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeStoredPasswordGuard(Container $container): StoredPasswordGuard
     {
-        $options = $container->get(ServerOptions::class);
-        $config = $options->getPasswordConfig();
-        $administrators = $options->getAdministrators();
+        $passwords = $container->get(ServedSettings::class)->passwords;
+        $administrators = $container->get(ServerOptions::class)->getAdministrators();
 
         if ($administrators !== null) {
             $administrators = $container->get(AclRuleNames::class)->subject($administrators);
@@ -851,8 +854,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return new StoredPasswordGuard(
             $container->get(PasswordStorageService::class),
-            $config->getMaxPasswordValues(),
-            $config->isAllowPreHashedPasswords(),
+            $passwords->getMaxPasswordValues(),
+            $passwords->isAllowPreHashedPasswords(),
             $administrators,
         );
     }
@@ -935,10 +938,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeSearchStreamBuilder(Container $container): SearchStreamBuilder
     {
-        $options = $container->get(ServerOptions::class);
-
         return new SearchStreamBuilder(
-            $options->getSearchLimitsConfig()->toSearchLimits(),
+            $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
             $container->get(FilterEvaluatorInterface::class),
             $container->get(DerivedResolver::class),
             $container->get(LinkedLeafWitness::class),
@@ -1041,7 +1042,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ReplicaDirectorySettings(
             $container->get(ReadEntryInterface::class),
             $container->get(ConfigSections::class),
-            $container->get(SharedConfigAdoptions::class),
         );
     }
 
@@ -1095,7 +1095,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return new OfflineWrites(
             $container->get(ServerOptions::class),
-            $container->get(ServedOptions::class),
+            $container->get(ServedSettingsReader::class),
             $container->get(ContainerReloadFactory::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
@@ -1293,9 +1293,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
 
-        // Each generation reads how the options it serves were adopted from the record the reload wrote.
-        $instances[SharedConfigAdoptions::class] = $container->get(SharedConfigAdoptions::class);
-
         // Kept so a reload never moves the scope a replica's data sync is checked against, as the sync keeps its own.
         if ($container->get(ServerOptions::class)->getConsumerConfig() !== null) {
             $instances[DataSyncReadiness::class] = $container->get(DataSyncReadiness::class);
@@ -1323,7 +1320,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeServedAdvisories(Container $container): array
     {
         $options = $container->get(ServerOptions::class);
-        $requirement = $options->getRequireConfidentiality();
+        $settings = $container->get(ServedSettings::class);
+        $requirement = $settings->auth->getRequireConfidentiality();
         $protection = $container->get(ListenerProtection::class);
         $advisories = [
             new CleartextBindAdvisory(
@@ -1335,7 +1333,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $protection,
             ),
             new UnsatisfiableReplicationConfidentialityAdvisory(
-                $options->getReplicationConfig()->getProvider()?->isRequireConfidentiality() === true,
+                $options->getReplicationConfig()->isProvider() && $settings->replication->isRequireConfidentiality(),
                 $protection,
             ),
         ];

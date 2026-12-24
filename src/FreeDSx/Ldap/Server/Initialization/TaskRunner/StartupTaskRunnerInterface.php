@@ -22,5 +22,11 @@ use Closure;
  */
 interface StartupTaskRunnerInterface
 {
-    public function run(Closure $task): void;
+    /**
+     * @template T
+     *
+     * @param Closure(): T $task
+     * @return T
+     */
+    public function run(Closure $task): mixed;
 }

@@ -41,7 +41,7 @@ use function in_array;
 readonly class SharedConfigGateMiddleware implements MiddlewareInterface
 {
     /**
-     * @param ?SharedConfigAdoption $adoption How the served options adopted the shared configuration, null when never.
+     * @param ?SharedConfigAdoption $adoption How the served settings adopted the shared configuration, null when never.
      */
     public function __construct(
         private ?SharedConfigAdoption $adoption,

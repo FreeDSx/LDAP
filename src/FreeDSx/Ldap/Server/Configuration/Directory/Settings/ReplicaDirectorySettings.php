@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
@@ -35,26 +36,35 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
     public function __construct(
         private ReadEntryInterface $storage,
         private ConfigSections $sections,
-        private SharedConfigAdoptions $adoptions,
     ) {}
 
     /**
      * A section it cannot adopt keeps the configured value and leaves the replica unavailable, never failing a start.
      */
-    public function applyTo(ServerOptions $options): void
+    public function servedOver(ServerOptions $options): ServedSettings
     {
+        $served = ServedSettings::ofOptions($options);
         $unadopted = [];
 
         foreach ($this->sections->all() as $section) {
-            if (!$this->adopt($section, $options)) {
+            $entry = $this->adoptable(
+                $section,
+                $options,
+            );
+
+            if ($entry === null) {
                 $unadopted[] = $section->dn();
+
+                continue;
             }
+
+            $served = $section->storedOver(
+                $served,
+                $entry,
+            );
         }
 
-        $this->adoptions->record(
-            $options,
-            new SharedConfigAdoption($unadopted),
-        );
+        return $served->with(adoption: new SharedConfigAdoption($unadopted));
     }
 
     public function ownsAny(): bool
@@ -62,10 +72,13 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         return $this->sections->all() !== [];
     }
 
-    private function adopt(
+    /**
+     * The section's stored entry, or null once the reason it cannot be adopted is logged.
+     */
+    private function adoptable(
         ConfigSectionInterface $section,
         ServerOptions $options,
-    ): bool {
+    ): ?Entry {
         $entry = $this->storage->find($section->dn()->normalize());
 
         if ($entry === null) {
@@ -75,7 +88,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
                 SharedConfigNotAdoptedReason::Missing,
             );
 
-            return false;
+            return null;
         }
 
         try {
@@ -88,15 +101,10 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
                 $e,
             );
 
-            return false;
+            return null;
         }
 
-        $section->applyTo(
-            $options,
-            $entry,
-        );
-
-        return true;
+        return $entry;
     }
 
     private static function notAdopted(

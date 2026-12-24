@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -112,7 +113,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                 ),
                 $options->getSearchLimitsConfig()->getSearchLimitRules()->rules,
             )),
-            $options->getSearchLimitsConfig()->toSearchLimits(),
+            $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
         );
         $resolver->setBackend($container->get(ReadBackendInterface::class));
 

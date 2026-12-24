@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 /**
  * Serves the search limits from cn=config, where the first start stores them and the manager changes them.
@@ -122,6 +123,37 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
             self::SEEDED_ENTRIES,
             $this->searchSeeded($this->ldapClient()),
         );
+    }
+
+    public function test_a_config_reloader_is_handed_the_configured_limits_and_not_the_stored_ones(): void
+    {
+        $flagFile = (string) tempnam(
+            sys_get_temp_dir(),
+            'freedsx_directory_settings_reload_',
+        );
+        file_put_contents(
+            $flagFile,
+            'advertise-search-size',
+        );
+
+        try {
+            $this->startServer(
+                maxSearchSize: 7,
+                keepStorage: false,
+                extraArgs: ['--reload-flag-file=' . $flagFile],
+            );
+            $this->changeMaxSearchSize('2');
+            $this->waitForServerOutput('Server configuration reloaded');
+            $this->changeMaxSearchSize('3');
+            $this->waitForServerOutput('Server configuration reloaded');
+
+            self::assertSame(
+                FileFlagConfigReloader::altServerFor(7),
+                $this->advertisedAltServer(),
+            );
+        } finally {
+            @unlink($flagFile);
+        }
     }
 
     public function test_a_value_the_limits_do_not_accept_is_refused_and_changes_nothing(): void

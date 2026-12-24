@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization\TaskRunner;
 
 use Closure;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use Swoole\Coroutine;
 use Throwable;
 
@@ -24,27 +25,28 @@ use Throwable;
  */
 final class CoroutineStartupTaskRunner implements StartupTaskRunnerInterface
 {
-    public function run(Closure $task): void
+    public function run(Closure $task): mixed
     {
         // A caller already in a coroutine cannot start a second scheduler.
         if (Coroutine::getCid() > 0) {
-            $task();
-
-            return;
+            return $task();
         }
 
         // An exception thrown inside the scheduler is fatal; it is carried out and rethrown here instead.
-        $failure = null;
-        Coroutine\run(static function () use ($task, &$failure): void {
+        $outcome = null;
+        Coroutine\run(static function () use ($task, &$outcome): void {
             try {
-                $task();
+                $result = $task();
+                $outcome = static fn(): mixed => $result;
             } catch (Throwable $e) {
-                $failure = $e;
+                $outcome = static fn(): never => throw $e;
             }
         });
 
-        if ($failure !== null) {
-            throw $failure;
+        if ($outcome === null) {
+            throw new RuntimeException('The startup task did not finish in its coroutine.');
         }
+
+        return $outcome();
     }
 }

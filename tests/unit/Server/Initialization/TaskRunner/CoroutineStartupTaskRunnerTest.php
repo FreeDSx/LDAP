@@ -46,6 +46,14 @@ final class CoroutineStartupTaskRunnerTest extends TestCase
         );
     }
 
+    public function test_the_result_of_a_task_is_returned_to_the_caller(): void
+    {
+        self::assertSame(
+            'result',
+            $this->subject->run(static fn(): string => 'result'),
+        );
+    }
+
     public function test_a_task_failing_inside_its_coroutine_throws_to_the_caller(): void
     {
         $this->expectException(RuntimeException::class);
@@ -72,6 +80,21 @@ final class CoroutineStartupTaskRunnerTest extends TestCase
         self::assertSame(
             $caller,
             $task,
+        );
+    }
+
+    public function test_the_result_of_a_task_run_from_a_coroutine_is_returned_to_the_caller(): void
+    {
+        $subject = $this->subject;
+        $result = null;
+
+        Coroutine\run(static function () use ($subject, &$result): void {
+            $result = $subject->run(static fn(): string => 'result');
+        });
+
+        self::assertSame(
+            'result',
+            $result,
         );
     }
 }

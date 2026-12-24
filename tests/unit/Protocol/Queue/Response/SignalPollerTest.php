@@ -21,9 +21,9 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class SignalPollerTest extends TestCase
 {
@@ -37,11 +37,11 @@ final class SignalPollerTest extends TestCase
         $this->subject = new SignalPoller(
             new DecodeFailureResponder(
                 $this->queue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+                new ServerAuthorization(new AuthSettings()),
             ),
             new OutOfSequenceResponder(
                 $this->queue,
-                new ServerAuthorization(TestServerOptions::defaults()),
+                new ServerAuthorization(new AuthSettings()),
             ),
         );
     }
