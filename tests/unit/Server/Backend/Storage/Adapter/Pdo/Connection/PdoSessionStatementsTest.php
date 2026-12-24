@@ -65,7 +65,7 @@ final class PdoSessionStatementsTest extends TestCase
         self::assertSame(
             [
                 'SET NAMES utf8mb4',
-                "SET time_zone = '+00:00'",
+                "SET time_zone = '+00:00' /*M!110602 , SESSION innodb_snapshot_isolation = OFF */",
                 "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
                 'SET SESSION optimizer_search_depth = 2',
             ],
