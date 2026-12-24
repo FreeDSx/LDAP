@@ -232,6 +232,7 @@ use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -734,7 +735,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $socket,
-            $scope->get(Socket::class),
+            $scope->get(SocketInterface::class),
         );
         self::assertSame(
             $context,

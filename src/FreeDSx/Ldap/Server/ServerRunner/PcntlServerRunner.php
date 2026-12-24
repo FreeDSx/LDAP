@@ -33,8 +33,8 @@ use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChild;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Socket\Exception\AcceptException;
-use FreeDSx\Socket\Socket;
-use FreeDSx\Socket\SocketServer;
+use FreeDSx\Socket\SocketInterface;
+use FreeDSx\Socket\SocketServerInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use Throwable;
 
@@ -47,7 +47,7 @@ use function usleep;
  */
 class PcntlServerRunner implements ServerRunnerInterface
 {
-    private SocketServer $server;
+    private SocketServerInterface $server;
 
     private ChildProcesses $childProcesses;
 
@@ -228,7 +228,6 @@ class PcntlServerRunner implements ServerRunnerInterface
                 );
                 $this->metrics->connectionRejected();
 
-                $this->server->removeClient($socket);
                 $socket->close();
 
                 continue;
@@ -281,7 +280,7 @@ class PcntlServerRunner implements ServerRunnerInterface
      * Turns away a client whose connection child could not be started.
      */
     private function refuseUnstartedClient(
-        Socket $socket,
+        SocketInterface $socket,
         ForkFailedException $failure,
     ): void {
         $this->events()->record(
@@ -290,7 +289,6 @@ class PcntlServerRunner implements ServerRunnerInterface
             cause: $failure,
         );
         $this->metrics->connectionRejected();
-        $this->server->removeClient($socket);
         $socket->close();
         $this->reapUnlessShuttingDown();
     }
@@ -425,7 +423,7 @@ class PcntlServerRunner implements ServerRunnerInterface
      * @throws EncoderException
      */
     private function runConnectionChild(
-        Socket $socket,
+        SocketInterface $socket,
         ?ChildReporter $reporter,
     ): never {
         // Without disturbing the accept loop or the connections still in flight.
@@ -478,13 +476,12 @@ class PcntlServerRunner implements ServerRunnerInterface
      */
     private function runAfterChildStarted(
         int $pid,
-        Socket $socket,
+        SocketInterface $socket,
         ?ChildReporter $reporter,
     ): void {
         $reporter?->inParent();
 
         // The child owns the connection now and the parent keeps no descriptor for it.
-        $this->server->removeClient($socket);
         $socket->close(shutdown: false);
         $this->metrics->childStarted();
         $this->events()->record(

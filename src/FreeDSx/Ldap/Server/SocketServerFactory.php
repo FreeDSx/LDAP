@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
@@ -63,7 +64,7 @@ readonly class SocketServerFactory
             ->setTransport(Transport::from($this->network->getTransport()))
             ->setIdleTimeout($this->network->getIdleTimeout())
             ->setWriteTimeout($this->network->getWriteTimeout())
-            ->setWriteTimeoutEnforcer($writeTimeoutEnforcer)
+            ->setIo(new BlockingIo($writeTimeoutEnforcer))
             ->setUseSsl($this->network->isUseSsl() && !$this->isTlsHandshakeDeferred())
             ->setSslCert($this->network->getSslCert())
             ->setSslCertKey($this->network->getSslCertKey())

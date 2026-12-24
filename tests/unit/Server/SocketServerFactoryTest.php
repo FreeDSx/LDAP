@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
+use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
 use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 use PHPUnit\Framework\TestCase;
@@ -82,9 +83,9 @@ final class SocketServerFactoryTest extends TestCase
             45,
             $options->getWriteTimeout(),
         );
-        self::assertInstanceOf(
-            BlockingSelectEnforcer::class,
-            $options->getWriteTimeoutEnforcer(),
+        self::assertEquals(
+            new BlockingIo(new BlockingSelectEnforcer()),
+            $options->getIo(),
         );
     }
 
@@ -103,9 +104,9 @@ final class SocketServerFactoryTest extends TestCase
             45,
             $options->getWriteTimeout(),
         );
-        self::assertInstanceOf(
-            SwooleTimerEnforcer::class,
-            $options->getWriteTimeoutEnforcer(),
+        self::assertEquals(
+            new BlockingIo(new SwooleTimerEnforcer()),
+            $options->getIo(),
         );
     }
 

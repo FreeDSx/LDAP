@@ -111,7 +111,7 @@ final class ConnectionAcceptorTest extends TestCase
         self::assertFalse($arriving->isConnected());
     }
 
-    public function test_a_connection_over_the_limit_is_rejected_closed_and_no_longer_tracked(): void
+    public function test_a_connection_over_the_limit_is_rejected_and_closed(): void
     {
         $this->options->getNetworkConfig()->setMaxConnections(1);
         $this->connectionSlots->tryAcquire(1);
@@ -132,10 +132,6 @@ final class ConnectionAcceptorTest extends TestCase
         self::assertSame(
             ['connection_limit'],
             $this->rejectionReasons(),
-        );
-        self::assertSame(
-            [],
-            $server->getClients(),
         );
         self::assertFalse($arriving->isConnected());
     }

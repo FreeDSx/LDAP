@@ -42,7 +42,7 @@ use FreeDSx\Ldap\Server\Proxy\ProxyRequestPipeline;
 use FreeDSx\Ldap\Server\Proxy\ProxyUpstreamSession;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 /**
  * Registers the connection-scoped services that compose a proxy server's protocol handler.
@@ -79,7 +79,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
     private function makeServerQueue(Container $container): ServerQueue
     {
         return new ServerQueue(
-            socket: $container->get(Socket::class),
+            socket: $container->get(SocketInterface::class),
             messageDecoder: $container->get(RequestMessageDecoder::class),
             arrival: $container->get(RequestArrival::class),
             readAhead: new ReadAheadBuffer(),

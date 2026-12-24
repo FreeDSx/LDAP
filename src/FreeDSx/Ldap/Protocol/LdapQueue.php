@@ -31,7 +31,7 @@ use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\PartialMessageException;
 use FreeDSx\Socket\Queue\Asn1MessageQueue;
 use FreeDSx\Socket\Queue\Message;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\Tls\Certificate;
 
 use function strlen;
@@ -51,7 +51,7 @@ class LdapQueue extends Asn1MessageQueue
     private readonly AttributeEntryEncoder $entryEncoder;
 
     public function __construct(
-        Socket $socket,
+        SocketInterface $socket,
         ?EncoderInterface $encoder = null,
     ) {
         parent::__construct(
@@ -72,9 +72,7 @@ class LdapQueue extends Asn1MessageQueue
         $this->buffer = '';
         $this->toConsume = '';
 
-        $this->socket->block(true);
         $this->socket->encrypt(true);
-        $this->socket->block(false);
 
         return $this;
     }
@@ -210,8 +208,8 @@ class LdapQueue extends Asn1MessageQueue
             return true;
         }
 
-        $data = $this->socket->read(false);
-        if ($data === false || $data === '') {
+        $data = $this->socket->readAvailable();
+        if ($data === '') {
             return false;
         }
 

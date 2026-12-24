@@ -30,8 +30,8 @@ use FreeDSx\Ldap\Server\ServerRunner\AcceptBackoff;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Socket\Exception\AcceptException;
-use FreeDSx\Socket\Socket;
-use FreeDSx\Socket\SocketServer;
+use FreeDSx\Socket\SocketInterface;
+use FreeDSx\Socket\SocketServerInterface;
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
 use Throwable;
@@ -45,7 +45,7 @@ use Throwable;
  */
 class ConnectionAcceptor
 {
-    private SocketServer $server;
+    private SocketServerInterface $server;
 
     private bool $isShuttingDown = false;
 
@@ -54,7 +54,7 @@ class ConnectionAcceptor
     /**
      * Active client sockets keyed by spl_object_id, to force-close what lingers past the drain timeout.
      *
-     * @var array<int, Socket>
+     * @var array<int, SocketInterface>
      */
     private array $activeSockets = [];
 
@@ -89,7 +89,7 @@ class ConnectionAcceptor
     /**
      * Accepts clients on the bound socket until a shutdown is requested.
      */
-    public function accept(SocketServer $server): void
+    public function accept(SocketServerInterface $server): void
     {
         $this->server = $server;
         $this->events->record(ServerEvent::ServerStarted);
@@ -139,7 +139,6 @@ class ConnectionAcceptor
 
             if (!$this->acquireConnectionSlot($socket)) {
                 $this->metricsRecorder->record(ConnectionObservation::Rejected);
-                $this->server->removeClient($socket);
                 $socket->close();
 
                 continue;
@@ -203,7 +202,7 @@ class ConnectionAcceptor
         $this->events = $events;
     }
 
-    private function acquireConnectionSlot(Socket $socket): bool
+    private function acquireConnectionSlot(SocketInterface $socket): bool
     {
         $maxConnections = $this->options->getNetworkConfig()->getMaxConnections();
         if ($this->connectionSlots->tryAcquire($maxConnections)) {
@@ -220,7 +219,7 @@ class ConnectionAcceptor
         return false;
     }
 
-    private function handleInCoroutine(Socket $socket): void
+    private function handleInCoroutine(SocketInterface $socket): void
     {
         $this->waitGroup->add();
         Coroutine::create(function () use ($socket): void {
@@ -231,8 +230,6 @@ class ConnectionAcceptor
             try {
                 $this->handleClient($socket, $socketId);
             } finally {
-                $this->server->removeClient($socket);
-
                 unset($this->activeSockets[$socketId]);
                 unset($this->activeHandlers[$socketId]);
 
@@ -244,7 +241,7 @@ class ConnectionAcceptor
     }
 
     private function handleClient(
-        Socket $socket,
+        SocketInterface $socket,
         int $socketId,
     ): void {
         $connection = ConnectionContext::forSocket(
@@ -293,7 +290,7 @@ class ConnectionAcceptor
      * @param array<string, int|string> $context
      */
     private function encryptConnectionIfDeferred(
-        Socket $socket,
+        SocketInterface $socket,
         array $context,
     ): bool {
         if (!$this->isTlsHandshakeDeferred) {

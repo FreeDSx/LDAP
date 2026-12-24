@@ -37,7 +37,7 @@ use FreeDSx\Socket\Exception\PartialMessageException;
 use FreeDSx\Socket\Exception\ReadTimeoutException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Queue\Message;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 use Generator;
 
 use function strlen;
@@ -94,7 +94,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
      * @param ResponseInterceptor[] $interceptors applied to every outgoing response, in order.
      */
     public function __construct(
-        Socket $socket,
+        SocketInterface $socket,
         private readonly RequestMessageDecoder $messageDecoder,
         private readonly RequestArrival $arrival,
         private readonly LdapEncoder $ldapEncoder = new LdapEncoder(),
@@ -491,10 +491,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         }
 
         try {
-            $bytes = $this->socket->read(
-                true,
-                $timeout,
-            );
+            $bytes = $this->socket->read($timeout);
         } catch (ReadTimeoutException $e) {
             $this->arrival->timedOut($e);
         }
@@ -519,10 +516,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         }
 
         try {
-            $bytes = $this->socket->read(
-                true,
-                $wait,
-            );
+            $bytes = $this->socket->read($wait);
         } catch (ReadTimeoutException) {
             $this->arrival->wentQuiet();
 

@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Logging;
 
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 /**
  * Per-connection context produced by a {@see ServerRunnerInterface} and merged into every event the connection emits.
@@ -32,7 +32,7 @@ final readonly class ConnectionContext
      * The context of the connection on a socket, with the client's address when it has one.
      */
     public static function forSocket(
-        Socket $socket,
+        SocketInterface $socket,
         ?int $pid = null,
         ?int $connId = null,
     ): self {

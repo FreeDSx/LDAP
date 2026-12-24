@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 
 /**
  * Resolves each accepted connection's protocol handler from its own connection scope.
@@ -30,7 +30,7 @@ readonly class ServerProtocolFactory implements ServerProtocolFactoryInterface
     ) {}
 
     public function make(
-        Socket $socket,
+        SocketInterface $socket,
         ConnectionContext $context = new ConnectionContext(),
     ): ServerProtocolHandler {
         return $this->container

@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
-use FreeDSx\Socket\Socket;
+use FreeDSx\Socket\SocketInterface;
 use Throwable;
 
 use function array_merge;
@@ -58,7 +58,7 @@ class ConnectionChild
     ) {}
 
     public function run(
-        Socket $socket,
+        SocketInterface $socket,
         ?ChildReporter $reporter,
     ): never {
         $reporter?->inChild();
@@ -92,7 +92,7 @@ class ConnectionChild
     /**
      * Ends the process before PHP frees what it inherited from the parent, which copies each memory page it touches.
      */
-    private function exitWithoutTeardown(Socket $socket): never
+    private function exitWithoutTeardown(SocketInterface $socket): never
     {
         // The order matters:
         //  - signals are blocked first, since a late reload could reopen storage
@@ -115,7 +115,7 @@ class ConnectionChild
      * @throws EncoderException
      */
     private function serve(
-        Socket $socket,
+        SocketInterface $socket,
         ConnectionContext $connection,
     ): ?ConnectionObservation {
         $this->resettable->reset();
@@ -146,7 +146,7 @@ class ConnectionChild
      * @param array<string, mixed> $context
      */
     private function encryptConnectionIfDeferred(
-        Socket $socket,
+        SocketInterface $socket,
         array $context,
     ): bool {
         if (!$this->isTlsHandshakeDeferred) {
