@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;

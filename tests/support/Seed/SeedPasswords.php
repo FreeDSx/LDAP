@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Seed;
 
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageService;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use InvalidArgumentException;
 
 use function base64_encode;

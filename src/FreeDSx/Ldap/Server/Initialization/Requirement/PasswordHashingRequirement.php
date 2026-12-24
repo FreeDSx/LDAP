@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorageScheme;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 

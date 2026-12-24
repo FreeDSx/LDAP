@@ -11,9 +11,9 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage;
 
-use FreeDSx\Ldap\Server\Backend\Auth\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

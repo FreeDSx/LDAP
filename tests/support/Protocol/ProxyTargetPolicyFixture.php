@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Ldap\Protocol\Authorization\ProxyTargetPolicy;
-use FreeDSx\Ldap\Server\Backend\Auth\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\FailureLockout;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
