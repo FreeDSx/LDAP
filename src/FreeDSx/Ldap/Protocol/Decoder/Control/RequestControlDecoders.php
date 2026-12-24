@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Decoder\Control;
 
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
-use FreeDSx\Ldap\Server\Middleware\ServerControlRegistry;
+use FreeDSx\Ldap\Server\Middleware\Control\ServerControlRegistry;
 
 use function array_flip;
 use function array_intersect_key;

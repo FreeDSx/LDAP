@@ -85,7 +85,7 @@ use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filter\GreaterThanOrEqualFilter;
 use FreeDSx\Ldap\Search\Filter\LessThanOrEqualFilter;
 use FreeDSx\Ldap\Search\Filter\OrFilter;
-use FreeDSx\Ldap\Server\Middleware\ServerControlRegistry;
+use FreeDSx\Ldap\Server\Middleware\Control\ServerControlRegistry;
 
 /**
  * Registers the decoders that turn received messages into requests and responses.

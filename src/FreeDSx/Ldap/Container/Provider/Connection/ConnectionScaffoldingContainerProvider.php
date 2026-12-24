@@ -42,11 +42,11 @@ use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
-use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
-use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
+use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
+use FreeDSx\Ldap\Server\Middleware\Gate\ConfidentialityMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Identity\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
-use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\RequestValidationMiddleware;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
