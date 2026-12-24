@@ -31,7 +31,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
+use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
 
 /**
  * Reads the requests sent behind a stream, buffering them for the dispatcher and refusing those it cannot buffer.

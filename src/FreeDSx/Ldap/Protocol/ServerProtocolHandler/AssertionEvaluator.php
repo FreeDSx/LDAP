@@ -37,7 +37,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
  *
  * Whether the target may be read at all is authorized before this runs.
  *
- * @see \FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware::authorizeControlledReads()
+ * @see \FreeDSx\Ldap\Server\Middleware\Access\OperationAuthorizationMiddleware::authorizeControlledReads()
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

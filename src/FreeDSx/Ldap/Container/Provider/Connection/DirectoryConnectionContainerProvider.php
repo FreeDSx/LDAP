@@ -89,34 +89,34 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\Middleware\AliasDereferenceMiddleware;
-use FreeDSx\Ldap\Server\Middleware\AssertionMiddleware;
-use FreeDSx\Ldap\Server\Middleware\AttributeTypeCanonicalizationMiddleware;
-use FreeDSx\Ldap\Server\Middleware\AuthorizationResolutionMiddleware;
-use FreeDSx\Ldap\Server\Middleware\BindMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ConfidentialityMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ConfigChangeReloadMiddleware;
-use FreeDSx\Ldap\Server\Middleware\CredentialPolicyRequestMiddleware;
-use FreeDSx\Ldap\Server\Middleware\CriticalControlMiddleware;
-use FreeDSx\Ldap\Server\Middleware\CriticalControlValidator;
-use FreeDSx\Ldap\Server\Middleware\DataSyncGateMiddleware;
-use FreeDSx\Ldap\Server\Middleware\MetricsMiddleware;
-use FreeDSx\Ldap\Server\Middleware\NodeSessionMiddleware;
-use FreeDSx\Ldap\Server\Middleware\OperationAuditMiddleware;
-use FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware;
-use FreeDSx\Ldap\Server\Middleware\SessionStandingMiddleware;
-use FreeDSx\Ldap\Server\Middleware\PasswordPolicyRequestMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\AliasDereferenceMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Control\AssertionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\AttributeTypeCanonicalizationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Identity\AuthorizationResolutionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Identity\BindMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Gate\ConfidentialityMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Outcome\ConfigChangeReloadMiddleware;
+use FreeDSx\Ldap\Server\Middleware\RequestState\CredentialPolicyRequestMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
+use FreeDSx\Ldap\Server\Middleware\Gate\DataSyncGateMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Outcome\MetricsMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Identity\NodeSessionMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Outcome\OperationAuditMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Access\OperationAuthorizationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Identity\SessionStandingMiddleware;
+use FreeDSx\Ldap\Server\Middleware\RequestState\PasswordPolicyRequestMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\HandlerInvoker;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareChain;
-use FreeDSx\Ldap\Server\Middleware\ReadOnlyMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ReplicationConfidentialityMiddleware;
-use FreeDSx\Ldap\Server\Middleware\RequestValidationMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ResourceLimitMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ResponseWriterMiddleware;
-use FreeDSx\Ldap\Server\Middleware\SharedConfigGateMiddleware;
-use FreeDSx\Ldap\Server\Middleware\TargetDnSyntaxMiddleware;
-use FreeDSx\Ldap\Server\Middleware\ValueSizeMiddleware;
-use FreeDSx\Ldap\Server\Middleware\WithheldAttributeMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Gate\ReadOnlyMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Gate\ReplicationConfidentialityMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\RequestValidationMiddleware;
+use FreeDSx\Ldap\Server\Middleware\RequestState\ResourceLimitMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Outcome\ResponseWriterMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Gate\SharedConfigGateMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\TargetDnSyntaxMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Request\ValueSizeMiddleware;
+use FreeDSx\Ldap\Server\Middleware\Access\WithheldAttributeMiddleware;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -786,10 +786,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                     ? [$container->get(ReadOnlyMiddleware::class)]
                     : []),
                 $container->get(CriticalControlMiddleware::class),
-                // Above the gate to authorize a base reached through an alias as the entry it resolves to.
+                // Above the access check to authorize a base reached through an alias as the entry it resolves to.
                 $container->get(AliasDereferenceMiddleware::class),
                 $container->get(OperationAuthorizationMiddleware::class),
-                // Below the gate to keep an assertion the identity cannot satisfy away from storage.
+                // Below the access check to keep an assertion the identity cannot satisfy away from storage.
                 $container->get(WithheldAttributeMiddleware::class),
                 $container->get(AssertionMiddleware::class),
             ],

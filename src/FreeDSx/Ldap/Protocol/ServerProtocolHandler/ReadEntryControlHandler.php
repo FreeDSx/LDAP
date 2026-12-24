@@ -34,7 +34,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
  * A critical control the identity cannot satisfy fails the operation before this runs; a non-critical one degrades
  * to no control rather than failing an otherwise valid write.
  *
- * @see \FreeDSx\Ldap\Server\Middleware\OperationAuthorizationMiddleware::authorizeControlledReads()
+ * @see \FreeDSx\Ldap\Server\Middleware\Access\OperationAuthorizationMiddleware::authorizeControlledReads()
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
