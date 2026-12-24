@@ -46,6 +46,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -146,13 +148,16 @@ final class ConfigContextTest extends TestCase
     public function test_the_manager_is_governed_by_its_system_policy(): void
     {
         $storage = $this->graph->get(ReadEntryInterface::class);
+        $manager = $storage->find(ConfigDn::Manager->dn());
+        $policy = $storage->find(ConfigDn::ManagerPolicy->dn());
+        self::assertNotNull($manager);
+        self::assertNotNull($policy);
 
-        self::assertSame(
-            [[ConfigDn::ManagerPolicy->value], true],
-            [
-                $storage->find(ConfigDn::Manager->dn())?->get('pwdPolicySubentry')?->getValues(),
-                $storage->exists(ConfigDn::ManagerPolicy->dn()),
-            ],
+        self::assertEquals(
+            PasswordPolicy::fromEntry($policy),
+            $this->graph
+                ->get(PasswordPolicyResolver::class)
+                ->resolveFor($manager),
         );
     }
 

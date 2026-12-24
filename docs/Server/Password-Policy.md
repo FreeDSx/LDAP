@@ -153,7 +153,12 @@ $options = new ServerOptions(
 );
 ```
 
-Per-user policies are supported by setting `pwdPolicySubentry` on the user entry to the DN of a `pwdPolicy` entry.
+To assign a policy to one user, set `freeDSxPasswordPolicy` on the user entry to the DN of a `pwdPolicy` entry. Deleting
+the policy entry removes the assignment too. A user assigned an entry that is not a policy cannot bind until that is
+corrected. The manager and registered nodes keep policies of their own.
+
+Under the default rules only the administrator can assign a policy, and an identity granted every attribute still
+cannot. To let another identity do it, put an [attribute rule](Access-Control.md#attribute-rules) for it first.
 
 ### Subtree-Scoped Policies
 
@@ -187,7 +192,7 @@ subentries control.
 
 For a given user the governing policy is resolved as:
 
-1. The `pwdPolicy` entry named by the user's `pwdPolicySubentry` (if present).
+1. The `pwdPolicy` entry named by the user's `freeDSxPasswordPolicy` (if present).
 2. The nearest governing `pwdPolicy` subentry whose `subtreeSpecification` covers the user.
 3. The default DN from `PasswordConfig::setDefaultPolicyDn()` (if configured).
 4. The in-memory policy from `PasswordConfig::setPolicy()` (if configured).
@@ -458,7 +463,7 @@ clients:
 | `pwdLastSuccess`       | Time of the last successful bind.                                |
 | `pwdReset`             | Set when an administrative reset requires a change at next bind. |
 
-`pwdPolicySubentry`, `pwdStartTime`, and `pwdEndTime` are read from the user entry but managed by the operator.
+`freeDSxPasswordPolicy`, `pwdStartTime`, and `pwdEndTime` are read from the user entry but managed by the operator.
 
 All of these are confidential in the schema, as section 12 of the draft recommends. Under the default rules only the
 administrator can read or filter on them, except `pwdHistory`, which no one can read. A client that requests the

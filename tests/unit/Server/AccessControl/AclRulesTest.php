@@ -757,26 +757,39 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    public function test_default_lets_the_administrator_lock_and_unlock_an_account(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function administratorOnlyAttributeProvider(): array
+    {
+        return [
+            'the account lock' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+            'the assigned policy' => [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY],
+        ];
+    }
+
+    #[DataProvider('administratorOnlyAttributeProvider')]
+    public function test_default_lets_the_administrator_write_the_lock_and_policy_of_an_account(string $attribute): void
     {
         $this->subject->authorizeAttribute(
             $this->admin(),
             new Dn(self::OTHER_DN),
-            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            $attribute,
             AttributeAccess::Write,
         );
 
         $this->addToAssertionCount(1);
     }
 
-    public function test_default_denies_an_identity_writing_its_own_lock(): void
+    #[DataProvider('administratorOnlyAttributeProvider')]
+    public function test_default_denies_an_identity_writing_its_own_lock_or_policy(string $attribute): void
     {
         $this->expectException(OperationException::class);
 
         $this->subject->authorizeAttribute(
             $this->user(),
             new Dn(self::USER_DN),
-            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            $attribute,
             AttributeAccess::Write,
         );
     }
@@ -825,7 +838,8 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_full_access_does_not_extend_to_the_lock(): void
+    #[DataProvider('administratorOnlyAttributeProvider')]
+    public function test_full_access_does_not_extend_to_the_lock_or_policy(string $attribute): void
     {
         $accessControl = new RuleBasedAccessControl(
             AclRules::default(Subject::dn(self::ADMIN_DN))->with(RulePresets::fullAccess(Subject::dn(self::OTHER_DN))),
@@ -843,7 +857,7 @@ final class AclRulesTest extends TestCase
         $accessControl->authorizeAttribute(
             $delegate,
             new Dn(self::USER_DN),
-            PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+            $attribute,
             AttributeAccess::Write,
         );
     }

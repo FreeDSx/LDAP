@@ -735,7 +735,7 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
     {
         $this->storeTarget([
             'cn' => ['user'],
-            'pwdPolicySubentry' => ['dc=foo,dc=bar'],
+            'freeDSxPasswordPolicy' => ['dc=foo,dc=bar'],
         ]);
         $this->backend
             ->method('get')

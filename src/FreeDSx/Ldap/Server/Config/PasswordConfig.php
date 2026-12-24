@@ -85,7 +85,7 @@ final class PasswordConfig
     }
 
     /**
-     * DN of the default pwdPolicy entry used when a user has no pwdPolicySubentry pointer.
+     * DN of the default pwdPolicy entry used when a user is assigned no policy of its own.
      */
     public function getDefaultPolicyDn(): ?Dn
     {

@@ -1013,7 +1013,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The manager's policy comes before the manager, whose entry links to it; a replica seeds nothing it syncs.
+     * A replica seeds nothing it syncs.
      */
     private function makeSeededEntries(Container $container): SeededEntries
     {

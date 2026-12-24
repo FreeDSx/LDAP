@@ -58,6 +58,7 @@ final class RulePresets
         PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
         PasswordPolicyOid::NAME_PWD_RESET,
         PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+        PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
     ];
 
     private function __construct() {}

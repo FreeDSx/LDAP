@@ -140,9 +140,9 @@ final class SeededEntriesTest extends TestCase
                 ConfigDn::Limits->value,
                 ['freeDSxLimitSize;x-a' => ['5']],
             )],
-            'the manager policy pointer' => [Entry::fromArray(
+            'the manager password' => [Entry::fromArray(
                 ConfigDn::Manager->value,
-                ['pwdPolicySubentry;x-a' => [ConfigDn::ManagerPolicy->value]],
+                ['userPassword;x-a' => ['{SHA}another']],
             )],
         ];
     }

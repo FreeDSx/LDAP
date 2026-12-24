@@ -49,7 +49,7 @@ final class LinkedAttributesTest extends TestCase
 
     public function test_a_pointer_that_would_break_on_rename_is_declared(): void
     {
-        self::assertTrue($this->links('pwdPolicySubentry'));
+        self::assertTrue($this->links('freeDSxPasswordPolicy'));
     }
 
     public function test_a_type_inheriting_its_syntax_from_a_supertype_is_declared(): void
@@ -98,7 +98,7 @@ final class LinkedAttributesTest extends TestCase
             $this->subject->names(),
         );
         self::assertContains(
-            'pwdpolicysubentry',
+            'freedsxpasswordpolicy',
             $this->subject->names(),
         );
     }
@@ -728,7 +728,7 @@ final class LinkedAttributesTest extends TestCase
     {
         self::assertTrue($this->subject->isBacklinkedBy(
             $this->holder('person'),
-            'pwdPolicySubentry',
+            'freeDSxPasswordPolicy',
         ));
     }
 
@@ -763,7 +763,7 @@ final class LinkedAttributesTest extends TestCase
                 ),
                 $this->subject->isBacklinkedBy(
                     $this->holder('undefinedClass'),
-                    'pwdPolicySubentry',
+                    'freeDSxPasswordPolicy',
                 ),
             ],
         );

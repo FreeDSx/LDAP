@@ -70,7 +70,7 @@ final class ValidatedUpdateEntryHandlerTest extends TestCase
     public function test_a_system_write_adding_a_second_password_policy_pointer_is_refused(): void
     {
         $this->systemModify(Change::add(
-            'pwdPolicySubentry',
+            'freeDSxPasswordPolicy',
             self::BASE,
         ));
 
@@ -78,7 +78,7 @@ final class ValidatedUpdateEntryHandlerTest extends TestCase
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
 
         $this->systemModify(Change::add(
-            'pwdPolicySubentry',
+            'freeDSxPasswordPolicy',
             self::BOB,
         ));
     }

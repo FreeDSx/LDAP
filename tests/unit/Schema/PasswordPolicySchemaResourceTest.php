@@ -34,10 +34,10 @@ final class PasswordPolicySchemaResourceTest extends TestCase
         $this->schema = SchemaResource::PasswordPolicy->load();
     }
 
-    public function test_registers_all_33_attribute_types(): void
+    public function test_registers_all_34_attribute_types(): void
     {
         self::assertCount(
-            33,
+            34,
             $this->schema->getAttributeTypes(),
         );
     }
@@ -82,9 +82,21 @@ final class PasswordPolicySchemaResourceTest extends TestCase
         );
     }
 
-    public function test_the_account_lock_is_operational_and_writable_by_access_control(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function writableStateAttributeProvider(): array
     {
-        $type = $this->schema->getAttributeType(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME);
+        return [
+            'the account lock' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
+            'the assigned policy' => [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY],
+        ];
+    }
+
+    #[DataProvider('writableStateAttributeProvider')]
+    public function test_an_attribute_left_to_access_control_is_operational_and_writable(string $name): void
+    {
+        $type = $this->schema->getAttributeType($name);
 
         self::assertNotNull($type);
         self::assertFalse($type->noUserModification);

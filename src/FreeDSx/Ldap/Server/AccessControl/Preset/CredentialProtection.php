@@ -29,8 +29,8 @@ use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 
 /**
  * Puts the credential rules first: userPassword and Password Modify for self and the administrator, userPassword and
- * pwdHistory readable by no one, and the lock, policy state, privileged controls and extended operations for the
- * administrator only.
+ * pwdHistory readable by no one, and the lock, assigned policy, policy state, privileged controls and extended
+ * operations for the administrator only.
  *
  * @api
  *
@@ -105,6 +105,7 @@ final readonly class CredentialProtection implements AclPresetInterface
                 new AnyTargetMatcher(),
                 'userPassword',
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
             )->forWrite(),
             ControlRule::allow($administrators),
             ExtendedOperationRule::allow($administrators),
@@ -131,6 +132,7 @@ final readonly class CredentialProtection implements AclPresetInterface
                 new AnyTargetMatcher(),
                 'userPassword',
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
             )->forWrite(),
             AttributeRule::deny(
                 Subject::anyone(),

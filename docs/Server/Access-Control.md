@@ -293,7 +293,7 @@ or on a policy built from `fromEmpty()`.
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `fullAccess($subject, $target = new AnyTargetMatcher())`  | Every operation, every attribute write, and relocation over the target            |
 | `selfServiceWrites($attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
-| `credentialProtection($administrators = null)`            | The `userPassword`, `pwdAccountLockedTime`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
+| `credentialProtection($administrators = null)`            | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
 | `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `passwordPolicyStateAccess($subject)`                     | Reading the password policy state attributes, alongside any grant already made    |
 | `accountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
@@ -308,8 +308,8 @@ It covers operations, attribute writes, and [relocation](#relocation-rules) only
 confidential attributes are gated separately, which is why an administrator gets those from
 `credentialProtection()` rather than from this preset. An identity granted full access still needs a
 [control rule](#control-rules) to delete a whole subtree, and `passwordPolicyStateAccess()` to read the password
-policy state. It cannot write `pwdAccountLockedTime`. The credential protection keeps that for the administrator, and
-`accountUnlock()` grants it to others.
+policy state. It cannot write `pwdAccountLockedTime` or `freeDSxPasswordPolicy`. The credential protection keeps those
+for the administrator, and `accountUnlock()` grants the lock to others.
 
 ```php
 // A provisioning account with full rights over one subtree.

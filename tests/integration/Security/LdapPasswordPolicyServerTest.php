@@ -55,6 +55,10 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const HISTORY_DN = 'cn=history-user,dc=foo,dc=bar';
 
+    private const HISTORY_POLICY_DN = 'cn=history-policy,dc=foo,dc=bar';
+
+    private const LENIENT_POLICY_DN = 'cn=lenient,dc=foo,dc=bar';
+
     private const MIGRATED_DN = 'cn=migrated-user,dc=foo,dc=bar';
 
     private const RESET_DN = 'cn=reset-user,dc=foo,dc=bar';
@@ -371,21 +375,108 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    /**
-     * Its pwdPolicySubentry names a policy with lockout disabled, which outranks the governing subentry.
-     */
-    public function testAnExplicitPointerOutranksTheGoverningSubentry(): void
+    public function testAPolicyAnAdministratorAssignsOutranksTheGoverningSubentry(): void
+    {
+        $this->useSubentryPolicyServer();
+        $dn = 'cn=inside-user,ou=secure,dc=foo,dc=bar';
+        $this->asAdministrator()->sendAndReceive(Operations::modify(
+            $dn,
+            Change::replace(
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                self::LENIENT_POLICY_DN,
+            ),
+        ));
+        $this->failBinds(
+            $dn,
+            self::MAX_FAILURE + 1,
+        );
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $this->policyBind(
+                $dn,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    public function testDeletingAnAssignedPolicyLeavesTheUserToTheGoverningSubentry(): void
     {
         $this->useSubentryPolicyServer();
         $dn = 'cn=pointer-user,ou=secure,dc=foo,dc=bar';
-        $this->failBinds($dn, self::MAX_FAILURE + 1);
-
-        $this->ldapClient()->bind($dn, self::PASSWORD);
-
-        $this->assertSame(
-            'dn:' . $dn,
-            $this->ldapClient()->whoami(),
+        $administrator = $this->asAdministrator();
+        $administrator->sendAndReceive(Operations::delete(self::LENIENT_POLICY_DN));
+        $user = $administrator->readOrFail(
+            $dn,
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY],
         );
+        $this->failBinds(
+            $dn,
+            self::MAX_FAILURE,
+        );
+
+        self::assertFalse($user->has(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY));
+        self::assertSame(
+            ResultCode::INVALID_CREDENTIALS,
+            $this->policyBind(
+                $dn,
+                self::PASSWORD,
+            )[0],
+        );
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function identityWithoutPolicyAssignmentProvider(): array
+    {
+        return [
+            'the user itself' => [self::USER_DN],
+            'an identity with full access' => [self::WRITER_DN],
+        ];
+    }
+
+    #[DataProvider('identityWithoutPolicyAssignmentProvider')]
+    public function testOnlyAnAdministratorAssignsAPolicy(string $identity): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            $identity,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            $this->modifyCode(
+                $client,
+                [Change::replace(
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                    self::HISTORY_POLICY_DN,
+                )],
+            ),
+        );
+    }
+
+    public function testFullWriteAccessDoesNotExtendToAddingAnEntryWithAPolicy(): void
+    {
+        $client = $this->ldapClient();
+        $client->bind(
+            self::WRITER_DN,
+            self::PASSWORD,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $client->create(Entry::fromArray(
+            'cn=added-user,dc=foo,dc=bar',
+            [
+                'objectClass' => ['inetOrgPerson'],
+                'cn' => ['added-user'],
+                'sn' => ['Added'],
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => [self::HISTORY_POLICY_DN],
+            ],
+        ));
     }
 
     /**

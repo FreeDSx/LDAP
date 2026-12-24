@@ -42,7 +42,7 @@ objectClass: groupOfNames
 cn: admins
 member: cn=admin,dc=foo,dc=bar
 
-# Password policy state on an entry that never binds. It doubles as the policy its own pwdPolicySubentry names.
+# Password policy state on an entry that never binds. It doubles as the policy assigned to it.
 dn: ou=people,dc=foo,dc=bar
 objectClass: organizationalUnit
 objectClass: pwdPolicy
@@ -58,6 +58,7 @@ pwdEndTime: 20300101000000Z
 pwdLastSuccess: 20260104000000Z
 pwdReset: TRUE
 pwdPolicySubentry: ou=people,dc=foo,dc=bar
+freeDSxPasswordPolicy: ou=people,dc=foo,dc=bar
 
 dn: cn=alice,ou=people,dc=foo,dc=bar
 objectClass: inetOrgPerson

@@ -76,7 +76,7 @@ final class ReplayedPasswordResetHandlerTest extends TestCase
                     'cn' => ['user'],
                     'sn' => ['User'],
                     'userPassword' => ['{SHA}jLIjfQZ5yojbZGTqxg2pY0VROWQ='],
-                    'pwdPolicySubentry' => [ConfigDn::ManagerPolicy->value],
+                    'freeDSxPasswordPolicy' => [ConfigDn::ManagerPolicy->value],
                     'pwdAccountLockedTime' => [self::LOCKED_AT],
                 ],
             ),

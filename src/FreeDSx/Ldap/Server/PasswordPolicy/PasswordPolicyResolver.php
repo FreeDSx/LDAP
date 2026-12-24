@@ -48,15 +48,15 @@ final readonly class PasswordPolicyResolver
     ) {}
 
     /**
-     * A node has a policy of its own; otherwise the explicit pointer outranks a subentry, and that the default.
+     * The manager and nodes have their own policies; otherwise an assigned one outranks a subentry, and that the default.
      *
      * @throws UnreadablePasswordPolicyException when the governing policy entry is not a usable policy.
      * @throws OperationException
      */
     public function resolveFor(Entry $user): ?PasswordPolicy
     {
-        return $this->fromNodePolicy($user->getDn())
-            ?? $this->fromUserSubentry($user)
+        return $this->fromSystemPolicy($user->getDn())
+            ?? $this->fromAssignment($user)
             ?? $this->fromSubtreePolicy($user)
             ?? $this->fromDefaultDn()
             ?? $this->inMemoryFallback;
@@ -109,28 +109,30 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
-     * Decided by where a node is registered, leaving no pointer on its entry to be missing or dangling.
+     * Decided by the DN of the manager or a node, leaving no pointer on its entry to be missing or dangling.
      *
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
-    private function fromNodePolicy(Dn $dn): ?PasswordPolicy
+    private function fromSystemPolicy(Dn $dn): ?PasswordPolicy
     {
-        return NodeEntry::isNode($dn)
-            ? $this->loadFromDit(ConfigDn::NodePolicy->dn())
-            : null;
+        return match (true) {
+            ConfigDn::Manager->dn()->equals($dn) => $this->loadFromDit(ConfigDn::ManagerPolicy->dn()),
+            NodeEntry::isNode($dn) => $this->loadFromDit(ConfigDn::NodePolicy->dn()),
+            default => null,
+        };
     }
 
     /**
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
      */
-    private function fromUserSubentry(Entry $user): ?PasswordPolicy
+    private function fromAssignment(Entry $user): ?PasswordPolicy
     {
         // Only the untagged attribute names the policy, as an attribute option names a separate attribute.
         $value = $user
             ->get(
-                PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
                 true,
             )
             ?->firstValue();
@@ -167,7 +169,7 @@ final readonly class PasswordPolicyResolver
     }
 
     /**
-     * The node policy or the nearest governing subentry policy for an entry at the named DN.
+     * The system policy or the nearest governing subentry policy for an entry at the named DN.
      *
      * @throws UnreadablePasswordPolicyException
      * @throws OperationException
@@ -179,7 +181,7 @@ final readonly class PasswordPolicyResolver
         }
         $dn = new Dn($name);
 
-        return $this->fromNodePolicy($dn)
+        return $this->fromSystemPolicy($dn)
             ?? $this->fromCoveringSubentry($dn);
     }
 
