@@ -33,6 +33,11 @@ use function sprintf;
  */
 final class SubtreeSpecificationParser
 {
+    /**
+     * How many refinements may enclose another, as freeing thousands of them can overflow the stack.
+     */
+    public const MAX_NESTING_DEPTH = 30;
+
     private const BASE = 'base';
 
     private const SPECIFIC_EXCLUSIONS = 'specificExclusions';
@@ -188,8 +193,17 @@ final class SubtreeSpecificationParser
      *
      * @throws SubtreeSpecificationParseException
      */
-    private function readRefinement(SubtreeSpecificationReader $reader): FilterInterface
-    {
+    private function readRefinement(
+        SubtreeSpecificationReader $reader,
+        int $depth = 0,
+    ): FilterInterface {
+        if ($depth > self::MAX_NESTING_DEPTH) {
+            $reader->error(sprintf(
+                'The refinement is nested more than %d levels deep',
+                self::MAX_NESTING_DEPTH,
+            ));
+        }
+
         $at = $reader->offset();
         $keyword = $reader->readBareToken();
         $reader->expect(':');
@@ -199,9 +213,18 @@ final class SubtreeSpecificationParser
                 AttributeTypeOid::NAME_OBJECT_CLASS,
                 $reader->readBareToken(),
             ),
-            self::AND => new AndFilter(...$this->readRefinementSet($reader)),
-            self::OR => new OrFilter(...$this->readRefinementSet($reader)),
-            self::NOT => new NotFilter($this->readRefinement($reader)),
+            self::AND => new AndFilter(...$this->readRefinementSet(
+                $reader,
+                $depth + 1,
+            )),
+            self::OR => new OrFilter(...$this->readRefinementSet(
+                $reader,
+                $depth + 1,
+            )),
+            self::NOT => new NotFilter($this->readRefinement(
+                $reader,
+                $depth + 1,
+            )),
             default => $reader->error(
                 sprintf('Unknown refinement "%s"', $keyword),
                 $at,
@@ -214,8 +237,10 @@ final class SubtreeSpecificationParser
      *
      * @throws SubtreeSpecificationParseException
      */
-    private function readRefinementSet(SubtreeSpecificationReader $reader): array
-    {
+    private function readRefinementSet(
+        SubtreeSpecificationReader $reader,
+        int $depth,
+    ): array {
         $reader->expect('{');
 
         $refinements = [];
@@ -224,7 +249,10 @@ final class SubtreeSpecificationParser
                 $reader->error('Unterminated refinement set, expected "}"');
             }
 
-            $refinements[] = $this->readRefinement($reader);
+            $refinements[] = $this->readRefinement(
+                $reader,
+                $depth,
+            );
 
             if (!$reader->consumeIf(',')) {
                 break;

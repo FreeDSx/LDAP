@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Server\Subentry\SubtreeSpecificationParser;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function str_repeat;
+
 final class SubtreeSpecificationParserTest extends TestCase
 {
     private SubtreeSpecificationParser $subject;
@@ -197,6 +199,12 @@ final class SubtreeSpecificationParserTest extends TestCase
         yield 'and refinement' => ['{ specificationFilter and:{ item:a, item:b } }'];
         yield 'or refinement' => ['{ specificationFilter or:{ item:a, item:b } }'];
         yield 'nested refinement' => ['{ specificationFilter and:{ item:a, not:or:{ item:b, item:c } } }'];
+        yield 'not refinements at the nesting limit' => [
+            self::nestedNot(SubtreeSpecificationParser::MAX_NESTING_DEPTH),
+        ];
+        yield 'and refinements at the nesting limit' => [
+            self::nestedAnd(SubtreeSpecificationParser::MAX_NESTING_DEPTH),
+        ];
         yield 'embedded quote' => ['{ base "cn=a""b" }'];
         yield 'every component' => [
             '{ base "ou=people", specificExclusions { chopBefore:"cn=x", chopAfter:"ou=y" }, '
@@ -233,6 +241,12 @@ final class SubtreeSpecificationParserTest extends TestCase
         yield 'trailing content' => ['{ } trailing'];
         yield 'missing refinement colon' => ['{ specificationFilter item person }'];
         yield 'unterminated refinement set' => ['{ specificationFilter and:{ item:a }'];
+        yield 'not refinements past the nesting limit' => [
+            self::nestedNot(SubtreeSpecificationParser::MAX_NESTING_DEPTH + 1),
+        ];
+        yield 'and refinements past the nesting limit' => [
+            self::nestedAnd(SubtreeSpecificationParser::MAX_NESTING_DEPTH + 1),
+        ];
         yield 'base that is not a dn' => ['{ base "%%%" }'];
         yield 'base that is a path' => ['{ base "../.." }'];
         yield 'base without an attribute type' => ['{ base "no-equals-sign" }'];
@@ -272,5 +286,24 @@ final class SubtreeSpecificationParserTest extends TestCase
                 $exception->getOffset(),
             );
         }
+    }
+
+    private static function nestedNot(int $levels): string
+    {
+        return '{ specificationFilter ' . str_repeat(
+            'not:',
+            $levels,
+        ) . 'item:person }';
+    }
+
+    private static function nestedAnd(int $levels): string
+    {
+        return '{ specificationFilter ' . str_repeat(
+            'and:{ ',
+            $levels,
+        ) . 'item:person' . str_repeat(
+            ' }',
+            $levels,
+        ) . ' }';
     }
 }
