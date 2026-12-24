@@ -36,6 +36,8 @@ trait ReplicaMonitorTrait
      */
     abstract protected function asManager(callable $work): mixed;
 
+    abstract protected function isServerRunning(): bool;
+
     /**
      * Polls cn=monitor until it satisfies the condition, failing once the timeout passes.
      *
@@ -55,7 +57,8 @@ trait ReplicaMonitorTrait
             }
 
             usleep(100_000);
-        } while (microtime(true) < $deadline);
+            // Also reads the log, which a process on macOS can otherwise block on.
+        } while ($this->isServerRunning() && microtime(true) < $deadline);
 
         self::fail('cn=monitor did not reach the expected state. Last read: ' . json_encode($entry?->toArray()));
     }
