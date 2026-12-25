@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
@@ -46,6 +47,13 @@ final class LdapExternalSaslServerTest extends ServerTestCase
     private const NOBODY_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-nobody.crt';
 
     private const NOBODY_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-nobody.key';
+
+    /**
+     * Self-signed client cert with the same subject as the trusted one, which no CA the server trusts issued.
+     */
+    private const SELF_SIGNED_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-self-signed.crt';
+
+    private const SELF_SIGNED_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-self-signed.key';
 
     /**
      * @var LdapClient[]
@@ -136,6 +144,22 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         $this->expectException(BindException::class);
 
         $client->bindSasl(new ExternalOptions(), MechanismName::EXTERNAL);
+    }
+
+    public function testASelfSignedCertificateNamingAnEntryIsRefused(): void
+    {
+        $client = $this->clientWithCertificate(
+            self::SELF_SIGNED_CERT,
+            self::SELF_SIGNED_KEY,
+        );
+
+        $this->expectException(ConnectionException::class);
+
+        // Suppressed as a TLS 1.3 client only learns of the refusal on its next read, which warns.
+        @$client->bindSasl(
+            new ExternalOptions(),
+            MechanismName::EXTERNAL,
+        );
     }
 
     public function testAnExternalBindWithoutTlsIsRefusedAsInappropriateAuthentication(): void

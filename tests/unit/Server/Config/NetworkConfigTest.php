@@ -430,18 +430,6 @@ final class NetworkConfigTest extends TestCase
         self::assertTrue($this->subject->isSslValidateCert());
     }
 
-    public function test_ssl_allow_self_signed_is_null_by_default(): void
-    {
-        self::assertNull($this->subject->getSslAllowSelfSigned());
-    }
-
-    public function test_it_can_set_ssl_allow_self_signed(): void
-    {
-        $this->subject->setSslAllowSelfSigned(true);
-
-        self::assertTrue($this->subject->getSslAllowSelfSigned());
-    }
-
     public function test_ssl_ca_cert_is_null_by_default(): void
     {
         self::assertNull($this->subject->getSslCaCert());

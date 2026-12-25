@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Regenerates the certs used in test fixtures. A throwaway CA plus two client certificates.
+# Regenerates the certs used in test fixtures. A throwaway CA, two client certificates and a self-signed one.
 #
 # The CA key is intentionally discarded. Each run regenerates the whole set.
 #
@@ -29,5 +29,10 @@ gen() {
 # and cn=nobody,dc=foo,dc=bar (which is not seeded).
 gen ext-client "/DC=bar/DC=foo/CN=extuser"
 gen ext-nobody "/DC=bar/DC=foo/CN=nobody"
+
+# Names the seeded entry, though the CA above never signed it.
+openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout ext-self-signed.key -out ext-self-signed.crt -days 36500 \
+    -subj "/DC=bar/DC=foo/CN=extuser" -addext "basicConstraints=critical,CA:FALSE"
 
 rm -f ext-ca.key ext-ca.srl

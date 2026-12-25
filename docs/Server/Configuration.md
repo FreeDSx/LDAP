@@ -29,7 +29,6 @@ LDAP Server Configuration
         * [NetworkConfig:setMinTlsVersion](#setmintlsversion)
         * [NetworkConfig:setSslCiphers](#setsslciphers)
         * [NetworkConfig:setSslValidateCert](#setsslvalidatecert)
-        * [NetworkConfig:setSslAllowSelfSigned](#setsslallowselfsigned)
         * [NetworkConfig:setSslCaCert](#setsslcacert)
         * [NetworkConfig:setSslHandshakeTimeout](#setsslhandshaketimeout)
 * [Request Limits](#request-limits)
@@ -633,17 +632,19 @@ Whether the server requires and verifies a client certificate (mutual TLS). When
 **Default**: `false`
 
 ------------------
-#### setSslAllowSelfSigned
-
-Whether a self-signed client certificate is accepted when `setSslValidateCert` is enabled. `null` leaves the underlying
-default (not allowed).
-
-**Default**: `(null)`
-
-------------------
 #### setSslCaCert
 
 Path to a CA certificate bundle used to verify client certificates when `setSslValidateCert` is enabled.
+
+To test with a self-signed client certificate, create one and use it as the bundle. The subject is the entry's DN in
+reverse order:
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout client.key -out client.crt \
+    -subj "/DC=com/DC=example/CN=alice" -addext "basicConstraints=critical,CA:FALSE"
+```
+
+**Note**: Keep `CA:FALSE`. Without it, the certificate can also sign others the server would trust.
 
 **Default**: `(null)`
 
