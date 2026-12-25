@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\SchemaWrite;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -204,21 +205,14 @@ final class SchemaValidatorTest extends TestCase
 
     public function test_off_mode_still_holds_an_attribute_to_its_value_limit(): void
     {
-        $options = TestServerOptions::validatedCore(SchemaValidationMode::Off);
-        $options->getSchemaConfig()->setMaxAttributeValues(3);
+        $options = $this->limitedOptions(SchemaValidationMode::Off);
         $entry = new Entry(
             new Dn('cn=Alice,dc=example,dc=com'),
             new Attribute(
                 'objectClass',
                 'top',
             ),
-            new Attribute(
-                'description',
-                'one',
-                'two',
-                'three',
-                'four',
-            ),
+            $this->descriptionPastItsValueLimit(),
         );
 
         self::assertSame(
@@ -229,8 +223,7 @@ final class SchemaValidatorTest extends TestCase
 
     public function test_off_mode_still_holds_a_value_to_its_size_limit(): void
     {
-        $options = TestServerOptions::validatedCore(SchemaValidationMode::Off);
-        $options->getSchemaConfig()->setMaxValueBytes(8);
+        $options = $this->limitedOptions(SchemaValidationMode::Off);
         $entry = new Entry(
             new Dn('cn=Alice,dc=example,dc=com'),
             new Attribute(
@@ -239,7 +232,10 @@ final class SchemaValidatorTest extends TestCase
             ),
             new Attribute(
                 'description',
-                'nine bytes',
+                str_repeat(
+                    'x',
+                    EntryLimitSettings::MIN_VALUE_BYTES + 1,
+                ),
             ),
         );
 
@@ -251,12 +247,14 @@ final class SchemaValidatorTest extends TestCase
 
     public function test_a_value_beyond_its_size_limit_is_reported_after_the_schema_rules(): void
     {
-        $options = TestServerOptions::validatedCore(SchemaValidationMode::Strict);
-        $options->getSchemaConfig()->setMaxValueBytes(8);
+        $options = $this->limitedOptions(SchemaValidationMode::Strict);
         $entry = $this->personEntry();
         $entry->add(new Attribute(
             'mail',
-            'alice@example.com',
+            str_repeat(
+                'a',
+                EntryLimitSettings::MIN_VALUE_BYTES,
+            ) . '@example.com',
         ));
 
         self::assertSame(
@@ -332,10 +330,9 @@ final class SchemaValidatorTest extends TestCase
 
     public function test_a_system_write_is_still_bounded(): void
     {
-        $options = TestServerOptions::validatedCore(SchemaValidationMode::Strict);
-        $options->getSchemaConfig()->setMaxAttributeValues(3);
+        $options = $this->limitedOptions(SchemaValidationMode::Strict);
         $entry = $this->personEntry();
-        $entry->add(new Attribute('description', 'one', 'two', 'three', 'four'));
+        $entry->add($this->descriptionPastItsValueLimit());
 
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
@@ -424,6 +421,34 @@ final class SchemaValidatorTest extends TestCase
 
         $this->validatorFor(TestServerOptions::validatedCore(SchemaValidationMode::Off))
             ->validateValues(new Attribute('seeAlso', 'not a dn'));
+    }
+
+    /**
+     * The core schema with each limit on an attribute as low as it goes.
+     */
+    private function limitedOptions(SchemaValidationMode $mode): ServerOptions
+    {
+        $options = TestServerOptions::validatedCore($mode);
+        $options->getInitialSettings()->setEntryLimits(new EntryLimitSettings(
+            maxAttributeValues: EntryLimitSettings::MIN_ATTRIBUTE_VALUES,
+            maxValueBytes: EntryLimitSettings::MIN_VALUE_BYTES,
+        ));
+
+        return $options;
+    }
+
+    private function descriptionPastItsValueLimit(): Attribute
+    {
+        return new Attribute(
+            'description',
+            ...array_map(
+                strval(...),
+                range(
+                    0,
+                    EntryLimitSettings::MIN_ATTRIBUTE_VALUES,
+                ),
+            ),
+        );
     }
 
     private function validatorFor(ServerOptions $options): SchemaValidator

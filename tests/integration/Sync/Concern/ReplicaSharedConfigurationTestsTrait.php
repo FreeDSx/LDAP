@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -296,6 +297,30 @@ trait ReplicaSharedConfigurationTestsTrait
         );
     }
 
+    public function test_a_value_size_raised_on_the_provider_is_the_one_the_replica_holds_a_search_to(): void
+    {
+        $this->waitForReplicaServing();
+        $before = $this->answerToASearchForAValueOf(40_000);
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Limits->value,
+            Change::replace(
+                'freeDSxLimitValueBytes',
+                '65536',
+            ),
+        )));
+
+        self::assertSame(
+            [
+                ResultCode::ADMIN_LIMIT_EXCEEDED,
+                true,
+            ],
+            [
+                $before,
+                $this->pollUntil(fn(): bool => $this->answerToASearchForAValueOf(40_000) === ResultCode::SUCCESS),
+            ],
+        );
+    }
+
     public function test_a_serving_replica_sent_a_section_it_cannot_adopt_becomes_unavailable_and_logs_why(): void
     {
         $this->storeSharedConfiguration();
@@ -376,6 +401,23 @@ trait ReplicaSharedConfigurationTestsTrait
         } finally {
             $client->unbind();
         }
+    }
+
+    private function answerToASearchForAValueOf(int $bytes): int
+    {
+        return $this->resultCodeOf(static function (LdapClient $client) use ($bytes): void {
+            $client->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            );
+            $client->search(Operations::search(Filters::equal(
+                'description',
+                str_repeat(
+                    'x',
+                    $bytes,
+                ),
+            ))->base('dc=foo,dc=bar'));
+        });
     }
 
     private function anonymousBindResult(): int

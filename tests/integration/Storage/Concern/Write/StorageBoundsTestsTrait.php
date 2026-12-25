@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkTarget;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -34,6 +34,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 trait StorageBoundsTestsTrait
 {
+    private const DEFAULT_MAX_VALUE_BYTES = 32_768;
+
     public function testAddStoresAValueThatIsNotUtf8(): void
     {
         $photo = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x02\x03\xFE";
@@ -209,7 +211,7 @@ trait StorageBoundsTestsTrait
                         'sn' => 'Too Large',
                         'description' => str_repeat(
                             'x',
-                            SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                            self::DEFAULT_MAX_VALUE_BYTES + 1,
                         ),
                     ],
                 )),
@@ -234,7 +236,7 @@ trait StorageBoundsTestsTrait
             [
                 ...static::storageExtraArgs(),
                 '--validation-mode=off',
-                '--max-attribute-values=3',
+                '--max-attribute-values=' . EntryLimitSettings::MIN_ATTRIBUTE_VALUES,
             ],
         );
         $this->authenticateAdmin();
@@ -243,14 +245,15 @@ trait StorageBoundsTestsTrait
         foreach ([
             'a value past the size limit' => [str_repeat(
                 'x',
-                SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                self::DEFAULT_MAX_VALUE_BYTES + 1,
             )],
-            'more values than the limit' => [
-                'one',
-                'two',
-                'three',
-                'four',
-            ],
+            'more values than the limit' => array_map(
+                strval(...),
+                range(
+                    0,
+                    EntryLimitSettings::MIN_ATTRIBUTE_VALUES,
+                ),
+            ),
         ] as $case => $values) {
             try {
                 $this->ldapClient()->create(Entry::fromArray(
@@ -1111,7 +1114,8 @@ trait StorageBoundsTestsTrait
             'tcp',
             [
                 ...static::storageExtraArgs(),
-                '--max-entry-bytes=16384',
+                '--max-value-bytes=0',
+                '--max-entry-bytes=' . EntryLimitSettings::MIN_ENTRY_BYTES,
             ],
         );
         $this->authenticateAdmin();
@@ -1138,7 +1142,7 @@ trait StorageBoundsTestsTrait
                     'description',
                     str_repeat(
                         'b',
-                        8000,
+                        EntryLimitSettings::MIN_ENTRY_BYTES,
                     ),
                 ),
             ));
@@ -1164,12 +1168,13 @@ trait StorageBoundsTestsTrait
             [
                 ...static::storageExtraArgs(),
                 '--lockout-policy',
-                '--max-entry-bytes=16384',
+                '--max-value-bytes=0',
+                '--max-entry-bytes=' . EntryLimitSettings::MIN_ENTRY_BYTES,
             ],
         );
         $this->fillToTheEntryLimit(
             'cn=user,dc=foo,dc=bar',
-            16384,
+            EntryLimitSettings::MIN_ENTRY_BYTES,
         );
 
         for ($attempt = 0; $attempt < 2; $attempt++) {

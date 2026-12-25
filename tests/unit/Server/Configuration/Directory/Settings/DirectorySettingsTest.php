@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
@@ -38,7 +38,7 @@ final class DirectorySettingsTest extends TestCase
         $this->storage = EntryFixture::inMemoryStorage();
         $this->subject = new DirectorySettings(
             $this->storage,
-            new ConfigSections([new SearchLimitsSection()]),
+            new ConfigSections([new LimitsSection()]),
         );
     }
 

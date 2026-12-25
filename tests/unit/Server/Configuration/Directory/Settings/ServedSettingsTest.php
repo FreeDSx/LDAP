@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
@@ -39,12 +40,14 @@ final class ServedSettingsTest extends TestCase
             auth: new AuthSettings(allowAnonymous: true),
             passwords: new PasswordSettings(maxPasswordValues: 3),
             searchLimits: new SearchLimitSettings(maxSearchSize: 1),
+            entryLimits: new EntryLimitSettings(maxAttributeValues: 20),
             replication: new ReplicationSettings(pollInterval: 0.05),
         );
         $options = TestServerOptions::defaults()->setInitialSettings(new InitialSettings(
             auth: $settings->auth,
             passwords: $settings->passwords,
             searchLimits: $settings->searchLimits,
+            entryLimits: $settings->entryLimits,
             replication: $settings->replication,
         ));
 
@@ -60,6 +63,7 @@ final class ServedSettingsTest extends TestCase
             auth: new AuthSettings(allowAnonymous: true),
             passwords: new PasswordSettings(maxPasswordValues: 2),
             searchLimits: new SearchLimitSettings(maxSearchSize: 2),
+            entryLimits: new EntryLimitSettings(maxAttributeValues: 20),
             replication: new ReplicationSettings(pollInterval: 2.0),
             adoption: new SharedConfigAdoption(),
         );
@@ -70,6 +74,7 @@ final class ServedSettingsTest extends TestCase
                 auth: $replaced->auth,
                 passwords: $replaced->passwords,
                 searchLimits: $replaced->searchLimits,
+                entryLimits: $replaced->entryLimits,
                 replication: $replaced->replication,
                 adoption: $replaced->adoption,
             ),
@@ -82,6 +87,7 @@ final class ServedSettingsTest extends TestCase
             auth: new AuthSettings(allowAnonymous: true),
             passwords: new PasswordSettings(maxPasswordValues: 2),
             searchLimits: new SearchLimitSettings(maxSearchSize: 2),
+            entryLimits: new EntryLimitSettings(maxAttributeValues: 20),
             replication: new ReplicationSettings(pollInterval: 2.0),
             adoption: new SharedConfigAdoption(),
         );

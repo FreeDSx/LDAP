@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -124,7 +124,7 @@ final class SeededEntryInitializerTest extends TestCase
         $this->start($this->optionsWithLimits(new SearchLimitSettings(maxLinkedValues: 50)));
 
         self::assertSame(
-            (new SearchLimitsSection())->settings(),
+            (new LimitsSection())->settings(),
             $this->storedEntry()->get(SeededEntryInitializer::SEEDED_SETTING)?->getValues(),
         );
     }
@@ -282,7 +282,7 @@ final class SeededEntryInitializerTest extends TestCase
                 $this->storage,
             ),
             $this->storage,
-            [new SectionSeededEntry(new SearchLimitsSection())],
+            [new SectionSeededEntry(new LimitsSection())],
             $options,
             new EventLogger(
                 $this->logger,

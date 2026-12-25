@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
@@ -83,6 +84,7 @@ final class InitialSettingsTest extends TestCase
                 new AuthSettings(),
                 new PasswordSettings(),
                 new SearchLimitSettings(),
+                new EntryLimitSettings(),
                 new ReplicationSettings(),
             ],
             self::groupsOf($this->subject),
@@ -95,14 +97,16 @@ final class InitialSettingsTest extends TestCase
             new AuthSettings(allowAnonymous: true),
             new PasswordSettings(maxPasswordValues: 2),
             new SearchLimitSettings(maxSearchSize: 2),
+            new EntryLimitSettings(maxAttributeValues: 20),
             new ReplicationSettings(pollInterval: 2.0),
         ];
-        [$auth, $passwords, $searchLimits, $replication] = $groups;
+        [$auth, $passwords, $searchLimits, $entryLimits, $replication] = $groups;
 
         $this->subject
             ->setAuth($auth)
             ->setPasswords($passwords)
             ->setSearchLimits($searchLimits)
+            ->setEntryLimits($entryLimits)
             ->setReplication($replication);
 
         self::assertSame(
@@ -120,6 +124,7 @@ final class InitialSettingsTest extends TestCase
             $settings->getAuth(),
             $settings->getPasswords(),
             $settings->getSearchLimits(),
+            $settings->getEntryLimits(),
             $settings->getReplication(),
         ];
     }

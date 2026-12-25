@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
@@ -43,7 +43,7 @@ final class ReservedContextWriteGuardTest extends TestCase
         $this->subject = new ReservedContextWriteGuard(
             NamingContextRegistry::forServer(),
             new SeededEntries([
-                new SectionSeededEntry(new SearchLimitsSection()),
+                new SectionSeededEntry(new LimitsSection()),
                 new ManagerEntry(),
             ]),
         );

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -407,8 +408,9 @@ final class ServerOptionsTest extends TestCase
             static fn(ServerOptions $options): mixed => $options->getRunnerConfig()->getWorkers(),
         ];
         yield 'schema' => [
-            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->setMaxAttributeValues(5),
-            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->getMaxAttributeValues(),
+            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()
+                ->setValidationMode(SchemaValidationMode::Lenient),
+            static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->getValidationMode(),
         ];
         yield 'password' => [
             static fn(ServerOptions $options): mixed => $options->getPasswordConfig()

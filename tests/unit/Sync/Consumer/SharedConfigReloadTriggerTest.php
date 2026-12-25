@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Search\Result\EntryResult;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigReloadTrigger;
@@ -50,7 +50,7 @@ final class SharedConfigReloadTriggerTest extends TestCase
         $this->subject = new SharedConfigReloadTrigger(
             $this->applier,
             new ConfigSections([
-                new SearchLimitsSection(),
+                new LimitsSection(),
                 new PasswordSection(),
             ]),
             $this->reloads,

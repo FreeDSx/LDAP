@@ -15,22 +15,23 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
-final class SearchLimitsSectionTest extends TestCase
+final class LimitsSectionTest extends TestCase
 {
-    private SearchLimitsSection $subject;
+    private LimitsSection $subject;
 
     protected function setUp(): void
     {
-        $this->subject = new SearchLimitsSection();
+        $this->subject = new LimitsSection();
     }
 
     public function test_it_is_held_in_the_configuration_tree(): void
@@ -41,7 +42,7 @@ final class SearchLimitsSectionTest extends TestCase
         );
     }
 
-    public function test_its_settings_are_every_cap_it_holds(): void
+    public function test_its_settings_are_every_limit_it_holds(): void
     {
         self::assertSame(
             [
@@ -53,6 +54,9 @@ final class SearchLimitsSectionTest extends TestCase
                 'freeDSxLimitVlvLookthrough',
                 'freeDSxLimitPagingSessions',
                 'freeDSxLimitLinkedValues',
+                'freeDSxLimitAttributeValues',
+                'freeDSxLimitValueBytes',
+                'freeDSxLimitEntryBytes',
             ],
             $this->subject->settings(),
         );
@@ -60,16 +64,7 @@ final class SearchLimitsSectionTest extends TestCase
 
     public function test_every_setting_the_seed_stores_is_one_of_its_settings(): void
     {
-        $seed = $this->subject->seed($this->optionsWith(new SearchLimitSettings(
-            maxSearchSize: 1,
-            maxSearchTimeLimit: 2,
-            maxSearchPageSize: 3,
-            maxSearchLookthrough: 4,
-            maxSearchPagedLookthrough: 5,
-            maxSearchVlvLookthrough: 6,
-            maxPagingSessions: 7,
-            maxLinkedValues: 8,
-        )));
+        $seed = $this->subject->seed($this->optionsWithEveryLimit());
 
         self::assertSame(
             [],
@@ -83,18 +78,9 @@ final class SearchLimitsSectionTest extends TestCase
         );
     }
 
-    public function test_the_seed_holds_every_configured_cap(): void
+    public function test_the_seed_holds_every_configured_limit(): void
     {
-        $seed = $this->subject->seed($this->optionsWith(new SearchLimitSettings(
-            maxSearchSize: 1,
-            maxSearchTimeLimit: 2,
-            maxSearchPageSize: 3,
-            maxSearchLookthrough: 4,
-            maxSearchPagedLookthrough: 5,
-            maxSearchVlvLookthrough: 6,
-            maxPagingSessions: 7,
-            maxLinkedValues: 8,
-        )));
+        $seed = $this->subject->seed($this->optionsWithEveryLimit());
 
         self::assertSame(
             [
@@ -106,6 +92,9 @@ final class SearchLimitsSectionTest extends TestCase
                 'freeDSxLimitVlvLookthrough' => ['6'],
                 'freeDSxLimitPagingSessions' => ['7'],
                 'freeDSxLimitLinkedValues' => ['8'],
+                'freeDSxLimitAttributeValues' => ['16'],
+                'freeDSxLimitValueBytes' => ['1024'],
+                'freeDSxLimitEntryBytes' => ['65536'],
             ],
             array_diff_key(
                 $seed->toArray(),
@@ -121,7 +110,7 @@ final class SearchLimitsSectionTest extends TestCase
         self::assertFalse($seed->has('freeDSxLimitLinkedValues'));
     }
 
-    public function test_the_seed_is_a_search_limits_entry_in_the_configuration_tree(): void
+    public function test_the_seed_is_a_limits_entry_in_the_configuration_tree(): void
     {
         self::assertSame(
             ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
@@ -129,18 +118,9 @@ final class SearchLimitsSectionTest extends TestCase
         );
     }
 
-    public function test_the_caps_are_read_back_from_the_entry_that_stores_them(): void
+    public function test_the_limits_are_read_back_from_the_entry_that_stores_them(): void
     {
-        $settings = new ServedSettings(searchLimits: new SearchLimitSettings(
-            maxSearchSize: 1,
-            maxSearchTimeLimit: 2,
-            maxSearchPageSize: 3,
-            maxSearchLookthrough: 4,
-            maxSearchPagedLookthrough: 5,
-            maxSearchVlvLookthrough: 6,
-            maxPagingSessions: 7,
-            maxLinkedValues: 8,
-        ));
+        $settings = ServedSettings::ofOptions($this->optionsWithEveryLimit());
 
         self::assertEquals(
             $settings,
@@ -154,7 +134,7 @@ final class SearchLimitsSectionTest extends TestCase
     public function test_a_cap_the_entry_does_not_hold_keeps_its_default(): void
     {
         $defaults = new SearchLimitSettings();
-        $limits = $this->subject->settingsOf($this->limitsEntry(['freeDSxLimitSize' => ['25']]));
+        $limits = $this->subject->searchLimitsOf($this->limitsEntry(['freeDSxLimitSize' => ['25']]));
 
         self::assertSame(
             [
@@ -175,9 +155,63 @@ final class SearchLimitsSectionTest extends TestCase
         self::assertSame(
             0,
             $this->subject
-                ->settingsOf($this->limitsEntry(['freeDSxLimitLinkedValues' => ['0']]))
+                ->searchLimitsOf($this->limitsEntry(['freeDSxLimitLinkedValues' => ['0']]))
                 ->getMaxLinkedValues(),
         );
+    }
+
+    public function test_an_entry_limit_the_entry_does_not_hold_keeps_its_default(): void
+    {
+        self::assertEquals(
+            new EntryLimitSettings(maxValueBytes: 2048),
+            $this->subject->entryLimitsOf($this->limitsEntry(['freeDSxLimitValueBytes' => ['2048']])),
+        );
+    }
+
+    public function test_an_entry_limit_of_zero_is_read_as_no_limit(): void
+    {
+        self::assertEquals(
+            new EntryLimitSettings(
+                maxAttributeValues: 0,
+                maxValueBytes: 0,
+                maxEntryBytes: 0,
+            ),
+            $this->subject->entryLimitsOf($this->limitsEntry([
+                'freeDSxLimitAttributeValues' => ['0'],
+                'freeDSxLimitValueBytes' => ['0'],
+                'freeDSxLimitEntryBytes' => ['0'],
+            ])),
+        );
+    }
+
+    #[DataProvider('tooLowEntryLimitProvider')]
+    public function test_an_entry_limit_below_the_lowest_it_may_be_is_refused_naming_the_attribute(
+        string $attribute,
+        int $limit,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($attribute);
+
+        $this->subject->assertValid($this->limitsEntry([$attribute => [(string) $limit]]));
+    }
+
+    /**
+     * @return iterable<string, array{string, int}>
+     */
+    public static function tooLowEntryLimitProvider(): iterable
+    {
+        yield 'the values of an attribute' => [
+            'freeDSxLimitAttributeValues',
+            EntryLimitSettings::MIN_ATTRIBUTE_VALUES - 1,
+        ];
+        yield 'the bytes of a value' => [
+            'freeDSxLimitValueBytes',
+            EntryLimitSettings::MIN_VALUE_BYTES - 1,
+        ];
+        yield 'the bytes of an entry' => [
+            'freeDSxLimitEntryBytes',
+            EntryLimitSettings::MIN_ENTRY_BYTES - 1,
+        ];
     }
 
     /**
@@ -224,13 +258,29 @@ final class SearchLimitsSectionTest extends TestCase
         $this->subject->assertValid($this->limitsEntry([
             'freeDSxLimitSize' => ['0'],
             'freeDSxLimitPagingSessions' => ['10'],
+            'freeDSxLimitAttributeValues' => ['16'],
         ]));
     }
 
-    private function optionsWith(SearchLimitSettings $limits): ServerOptions
+    private function optionsWithEveryLimit(): ServerOptions
     {
         $options = TestServerOptions::defaults();
-        $options->getInitialSettings()->setSearchLimits($limits);
+        $options->getInitialSettings()
+            ->setSearchLimits(new SearchLimitSettings(
+                maxSearchSize: 1,
+                maxSearchTimeLimit: 2,
+                maxSearchPageSize: 3,
+                maxSearchLookthrough: 4,
+                maxSearchPagedLookthrough: 5,
+                maxSearchVlvLookthrough: 6,
+                maxPagingSessions: 7,
+                maxLinkedValues: 8,
+            ))
+            ->setEntryLimits(new EntryLimitSettings(
+                maxAttributeValues: 16,
+                maxValueBytes: 1024,
+                maxEntryBytes: 65_536,
+            ));
 
         return $options;
     }

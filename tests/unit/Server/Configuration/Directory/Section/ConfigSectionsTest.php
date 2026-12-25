@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -34,7 +34,7 @@ final class ConfigSectionsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ConfigSections([new SearchLimitsSection()]);
+        $this->subject = new ConfigSections([new LimitsSection()]);
     }
 
     public function test_a_section_entry_is_recognised_however_its_name_is_cased(): void
