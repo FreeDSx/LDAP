@@ -31,11 +31,6 @@ interface ServerListenerOptionsInterface
 {
     public function getNetworkConfig(): NetworkConfig;
 
-    /**
-     * @return string[]
-     */
-    public function getSaslMechanisms(): array;
-
     public function getLogger(): ?LoggerInterface;
 
     public function getEventLogPolicy(): EventLogPolicy;

@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap;
 
 use Closure;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -83,37 +82,6 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_sasl_mechanisms_are_empty_by_default(): void
-    {
-        self::assertSame(
-            [],
-            $this->subject->getSaslMechanisms(),
-        );
-    }
-
-    public function test_it_can_set_supported_sasl_mechanisms(): void
-    {
-        $this->subject->setSaslMechanisms(
-            ServerOptions::SASL_PLAIN,
-            ServerOptions::SASL_CRAM_MD5,
-        );
-
-        self::assertSame(
-            [ServerOptions::SASL_PLAIN, ServerOptions::SASL_CRAM_MD5],
-            $this->subject->getSaslMechanisms(),
-        );
-    }
-
-    public function test_it_can_set_the_external_sasl_mechanism(): void
-    {
-        $this->subject->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
-
-        self::assertSame(
-            [ServerOptions::SASL_EXTERNAL],
-            $this->subject->getSaslMechanisms(),
-        );
-    }
-
     public function test_external_credential_mapper_is_null_by_default(): void
     {
         self::assertNull($this->subject->getExternalCredentialMapper());
@@ -129,20 +97,6 @@ final class ServerOptionsTest extends TestCase
             $mapper,
             $this->subject->getExternalCredentialMapper(),
         );
-    }
-
-    public function test_it_throws_for_an_unsupported_sasl_mechanism(): void
-    {
-        self::expectException(InvalidArgumentException::class);
-
-        $this->subject->setSaslMechanisms('GSSAPI');
-    }
-
-    public function test_it_throws_for_any_unsupported_mechanism_in_the_list(): void
-    {
-        self::expectException(InvalidArgumentException::class);
-
-        $this->subject->setSaslMechanisms(ServerOptions::SASL_PLAIN, 'GSSAPI');
     }
 
     public function test_monitor_is_disabled_by_default(): void
@@ -581,41 +535,6 @@ final class ServerOptionsTest extends TestCase
             $first,
             $this->subject->getSchema(),
         );
-    }
-
-    public function test_it_accepts_all_defined_mechanism_constants(): void
-    {
-        $this->subject->setSaslMechanisms(
-            ServerOptions::SASL_PLAIN,
-            ServerOptions::SASL_CRAM_MD5,
-            ServerOptions::SASL_SCRAM_SHA_1,
-            ServerOptions::SASL_SCRAM_SHA_224,
-            ServerOptions::SASL_SCRAM_SHA_256,
-            ServerOptions::SASL_SCRAM_SHA_384,
-            ServerOptions::SASL_SCRAM_SHA_512,
-            ServerOptions::SASL_SCRAM_SHA3_512,
-        );
-
-        self::assertCount(
-            8,
-            $this->subject->getSaslMechanisms(),
-        );
-    }
-
-    public function test_it_refuses_a_channel_binding_scram_mechanism(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The SASL mechanism "SCRAM-SHA-256-PLUS" is not supported.');
-
-        $this->subject->setSaslMechanisms('SCRAM-SHA-256-PLUS');
-    }
-
-    public function test_it_refuses_the_digest_md5_mechanism(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The SASL mechanism "DIGEST-MD5" is not supported.');
-
-        $this->subject->setSaslMechanisms('DIGEST-MD5');
     }
 
     public function test_setting_administrators_after_reading_acl_rules_rebuilds_the_secure_default(): void

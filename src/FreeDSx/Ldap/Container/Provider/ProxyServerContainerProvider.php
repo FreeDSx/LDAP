@@ -58,6 +58,9 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
         ];
     }
 
+    /**
+     * A proxy performs simple and anonymous binds only; SASL is never advertised.
+     */
     private function makeAuthSettings(Container $container): AuthSettings
     {
         $options = $container->get(ProxyServerOptions::class);
@@ -66,6 +69,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             $options->isRequireAuthentication(),
             $options->isAllowAnonymous(),
             $options->getRequireConfidentiality(),
+            saslMechanisms: [],
         );
     }
 

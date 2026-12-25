@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap;
 
-use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
@@ -44,39 +43,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
 {
     use ServerListenerOptionsTrait;
 
-    public const SASL_PLAIN = 'PLAIN';
-
-    public const SASL_CRAM_MD5 = 'CRAM-MD5';
-
-    public const SASL_EXTERNAL = 'EXTERNAL';
-
-    public const SASL_SCRAM_SHA_1 = 'SCRAM-SHA-1';
-
-    public const SASL_SCRAM_SHA_224 = 'SCRAM-SHA-224';
-
-    public const SASL_SCRAM_SHA_256 = 'SCRAM-SHA-256';
-
-    public const SASL_SCRAM_SHA_384 = 'SCRAM-SHA-384';
-
-    public const SASL_SCRAM_SHA_512 = 'SCRAM-SHA-512';
-
-    public const SASL_SCRAM_SHA3_512 = 'SCRAM-SHA3-512';
-
-    /**
-     * Channel binding variants are not offered, as PHP exposes neither the tls-unique nor the tls-exporter data.
-     */
-    private const SUPPORTED_SASL_MECHANISMS = [
-        self::SASL_PLAIN,
-        self::SASL_CRAM_MD5,
-        self::SASL_EXTERNAL,
-        self::SASL_SCRAM_SHA_1,
-        self::SASL_SCRAM_SHA_224,
-        self::SASL_SCRAM_SHA_256,
-        self::SASL_SCRAM_SHA_384,
-        self::SASL_SCRAM_SHA_512,
-        self::SASL_SCRAM_SHA3_512,
-    ];
-
     private ?string $dseAltServer = null;
 
     private string $dseVendorName = 'FreeDSx';
@@ -103,11 +69,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     private ?ChangeJournalConfig $changeJournalConfig = null;
 
     private ?ConfigReloaderInterface $configReloader = null;
-
-    /**
-     * @var string[]
-     */
-    private array $saslMechanisms = [];
 
     /**
      * @param DatabaseConfig $databaseConfig The directory database and where it is stored.
@@ -296,31 +257,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function setPasswordConfig(PasswordConfig $passwordConfig): self
     {
         $this->passwordConfig = $passwordConfig;
-
-        return $this;
-    }
-
-    /**
-     * @return string[]
-     */
-    public function getSaslMechanisms(): array
-    {
-        return $this->saslMechanisms;
-    }
-
-    public function setSaslMechanisms(string ...$mechanisms): self
-    {
-        foreach ($mechanisms as $mechanism) {
-            if (!in_array($mechanism, self::SUPPORTED_SASL_MECHANISMS, true)) {
-                throw new InvalidArgumentException(sprintf(
-                    'The SASL mechanism "%s" is not supported. Supported mechanisms: %s.',
-                    $mechanism,
-                    implode(', ', self::SUPPORTED_SASL_MECHANISMS),
-                ));
-            }
-        }
-
-        $this->saslMechanisms = array_values($mechanisms);
 
         return $this;
     }

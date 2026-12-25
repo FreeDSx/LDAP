@@ -25,11 +25,11 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Refuses what the configured {@see ConfidentialityRequirement} will not allow over an unprotected connection.
@@ -89,7 +89,7 @@ final readonly class ConfidentialityMiddleware implements MiddlewareInterface
     private function carriesCredential(RequestInterface $request): bool
     {
         if ($request instanceof SaslBindRequest) {
-            return $request->getMechanism() !== ServerOptions::SASL_EXTERNAL;
+            return $request->getMechanism() !== SaslMechanism::External->value;
         }
 
         // An extended password change needs an authenticated identity that only a bind refused here could give.

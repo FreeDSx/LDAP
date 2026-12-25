@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 
+use function array_map;
 use function array_pop;
+use function array_values;
 use function count;
 use function filter_var;
 use function implode;
@@ -28,7 +30,7 @@ use function strtoupper;
 use const FILTER_VALIDATE_INT;
 
 /**
- * Reads a section's single-valued settings from its entry, each null when the entry holds none.
+ * Reads a section's settings from its entry, a single-valued one null when the entry holds none.
  *
  * @internal
  *
@@ -150,6 +152,47 @@ readonly class SettingValues
             return null;
         }
 
+        return self::spelled(
+            $value,
+            $words,
+        ) ?? self::refuse(
+            $attribute,
+            $accepted,
+        );
+    }
+
+    /**
+     * Every word the attribute holds, as the list spells it, which is none where it holds no value.
+     *
+     * @param non-empty-list<string> $words
+     *
+     * @return list<string>
+     *
+     * @throws InvalidArgumentException when the attribute holds anything but the words
+     */
+    public function words(
+        string $attribute,
+        array $words,
+    ): array {
+        return array_map(
+            static fn(string $value): string => self::spelled(
+                $value,
+                $words,
+            ) ?? self::refuse(
+                $attribute,
+                'only values of ' . self::describe($words),
+            ),
+            $this->all($attribute),
+        );
+    }
+
+    /**
+     * @param non-empty-list<string> $words
+     */
+    private static function spelled(
+        string $value,
+        array $words,
+    ): ?string {
         $lowered = strtolower($value);
         foreach ($words as $word) {
             if (strtolower($word) === $lowered) {
@@ -157,10 +200,7 @@ readonly class SettingValues
             }
         }
 
-        self::refuse(
-            $attribute,
-            $accepted,
-        );
+        return null;
     }
 
     /**
@@ -201,10 +241,7 @@ readonly class SettingValues
         string $attribute,
         string $accepted,
     ): ?string {
-        $values = $this->entry->get(
-            $attribute,
-            strict: true,
-        )?->getValues() ?? [];
+        $values = $this->all($attribute);
 
         if ($values === []) {
             return null;
@@ -217,6 +254,17 @@ readonly class SettingValues
             $attribute,
             $accepted,
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function all(string $attribute): array
+    {
+        return array_values($this->entry->get(
+            $attribute,
+            strict: true,
+        )?->getValues() ?? []);
     }
 
     /**

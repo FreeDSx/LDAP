@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use PHPUnit\Framework\TestCase;
 
@@ -34,6 +35,29 @@ final class AuthSettingsTest extends TestCase
                 $subject->isAllowAnonymous(),
                 $subject->getRequireConfidentiality(),
             ],
+        );
+    }
+
+    public function test_external_is_the_only_sasl_mechanism_allowed_by_default(): void
+    {
+        self::assertSame(
+            [SaslMechanism::External],
+            (new AuthSettings())->getSaslMechanisms(),
+        );
+    }
+
+    public function test_the_same_sasl_mechanisms_are_held_alike_however_they_are_given(): void
+    {
+        self::assertEquals(
+            new AuthSettings(saslMechanisms: [
+                SaslMechanism::Plain,
+                SaslMechanism::ScramSha256,
+            ]),
+            new AuthSettings(saslMechanisms: [
+                SaslMechanism::ScramSha256,
+                SaslMechanism::Plain,
+                SaslMechanism::ScramSha256,
+            ]),
         );
     }
 }

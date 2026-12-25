@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchangeInput;
@@ -58,16 +59,13 @@ class SaslBind implements BindInterface
     use FailureAnswerTrait;
     use VersionValidatorTrait;
 
-    /**
-     * @param string[] $mechanisms
-     */
     public function __construct(
         private readonly ServerQueue $queue,
         private readonly SaslExchange $exchange,
         private readonly SaslAuthorizer $authorizer,
         private readonly CredentialPolicyGateInterface $credentialPolicy,
         private readonly SaslInterface $sasl = new Sasl(),
-        private readonly array $mechanisms = [],
+        private readonly OfferedSaslMechanisms $mechanisms = new OfferedSaslMechanisms(),
         private readonly ResponseFactory $responseFactory = new ResponseFactory(),
         private readonly EventLogger $eventLogger = new EventLogger(null),
         private readonly ?SaslBindPolicyEnforcer $policyEnforcer = null,
@@ -164,7 +162,7 @@ class SaslBind implements BindInterface
      */
     private function validateMechanism(string $mechName): void
     {
-        if (!in_array($mechName, $this->mechanisms, true)) {
+        if (!$this->mechanisms->has($mechName)) {
             throw new OperationException(
                 sprintf('The SASL mechanism "%s" is not supported.', $mechName),
                 ResultCode::AUTH_METHOD_UNSUPPORTED,

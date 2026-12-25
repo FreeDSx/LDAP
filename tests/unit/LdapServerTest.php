@@ -39,6 +39,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
@@ -262,7 +264,8 @@ class LdapServerTest extends TestCase
     {
         $this->mockServerRunner->method('run');
 
-        $this->options->setSaslMechanisms(ServerOptions::SASL_PLAIN);
+        $this->options->getInitialSettings()
+            ->setAuth(new AuthSettings(saslMechanisms: [SaslMechanism::Plain]));
 
         $this->subject->run();
 

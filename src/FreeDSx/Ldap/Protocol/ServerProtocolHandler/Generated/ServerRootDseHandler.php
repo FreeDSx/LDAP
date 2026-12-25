@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
@@ -47,6 +48,7 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
         private readonly ServerOptions $options,
         private readonly GeneratedEntryResponder $responder,
         private readonly NamingContextRegistry $namingContexts,
+        private readonly OfferedSaslMechanisms $saslMechanisms = new OfferedSaslMechanisms(),
         private readonly bool $supportsSync = false,
     ) {}
 
@@ -108,8 +110,11 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
         if ($this->options->getDseVendorVersion()) {
             $entry->set('vendorVersion', (string) $this->options->getDseVendorVersion());
         }
-        if (!empty($this->options->getSaslMechanisms())) {
-            $entry->set('supportedSaslMechanisms', ...$this->options->getSaslMechanisms());
+        if (!$this->saslMechanisms->isEmpty()) {
+            $entry->set(
+                'supportedSaslMechanisms',
+                ...$this->saslMechanisms->names(),
+            );
         }
         if ($this->options->getDseAltServer()) {
             $entry->set('altServer', (string) $this->options->getDseAltServer());

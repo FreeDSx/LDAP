@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Provider;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Factory\HandlerContext;
 use FreeDSx\Ldap\Protocol\Factory\HandlerId;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerFactoryMap;
@@ -366,6 +367,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             options: $container->get(ServerOptions::class),
             responder: $this->makeGeneratedEntryResponder($container),
             namingContexts: $container->get(NamingContextRegistry::class),
+            saslMechanisms: $container->get(OfferedSaslMechanisms::class),
             supportsSync: $this->syncJournalFor($container) !== null,
         );
     }

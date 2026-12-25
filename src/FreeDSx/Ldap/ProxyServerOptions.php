@@ -80,14 +80,4 @@ final class ProxyServerOptions implements ServerListenerOptionsInterface
 
         return $this;
     }
-
-    /**
-     * A proxy performs simple and anonymous binds only; SASL is never advertised.
-     *
-     * @return string[]
-     */
-    public function getSaslMechanisms(): array
-    {
-        return [];
-    }
 }

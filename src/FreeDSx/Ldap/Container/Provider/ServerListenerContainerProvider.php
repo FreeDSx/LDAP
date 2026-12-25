@@ -17,8 +17,10 @@ use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
@@ -118,6 +120,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ServedSettingsReader::class => static fn(Container $c): ServedSettingsReader => new ServedSettingsReader(
                 $c->get(ListenerContributorInterface::class)->directorySettings(),
                 $c->get(StartupTaskRunnerInterface::class),
+            ),
+            OfferedSaslMechanisms::class => static fn(Container $c): OfferedSaslMechanisms => OfferedSaslMechanisms::of(
+                $c->get(AuthSettings::class),
+                $c->get(ServerListenerOptionsInterface::class)->getNetworkConfig(),
             ),
             ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
             // Resolved first in the process that owns the server, before it forks.

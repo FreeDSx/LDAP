@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponder;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerRootDseHandler;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -171,7 +173,7 @@ final class ServerRootDseHandlerTest extends TestCase
             $this->options,
             $this->responder(),
             NamingContextRegistry::forServer(),
-            true,
+            supportsSync: true,
         );
 
         $search = $this->rootDseSearch('*', '+');
@@ -190,8 +192,15 @@ final class ServerRootDseHandlerTest extends TestCase
 
     public function test_it_should_include_supported_sasl_mechanisms_when_configured(): void
     {
-        $this->options
-            ->setSaslMechanisms(ServerOptions::SASL_PLAIN, ServerOptions::SASL_CRAM_MD5);
+        $this->subject = new ServerRootDseHandler(
+            $this->options,
+            $this->responder(),
+            NamingContextRegistry::forServer(),
+            new OfferedSaslMechanisms([
+                SaslMechanism::Plain,
+                SaslMechanism::CramMd5,
+            ]),
+        );
 
         $search = $this->rootDseSearch('*', '+');
 
@@ -203,11 +212,11 @@ final class ServerRootDseHandlerTest extends TestCase
 
         /** @var SearchResultEntry $result */
         $result = $messages[0]->getResponse();
-        $attribute = $result->getEntry()->get('supportedSaslMechanisms');
 
-        self::assertNotNull($attribute);
-        self::assertTrue($attribute->has(ServerOptions::SASL_PLAIN));
-        self::assertTrue($attribute->has(ServerOptions::SASL_CRAM_MD5));
+        self::assertSame(
+            ['PLAIN', 'CRAM-MD5'],
+            $result->getEntry()->get('supportedSaslMechanisms')?->getValues(),
+        );
         self::assertEquals(
             new LdapMessageResponse(
                 1,

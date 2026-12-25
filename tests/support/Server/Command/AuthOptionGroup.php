@@ -10,6 +10,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
@@ -36,6 +37,16 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
      * The entry the EXTERNAL client certificate's subject "/DC=bar/DC=foo/CN=extuser" maps to.
      */
     public const EXTERNAL_USER_DN = 'cn=extuser,dc=foo,dc=bar';
+
+    /**
+     * What a server started with the "sasl" option allows.
+     */
+    public const SASL_MECHANISMS = [
+        SaslMechanism::External,
+        SaslMechanism::Plain,
+        SaslMechanism::CramMd5,
+        SaslMechanism::ScramSha256,
+    ];
 
     /**
      * The manager password hashed with argon2id at the minimum cost, fixed so a test's hash is the same run to run.
@@ -143,11 +154,11 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             requireAuthentication: $input->getOption('allow-anonymous-writes') !== true,
             allowAnonymous: $input->getOption('allow-anonymous') === true,
             requireConfidentiality: $this->confidentiality($input),
+            saslMechanisms: self::usesSasl($input)
+                ? self::SASL_MECHANISMS
+                : AuthSettings::DEFAULT_SASL_MECHANISMS,
         ));
 
-        if (self::usesSasl($input)) {
-            $this->applySasl($options);
-        }
         if (self::usesExternal($input)) {
             $this->applyExternal(
                 $input,
@@ -207,15 +218,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         };
     }
 
-    private function applySasl(ServerOptions $options): void
-    {
-        $options->setSaslMechanisms(
-            ServerOptions::SASL_PLAIN,
-            ServerOptions::SASL_CRAM_MD5,
-            ServerOptions::SASL_SCRAM_SHA_256,
-        );
-    }
-
     private function applyAnonymousWrites(ServerOptions $options): void
     {
         $options->setAclRules($options->getAclRules()->with(RulePresets::fullAccess(
@@ -231,7 +233,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         $options->getNetworkConfig()
             ->setSslValidateCert(true)
             ->setSslCaCert(self::EXTERNAL_CA_CERT);
-        $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
 
         $identity = $input->getOption('external-identity');
         if (is_string($identity)) {

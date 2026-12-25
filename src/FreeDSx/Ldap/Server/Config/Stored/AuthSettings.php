@@ -14,6 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
+
+use function array_filter;
+use function array_values;
+use function in_array;
 
 /**
  * Who may use the server and over what connection.
@@ -30,11 +35,32 @@ final readonly class AuthSettings
 
     public const DEFAULT_REQUIRE_CONFIDENTIALITY = ConfidentialityRequirement::None;
 
+    public const DEFAULT_SASL_MECHANISMS = [SaslMechanism::External];
+
+    /**
+     * @var list<SaslMechanism>
+     */
+    private array $saslMechanisms;
+
+    /**
+     * @param list<SaslMechanism> $saslMechanisms Those a bind may use, where any not listed is refused.
+     */
     public function __construct(
         private bool $requireAuthentication = self::DEFAULT_REQUIRE_AUTHENTICATION,
         private bool $allowAnonymous = self::DEFAULT_ALLOW_ANONYMOUS,
         private ConfidentialityRequirement $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY,
-    ) {}
+        array $saslMechanisms = self::DEFAULT_SASL_MECHANISMS,
+    ) {
+        // One order whatever was given, as two lists of the same mechanisms are the same setting.
+        $this->saslMechanisms = array_values(array_filter(
+            SaslMechanism::cases(),
+            static fn(SaslMechanism $mechanism): bool => in_array(
+                $mechanism,
+                $saslMechanisms,
+                true,
+            ),
+        ));
+    }
 
     public function isRequireAuthentication(): bool
     {
@@ -52,5 +78,15 @@ final readonly class AuthSettings
     public function getRequireConfidentiality(): ConfidentialityRequirement
     {
         return $this->requireConfidentiality;
+    }
+
+    /**
+     * EXTERNAL is offered only where the listener verifies client certificates.
+     *
+     * @return list<SaslMechanism>
+     */
+    public function getSaslMechanisms(): array
+    {
+        return $this->saslMechanisms;
     }
 }
