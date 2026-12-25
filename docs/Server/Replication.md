@@ -146,9 +146,9 @@ The operational attributes computed on every read, `entryDN`, `hasSubordinates`,
 sends them.
 
 A refresh is not held to the provider's search size, lookthrough or time limits
-([setMaxSearchSize](Configuration.md#setmaxsearchsize),
-[setMaxSearchLookthrough](Configuration.md#setmaxsearchlookthrough),
-[setMaxSearchTimeLimit](Configuration.md#setmaxsearchtimelimit) and the per-identity
+([maxSearchSize](Configuration.md#maxsearchsize),
+[maxSearchLookthrough](Configuration.md#maxsearchlookthrough),
+[maxSearchTimeLimit](Configuration.md#maxsearchtimelimit) and the per-identity
 [setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A size or
 time limit the consumer itself requests still applies to the refresh, but not to the persist stage after it. A size
 limit counts the entries sent, not the deletes sent together as one set of entryUUIDs.
@@ -173,18 +173,19 @@ The consumer chooses how it reads; the provider supports both:
 
 ## Retention
 
-The journal grows with every write, so bound it with a retention policy on the journal configuration:
+The journal grows with every write, so bound it with a retention policy in the
+[initial settings](Configuration.md#initial-settings):
 
 ```php
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 
 $retention = new RetentionPolicy(
     maxRecords: 1_000_000,               // ceiling on retained records (null for no count limit)
     maxAgeSeconds: ((60 * 60) * 24) * 7, // age horizon, here seven days (null for no age limit)
 );
 
-$options->setChangeJournalConfig(new ChangeJournalConfig(retention: $retention));
+$initialSettings->setReplication(new ReplicationSettings(retention: $retention));
 ```
 
 Set either limit, both, or neither. The default policy keeps everything. A record becomes eligible for removal once it
@@ -309,8 +310,8 @@ the password policies) whatever the data sync's base, and keeps its cookie in `c
 every node's bind, as nodes bind only to their provider, and is not sent the nodes' passwords.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
-own options. Until it can adopt them all, it answers `unavailable` to all but the rootDSE, `cn=monitor` and the
-manager, and logs `server.config.not_adopted`.
+own [initial settings](Configuration.md#initial-settings). Until it can adopt them all, it answers `unavailable` to all
+but the rootDSE, `cn=monitor` and the manager, and logs `server.config.not_adopted`.
 
 ### Before the First Refresh
 
@@ -414,8 +415,8 @@ $aclRules = $myAclRules->prepend(OperationRule::deny(
 ### Password Policy
 
 A replica takes its [default policy](Password-Policy.md#the-default-policy) from the provider and ignores one set in its
-own options. It applies the provider's lockout, expiry and grace state, and its bind failures and grace logins count
-across the whole cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
+own initial settings. It applies the provider's lockout, expiry and grace state, and its bind failures and grace logins
+count across the whole cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
 The default rules grant registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
 with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind connection rate limiting, as

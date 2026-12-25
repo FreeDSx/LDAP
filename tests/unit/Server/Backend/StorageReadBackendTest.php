@@ -35,7 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
@@ -337,8 +337,7 @@ final class StorageReadBackendTest extends TestCase
                 $this->alice,
                 $this->bob,
             ),
-            TestServerOptions::unvalidatedCore()
-                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
+            self::unvalidatedWith(new SearchLimitSettings(maxSearchLookthrough: 2)),
         );
 
         self::expectException(OperationException::class);
@@ -358,8 +357,7 @@ final class StorageReadBackendTest extends TestCase
                 $this->alice,
                 $this->bob,
             ),
-            TestServerOptions::unvalidatedCore()
-                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 100)),
+            self::unvalidatedWith(new SearchLimitSettings(maxSearchLookthrough: 100)),
         );
 
         $request = (new SearchRequest(new PresentFilter('objectClass')))
@@ -482,8 +480,7 @@ final class StorageReadBackendTest extends TestCase
 
         $subject = $this->backendOver(
             $lister,
-            TestServerOptions::unvalidatedCore()
-                ->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchTimeLimit: $serverMax)),
+            self::unvalidatedWith(new SearchLimitSettings(maxSearchTimeLimit: $serverMax)),
         );
 
         $request = (new SearchRequest(new PresentFilter('objectClass')))
@@ -917,6 +914,14 @@ final class StorageReadBackendTest extends TestCase
             ],
             $options,
         );
+    }
+
+    private static function unvalidatedWith(SearchLimitSettings $limits): ServerOptions
+    {
+        $options = TestServerOptions::unvalidatedCore();
+        $options->getInitialSettings()->setSearchLimits($limits);
+
+        return $options;
     }
 
     private function aliasBackend(): StorageReadBackend

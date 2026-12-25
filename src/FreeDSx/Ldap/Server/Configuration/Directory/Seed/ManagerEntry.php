@@ -77,17 +77,19 @@ readonly class ManagerEntry implements SeededEntryInterface
             );
     }
 
-    public function isOverridden(
+    public function overridden(
         Entry $stored,
         ServerOptions $options,
-    ): bool {
-        $configured = $options->getInitialSettings()->getManagerPassword();
+    ): array {
+        $initial = $options->getInitialSettings()->getManagerPassword();
+        $held = $stored->get(
+            AttributeTypeOid::NAME_USER_PASSWORD,
+            strict: true,
+        );
 
-        return $configured !== null
-            && $stored->get(
-                AttributeTypeOid::NAME_USER_PASSWORD,
-                strict: true,
-            )?->getValues() !== [$configured];
+        return $initial === null || $held?->getValues() === [$initial]
+            ? []
+            : [AttributeTypeOid::NAME_USER_PASSWORD];
     }
 
     /**

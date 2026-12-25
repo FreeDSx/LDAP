@@ -111,7 +111,7 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
                     $names->subject($rule->subject),
                     $rule->limits,
                 ),
-                $options->getSearchLimitsConfig()->getSearchLimitRules()->rules,
+                $options->getSearchLimitRules()->rules,
             )),
             $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
         );

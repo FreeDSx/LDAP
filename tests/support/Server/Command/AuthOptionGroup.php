@@ -10,6 +10,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -138,9 +139,11 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $options
-            ->setAllowAnonymous($input->getOption('allow-anonymous') === true)
-            ->setRequireConfidentiality($this->confidentiality($input));
+        $options->getInitialSettings()->setAuth(new AuthSettings(
+            requireAuthentication: $input->getOption('allow-anonymous-writes') !== true,
+            allowAnonymous: $input->getOption('allow-anonymous') === true,
+            requireConfidentiality: $this->confidentiality($input),
+        ));
 
         if (self::usesSasl($input)) {
             $this->applySasl($options);
@@ -215,12 +218,10 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     private function applyAnonymousWrites(ServerOptions $options): void
     {
-        $options
-            ->setRequireAuthentication(false)
-            ->setAclRules($options->getAclRules()->with(RulePresets::fullAccess(
-                Subject::anonymous(),
-                Target::subtree('dc=foo,dc=bar'),
-            )));
+        $options->setAclRules($options->getAclRules()->with(RulePresets::fullAccess(
+            Subject::anonymous(),
+            Target::subtree('dc=foo,dc=bar'),
+        )));
     }
 
     private function applyExternal(

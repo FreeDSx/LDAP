@@ -76,10 +76,12 @@ final class AuthSectionTest extends TestCase
 
     public function test_the_seed_holds_every_configured_setting(): void
     {
-        $seed = $this->subject->seed(TestServerOptions::defaults()
-            ->setRequireAuthentication(false)
-            ->setAllowAnonymous(true)
-            ->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind));
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setAuth(new AuthSettings(
+            requireAuthentication: false,
+            allowAnonymous: true,
+            requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+        ));
 
         self::assertSame(
             [
@@ -88,7 +90,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthConfidentiality' => ['credentialBind'],
             ],
             array_diff_key(
-                $seed->toArray(),
+                $this->subject->seed($options)->toArray(),
                 array_flip(['objectClass', 'cn', 'entryUUID']),
             ),
         );

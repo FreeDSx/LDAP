@@ -14,6 +14,10 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Server\Config\InitialSettings;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use PHPUnit\Framework\TestCase;
 
@@ -70,5 +74,53 @@ final class InitialSettingsTest extends TestCase
             [self::HASH, null],
             [$given, $this->subject->getManagerPassword()],
         );
+    }
+
+    public function test_every_group_holds_the_shipped_settings_by_default(): void
+    {
+        self::assertEquals(
+            [
+                new AuthSettings(),
+                new PasswordSettings(),
+                new SearchLimitSettings(),
+                new ReplicationSettings(),
+            ],
+            self::groupsOf($this->subject),
+        );
+    }
+
+    public function test_every_group_given_takes_the_place_of_the_shipped_one(): void
+    {
+        $groups = [
+            new AuthSettings(allowAnonymous: true),
+            new PasswordSettings(maxPasswordValues: 2),
+            new SearchLimitSettings(maxSearchSize: 2),
+            new ReplicationSettings(pollInterval: 2.0),
+        ];
+        [$auth, $passwords, $searchLimits, $replication] = $groups;
+
+        $this->subject
+            ->setAuth($auth)
+            ->setPasswords($passwords)
+            ->setSearchLimits($searchLimits)
+            ->setReplication($replication);
+
+        self::assertSame(
+            $groups,
+            self::groupsOf($this->subject),
+        );
+    }
+
+    /**
+     * @return list<object>
+     */
+    private static function groupsOf(InitialSettings $settings): array
+    {
+        return [
+            $settings->getAuth(),
+            $settings->getPasswords(),
+            $settings->getSearchLimits(),
+            $settings->getReplication(),
+        ];
     }
 }

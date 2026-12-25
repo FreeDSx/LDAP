@@ -17,7 +17,6 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use PHPUnit\Framework\TestCase;
 
@@ -27,7 +26,7 @@ final class ReplicationConfigTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new ReplicationConfig(provider: new ProviderConfig());
+        new ReplicationConfig(provider: true);
     }
 
     public function test_a_server_that_would_be_both_a_provider_and_a_replica_is_refused(): void
@@ -36,8 +35,8 @@ final class ReplicationConfigTest extends TestCase
 
         new ReplicationConfig(
             new NodeId('dc1'),
-            new ProviderConfig(),
-            new ConsumerConfig(new ClientOptions()),
+            provider: true,
+            consumer: new ConsumerConfig(new ClientOptions()),
         );
     }
 

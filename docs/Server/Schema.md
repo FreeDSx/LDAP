@@ -388,7 +388,7 @@ A read returns at most 1500 values of a linked attribute by default. An attribut
 name such as `member;range=0-1499`, so a truncated value set can never be mistaken for a complete one, and so it
 cannot be written back as if it were whole.
 
-Raise or remove the bound with [maxLinkedValues](Configuration.md#setmaxlinkedvalues) on the search limits, including
+Raise or remove the bound with [maxLinkedValues](Configuration.md#maxlinkedvalues) on the search limits, including
 per identity through a search limit rule. A client can read a large attribute either one slice at a time with the range
 option, covered in [Range Retrieval](../Client/Range-Retrieval.md), or as entries through a paged search on the
 back-link.

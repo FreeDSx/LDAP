@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
@@ -64,21 +64,34 @@ final class SeededEntryInitializerTest extends TestCase
         );
     }
 
-    public function test_a_later_start_with_other_configured_limits_warns_that_the_directory_serves_its_own(): void
+    public function test_a_later_start_with_other_configured_limits_reports_each_one_the_directory_overrides(): void
     {
         $this->start($this->optionsWithMaxSearchSize(7));
-        $this->start($this->optionsWithMaxSearchSize(3));
+
+        $this->start($this->optionsWithLimits(new SearchLimitSettings(
+            maxSearchSize: 3,
+            maxPagingSessions: 5,
+        )));
 
         self::assertSame(
-            [ConfigDn::Limits->value],
-            $this->logger->valuesOf(
-                ServerEvent::ConfigOverridden,
-                EventContext::DN,
-            ),
+            [
+                [ConfigDn::Limits->value],
+                [['freeDSxLimitSize', 'freeDSxLimitPagingSessions']],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::ConfigOverridden,
+                    EventContext::DN,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::ConfigOverridden,
+                    EventContext::SETTINGS,
+                ),
+            ],
         );
     }
 
-    public function test_a_later_start_with_the_same_configured_limits_does_not_warn(): void
+    public function test_a_later_start_with_the_same_configured_limits_reports_nothing(): void
     {
         $this->start($this->optionsWithMaxSearchSize(7));
         $this->start($this->optionsWithMaxSearchSize(7));
@@ -92,9 +105,23 @@ final class SeededEntryInitializerTest extends TestCase
         );
     }
 
+    public function test_a_later_start_with_the_shipped_limits_reports_nothing(): void
+    {
+        $this->start($this->optionsWithMaxSearchSize(7));
+        $this->start(TestServerOptions::defaults());
+
+        self::assertSame(
+            [],
+            $this->logger->valuesOf(
+                ServerEvent::ConfigOverridden,
+                EventContext::DN,
+            ),
+        );
+    }
+
     public function test_the_first_start_marks_every_setting_it_stores_a_value_for_as_seeded(): void
     {
-        $this->start($this->optionsWithLimits(new SearchLimitsConfig(maxLinkedValues: 50)));
+        $this->start($this->optionsWithLimits(new SearchLimitSettings(maxLinkedValues: 50)));
 
         self::assertSame(
             (new SearchLimitsSection())->settings(),
@@ -145,7 +172,7 @@ final class SeededEntryInitializerTest extends TestCase
     {
         $this->start($this->optionsWithMaxSearchSize(7));
 
-        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+        $this->start($this->optionsWithLimits(new SearchLimitSettings(
             maxSearchSize: 7,
             maxLinkedValues: 50,
         )));
@@ -161,7 +188,7 @@ final class SeededEntryInitializerTest extends TestCase
         $this->start($this->optionsWithMaxSearchSize(7));
         $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
 
-        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+        $this->start($this->optionsWithLimits(new SearchLimitSettings(
             maxSearchSize: 7,
             maxSearchTimeLimit: 42,
         )));
@@ -191,12 +218,12 @@ final class SeededEntryInitializerTest extends TestCase
         );
     }
 
-    public function test_a_newly_seeded_setting_does_not_warn_that_the_directory_serves_its_own(): void
+    public function test_a_newly_seeded_setting_is_not_reported_as_overridden(): void
     {
         $this->start($this->optionsWithMaxSearchSize(7));
         $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
 
-        $this->start($this->optionsWithLimits(new SearchLimitsConfig(
+        $this->start($this->optionsWithLimits(new SearchLimitSettings(
             maxSearchSize: 7,
             maxSearchTimeLimit: 42,
         )));
@@ -269,12 +296,15 @@ final class SeededEntryInitializerTest extends TestCase
      */
     private function optionsWithMaxSearchSize(int $maxSearchSize): ServerOptions
     {
-        return $this->optionsWithLimits(new SearchLimitsConfig(maxSearchSize: $maxSearchSize));
+        return $this->optionsWithLimits(new SearchLimitSettings(maxSearchSize: $maxSearchSize));
     }
 
-    private function optionsWithLimits(SearchLimitsConfig $limits): ServerOptions
+    private function optionsWithLimits(SearchLimitSettings $limits): ServerOptions
     {
-        return TestServerOptions::defaults()->setSearchLimitsConfig($limits);
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setSearchLimits($limits);
+
+        return $options;
     }
 
     private function storedMaxSearchSize(): ?string

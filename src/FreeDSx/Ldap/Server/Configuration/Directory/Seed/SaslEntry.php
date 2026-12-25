@@ -65,11 +65,11 @@ readonly class SaslEntry implements SeededEntryInterface
         );
     }
 
-    public function isOverridden(
+    public function overridden(
         Entry $stored,
         ServerOptions $options,
-    ): bool {
-        return false;
+    ): array {
+        return [];
     }
 
     /**

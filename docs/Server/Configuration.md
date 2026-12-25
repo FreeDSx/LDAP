@@ -4,9 +4,9 @@ LDAP Server Configuration
 * [General Options](#general-options)
     * [ServerOptions:setLogger](#setlogger)
     * [ServerOptions:setEventLogPolicy](#seteventlogpolicy)
-    * [ServerOptions:setRequireAuthentication](#setrequireauthentication)
-    * [ServerOptions:setAllowAnonymous](#setallowanonymous)
-    * [ServerOptions:setRequireConfidentiality](#setrequireconfidentiality)
+    * [AuthSettings:requireAuthentication](#requireauthentication)
+    * [AuthSettings:allowAnonymous](#allowanonymous)
+    * [AuthSettings:requireConfidentiality](#requireconfidentiality)
 * [Network Configuration](#network-configuration)
     * [NetworkConfig:setIp](#setip)
     * [NetworkConfig:setPort](#setport)
@@ -43,10 +43,10 @@ LDAP Server Configuration
     * [ServerOptions:setIdentityResolver](#setidentityresolver)
     * [PasswordConfig:setStorage](#passwordconfigsetstorage)
     * [PasswordConfig:setHashLimits](#passwordconfigsethashlimits)
-    * [PasswordConfig:setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords)
-    * [PasswordConfig:setReportAccountLock](#passwordconfigsetreportaccountlock)
-    * [PasswordConfig:setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)
-    * [PasswordConfig:setLastSuccessPrecision](#passwordconfigsetlastsuccessprecision)
+    * [PasswordSettings:allowPreHashedPasswords](#allowprehashedpasswords)
+    * [PasswordSettings:reportAccountLock](#reportaccountlock)
+    * [PasswordSettings:maxPasswordValues](#maxpasswordvalues)
+    * [PasswordSettings:lastSuccessPrecision](#lastsuccessprecision)
 * [Schema](#schema)
     * [SchemaConfig:setSources](#schemaconfigsetsources)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
@@ -59,15 +59,15 @@ LDAP Server Configuration
     * [ServerOptions:setDseVendorName](#setdsevendorname)
     * [ServerOptions:setDseVendorVersion](#setdsevendorversion)
 * [Search Limits](#search-limits)
-    * [SearchLimitsConfig:setMaxSearchSize](#setmaxsearchsize)
-    * [SearchLimitsConfig:setMaxSearchTimeLimit](#setmaxsearchtimelimit)
-    * [SearchLimitsConfig:setMaxSearchPageSize](#setmaxsearchpagesize)
-    * [SearchLimitsConfig:setMaxSearchLookthrough](#setmaxsearchlookthrough)
-    * [SearchLimitsConfig:setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough)
-    * [SearchLimitsConfig:setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)
-    * [SearchLimitsConfig:setMaxPagingSessions](#setmaxpagingsessions)
-    * [SearchLimitsConfig:setMaxLinkedValues](#setmaxlinkedvalues)
-    * [SearchLimitsConfig:setSearchLimitRules](#setsearchlimitrules)
+    * [SearchLimitSettings:maxSearchSize](#maxsearchsize)
+    * [SearchLimitSettings:maxSearchTimeLimit](#maxsearchtimelimit)
+    * [SearchLimitSettings:maxSearchPageSize](#maxsearchpagesize)
+    * [SearchLimitSettings:maxSearchLookthrough](#maxsearchlookthrough)
+    * [SearchLimitSettings:maxSearchPagedLookthrough](#maxsearchpagedlookthrough)
+    * [SearchLimitSettings:maxSearchVlvLookthrough](#maxsearchvlvlookthrough)
+    * [SearchLimitSettings:maxPagingSessions](#maxpagingsessions)
+    * [SearchLimitSettings:maxLinkedValues](#maxlinkedvalues)
+    * [ServerOptions:setSearchLimitRules](#setsearchlimitrules)
 * [Directory Stored Configuration](#directory-stored-configuration)
     * [Initial Settings](#initial-settings)
     * [Stored Search Limits](#stored-search-limits)
@@ -77,8 +77,8 @@ LDAP Server Configuration
     * [Registered Nodes](#registered-nodes)
 * [Directory Synchronization](#directory-synchronization)
     * [ServerOptions:setReplicationConfig](#setreplicationconfig)
-    * [ProviderConfig:setPollInterval](#setpollinterval)
-    * [ProviderConfig:setRequireConfidentiality](#setrequireconfidentiality-1)
+    * [ReplicationSettings:pollInterval](#pollinterval)
+    * [ReplicationSettings:requireConfidentiality](#requireconfidentiality-1)
     * [ServerOptions:setChangeJournalConfig](#setchangejournalconfig)
 * [Read-Only Replica](#read-only-replica)
     * [ConsumerConfig:setBind](#setbind)
@@ -86,7 +86,7 @@ LDAP Server Configuration
     * [ConsumerConfig:setReferWrites](#setreferwrites)
     * [ConsumerConfig:setFilter](#setfilter)
     * [ConsumerConfig:setReconnectBackoff](#setreconnectbackoff)
-    * [ConsumerConfig:setForwardInterval](#setforwardinterval)
+    * [ReplicationSettings:forwardInterval](#forwardinterval)
     * [ConsumerConfig:setIdleTimeout](#setidletimeout-1)
 * [SASL Options](#sasl-options)
     * [ServerOptions:setSaslMechanisms](#setsaslmechanisms)
@@ -157,38 +157,39 @@ the policy API.
 **Default**: `EventLogPolicy::default()`
 
 ------------------
-#### setRequireAuthentication
+#### requireAuthentication
 
-Whether authentication (bind) should be required before an operation is allowed.
+An [`AuthSettings`](#initial-settings) value for whether authentication (bind) should be required before an operation is
+allowed.
 
 **Note**: Certain LDAP operations implicitly do not require authentication: StartTLS, RootDSE requests, WhoAmI
-
-After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
 
 **Default**: `true`
 
 ------------------
-#### setAllowAnonymous
+#### allowAnonymous
 
-Whether anonymous binds should be allowed. Governs both RFC 4513 mechanisms: an anonymous bind (empty DN and
-password) and an unauthenticated bind (a DN with an empty password). Either way the connection ends up
-anonymous, so the DN carries no authorization.
+An [`AuthSettings`](#initial-settings) value for whether anonymous binds should be allowed. Governs both RFC 4513
+mechanisms: an anonymous bind (empty DN and password) and an unauthenticated bind (a DN with an empty password). Either
+way the connection ends up anonymous, so the DN carries no authorization.
 
 Reading the RootDSE needs no bind at all, so leaving this off does not prevent discovery.
-
-After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
 
 **Default**: `false`
 
 ------------------
-#### setRequireConfidentiality
+#### requireConfidentiality
 
-How much of a session the server refuses to serve over an unprotected connection.
+An [`AuthSettings`](#initial-settings) value for how much of a session the server refuses to serve over an unprotected
+connection.
 
 ```php
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 
-$options->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind);
+$auth = new AuthSettings(requireConfidentiality: ConfidentialityRequirement::CredentialBind);
+
+$initialSettings->setAuth($auth);
 ```
 
 | Value            | Effect                                                                              |
@@ -201,10 +202,8 @@ A connection satisfies the requirement when it is encrypted, through either `set
 when the transport is a unix socket. Configure [TLS](#tls) before turning this on, otherwise a unix transport is the
 only way left to satisfy it.
 
-After the server's first start, this is served from the directory; see [Stored Auth Settings](#stored-auth-settings).
-
 A provider's sync and password policy forwards have their own requirement; see
-[ProviderConfig:setRequireConfidentiality](#setrequireconfidentiality-1).
+[ReplicationSettings:requireConfidentiality](#requireconfidentiality-1).
 
 **Default**: `ConfidentialityRequirement::None`
 
@@ -954,25 +953,22 @@ memory times passes of 1 GiB and 4 threads, SCRAM-SHA-256 1,000,000 iterations, 
 minimums are SHA crypt 5,000 rounds, bcrypt cost 10, and argon2 7 MiB of memory with memory times passes of 35 MiB
 
 ------------------
-#### PasswordConfig:setAllowPreHashedPasswords
+#### allowPreHashedPasswords
 
-Whether any writer may store a pre-hashed `userPassword` value, one starting with a `{SCHEME}` prefix. When off, only
-[administrators](Access-Control.md#administrators), the manager and server writes (such as seeding) may. A pre-hashed
-value the server cannot verify, such as one with an unknown scheme or a malformed hash, is still stored, and no password
-binds to it.
-
-After the server's first start, this is served from the directory; see
-[Stored Password Settings](#stored-password-settings).
+A [`PasswordSettings`](#initial-settings) value for whether any writer may store a pre-hashed `userPassword` value, one
+starting with a `{SCHEME}` prefix. When off, only [administrators](Access-Control.md#administrators), the manager and
+server writes (such as seeding) may. A pre-hashed value the server cannot verify, such as one with an unknown scheme or a
+malformed hash, is still stored, and no password binds to it.
 
 **Default**: `false`
 
 ------------------
-#### PasswordConfig:setReportAccountLock
+#### reportAccountLock
 
-Whether a refused bind reports its reason in the password policy response control. That covers a bind to an account
-that is locked, idle or outside its `pwdStartTime` / `pwdEndTime` window, and the failed bind that locks the account,
-each reported as `accountLocked`. The diagnostic message is the same as for a wrong password regardless, and the
-server logs every refusal.
+A [`PasswordSettings`](#initial-settings) value for whether a refused bind reports its reason in the password policy
+response control. That covers a bind to an account that is locked, idle or outside its `pwdStartTime` / `pwdEndTime`
+window, and the failed bind that locks the account, each reported as `accountLocked`. The diagnostic message is the same
+as for a wrong password regardless, and the server logs every refusal.
 
 It is off by default because the reason goes to any client that asks, whatever its password. With it on,
 anyone can learn that a name belongs to a real account and that the account is locked, which confirms that an attempt
@@ -981,40 +977,25 @@ to lock it out worked. Section 12 of the password policy draft warns about exact
 Turn it on when your clients need to tell a person why they cannot sign in, for example a login page that shows "your
 account is locked, contact the help desk" instead of a generic failure.
 
-```php
-$options->getPasswordConfig()->setReportAccountLock(true);
-```
-
-After the server's first start, this is served from the directory; see
-[Stored Password Settings](#stored-password-settings).
-
 **Default**: `false`
 
 ------------------
-#### PasswordConfig:setMaxPasswordValues
+#### maxPasswordValues
 
-How many `userPassword` values an entry may hold, counting those under attribute options. A failed simple bind verifies
-each value it reads. An entry already over the limit keeps its values but cannot gain more. The core schema also caps
-`userPassword` at one value across its options (`X-MAX-VALUES`), so raising this takes a schema override too. An entry
-already over that cap keeps its passwords, in every validation mode, and a change to them must leave it within the cap.
-
-After the server's first start, this is served from the directory; see
-[Stored Password Settings](#stored-password-settings).
+A [`PasswordSettings`](#initial-settings) value for how many `userPassword` values an entry may hold, counting those
+under attribute options. A failed simple bind verifies each value it reads. An entry already over the limit keeps its
+values but cannot gain more. The core schema also caps `userPassword` at one value across its options (`X-MAX-VALUES`),
+so raising this takes a schema override too. An entry already over that cap keeps its passwords, in every validation
+mode, and a change to them must leave it within the cap.
 
 **Default**: `1`
 
 ------------------
-#### PasswordConfig:setLastSuccessPrecision
+#### lastSuccessPrecision
 
-How many seconds `pwdLastSuccess` may lag behind a successful bind before it is written again. This stops an account
-that binds often from writing and replicating a change on every bind. Set it to `0` to write it on every bind.
-
-```php
-$options->getPasswordConfig()->setLastSuccessPrecision(300);
-```
-
-After the server's first start, this is served from the directory; see
-[Stored Password Settings](#stored-password-settings).
+A [`PasswordSettings`](#initial-settings) value for how many seconds `pwdLastSuccess` may lag behind a successful bind
+before it is written again. This stops an account that binds often from writing and replicating a change on every bind.
+Set it to `0` to write it on every bind.
 
 **Default**: `60`
 
@@ -1131,31 +1112,21 @@ stricter value wins. A server value of `0` means no server-side cap, and a negat
 Limits on the search request itself, such as how many items its filter may hold, are listed under
 [Request Limits](#request-limits).
 
-These caps live on `FreeDSx\Ldap\Server\Config\SearchLimitsConfig`, not on `ServerOptions`. Pass one to the
-`ServerOptions` constructor, or reach it through `getSearchLimitsConfig()` on an existing options instance.
+These caps are the `SearchLimitSettings` of the [initial settings](#initial-settings):
 
 ```php
-use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 
-// On construction.
-$options = new ServerOptions(
-    $databaseConfig,
-    searchLimitsConfig: new SearchLimitsConfig(
-        maxSearchSize: 500,
-        maxSearchLookthrough: 20000,
-    ),
+$searchLimits = new SearchLimitSettings(
+    maxSearchSize: 500,
+    maxSearchLookthrough: 20000,
 );
 
-// Or on an existing options instance.
-$options->getSearchLimitsConfig()->setMaxSearchSize(500);
+$initialSettings->setSearchLimits($searchLimits);
 ```
 
-After the server's first start, these caps are served from the directory rather than from `SearchLimitsConfig`; see
-[Stored Search Limits](#stored-search-limits).
-
 ------------------
-#### setMaxSearchSize
+#### maxSearchSize
 
 Maximum number of entries the server will return for any single search. When the cap is reached the server returns a
 `SIZE_LIMIT_EXCEEDED` result code and stops sending entries. For a VLV search it caps the window returned, not the list.
@@ -1163,7 +1134,7 @@ Maximum number of entries the server will return for any single search. When the
 **Default**: `1000`
 
 ------------------
-#### setMaxSearchTimeLimit
+#### maxSearchTimeLimit
 
 Maximum number of seconds a search operation may run. When exceeded the server returns a `TIME_LIMIT_EXCEEDED` result
 code.
@@ -1173,7 +1144,7 @@ code.
 > A content synchronization's full refresh is not held to it (see [Replication](Replication.md#access-control)).
 
 ------------------
-#### setMaxSearchPageSize
+#### maxSearchPageSize
 
 The maximum number of entries the server will return per page in a paged search. When the client requests a larger
 page size, this cap is applied. A page can also hold fewer entries when the memory its client may hold runs out
@@ -1182,7 +1153,7 @@ page size, this cap is applied. A page can also hold fewer entries when the memo
 **Default**: `1000`
 
 ------------------
-#### setMaxSearchLookthrough
+#### maxSearchLookthrough
 
 Maximum number of entries the server will examine while evaluating a search before returning an `ADMIN_LIMIT_EXCEEDED`
 result code. Unlike the size limit (entries returned), this caps entries inspected, so it bounds an unindexed filter that
@@ -1191,26 +1162,26 @@ scans many entries to return few. Raise it above the largest legitimate subtree 
 **Default**: `5000`
 
 > Every entry the server examines counts, whether it was examined to evaluate the filter or to decide what the client is
-> allowed to see. Each page of a paged search is counted on its own (see `setMaxSearchPagedLookthrough`).
+> allowed to see. Each page of a paged search is counted on its own (see `maxSearchPagedLookthrough`).
 >
 > A VLV search examines every candidate for its list, however small the window it returns. Storage counts some lists
-> itself under `setMaxSearchVlvLookthrough`, and the server walks the rest under the stricter of the two.
+> itself under `maxSearchVlvLookthrough`, and the server walks the rest under the stricter of the two.
 >
 > A content synchronization's full refresh is not counted (see [Replication](Replication.md#access-control)).
 
 ------------------
-#### setMaxSearchPagedLookthrough
+#### maxSearchPagedLookthrough
 
 A separate lookthrough cap for paged searches, counted per page. Filling a page examines more candidates than an ordinary
-search, so this raises the cap for paging without loosening `setMaxSearchLookthrough`.
+search, so this raises the cap for paging without loosening `maxSearchLookthrough`.
 
 **Default**: `0` (use the regular lookthrough limit)
 
 ------------------
-#### setMaxSearchVlvLookthrough
+#### maxSearchVlvLookthrough
 
 A separate lookthrough cap for the VLV lists storage counts itself, counted over the whole list. It raises the cap for
-those lists without loosening `setMaxSearchLookthrough`.
+those lists without loosening `maxSearchLookthrough`.
 
 > The server walks any list SQL cannot fully decide, and every list on in-memory storage, under the stricter of this
 > and the regular lookthrough.
@@ -1218,7 +1189,7 @@ those lists without loosening `setMaxSearchLookthrough`.
 **Default**: `0` (use the regular lookthrough limit)
 
 ------------------
-#### setMaxPagingSessions
+#### maxPagingSessions
 
 Cap how many paged searches one connection may leave unfinished, since each holds its place in the result until the
 connection closes. Starting one past the cap discards the least recently started session, logged as
@@ -1228,7 +1199,7 @@ removes the cap.
 **Default**: `25`
 
 ------------------
-#### setMaxLinkedValues
+#### maxLinkedValues
 
 How many values of a linked attribute, such as `member`, a read returns. Set `0` to remove the bound. An attribute
 cut short comes back under a ranged name such as `member;range=0-1499` (see
@@ -1278,7 +1249,7 @@ $rules = new SearchLimitRules([
     ),
 ]);
 
-$options->getSearchLimitsConfig()->setSearchLimitRules($rules);
+$options->setSearchLimitRules($rules);
 ```
 
 > Subjects reuse the access-control matchers (`Subject::anonymous()`, `Subject::authenticated()`, `Subject::dn()`,
@@ -1289,8 +1260,8 @@ $options->getSearchLimitsConfig()->setSearchLimitRules($rules);
 
 ## Directory Stored Configuration
 
-Some settings are stored as entries beneath `cn=shared`. The first start stores each with its configured value; after
-that the stored value wins, and a start configured differently logs `server.config.overridden`. The
+Some settings are stored as entries beneath `cn=shared`. The first start stores each from the
+[initial settings](#initial-settings); after that the stored value wins. The
 [manager](Access-Control.md#manager) changes a setting with a modify of its entry, which reloads the server as `SIGHUP`
 does. A stored value the server cannot read stops it from starting; repair it by replaying a modify with
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
@@ -1303,7 +1274,7 @@ deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-t
 nothing in them can be used within a linked attribute, except to
 [assign a password policy](Password-Policy.md#in-the-directory). A
 [replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
-its own options, and refers a change to it there.
+its own initial settings, and refers a change to it there.
 
 ### Initial Settings
 
@@ -1313,10 +1284,16 @@ keeps it, whatever is set here:
 ```php
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 
 $initialSettings = (new InitialSettings())
     ->setManagerPassword($hash)
-    ->setPasswordPolicy($policy);
+    ->setPasswordPolicy($policy)
+    ->setAuth(new AuthSettings(allowAnonymous: true))
+    ->setPasswords(new PasswordSettings(reportAccountLock: true))
+    ->setSearchLimits(new SearchLimitSettings(maxSearchSize: 500));
 
 $options = new ServerOptions(
     $databaseConfig,
@@ -1324,12 +1301,20 @@ $options = new ServerOptions(
 );
 ```
 
-| Setter               | Value                                                                                   | Default             |
-|----------------------|-----------------------------------------------------------------------------------------|---------------------|
-| `setManagerPassword` | The hashed password of the [manager](Access-Control.md#manager)                         | none                |
-| `setPasswordPolicy`  | The [default password policy](Password-Policy.md#the-default-policy), or `null` for none | the standard policy |
+| Setter               | Value                                                                                    | Default                    |
+|----------------------|------------------------------------------------------------------------------------------|----------------------------|
+| `setManagerPassword` | The hashed password of the [manager](Access-Control.md#manager)                          | none                       |
+| `setPasswordPolicy`  | The [default password policy](Password-Policy.md#the-default-policy), or `null` for none | the standard policy        |
+| `setAuth`            | `AuthSettings`, the [auth settings](#stored-auth-settings)                               | the default of each value  |
+| `setPasswords`       | `PasswordSettings`, the [password settings](#stored-password-settings)                   | the default of each value  |
+| `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits)                        | the default of each value  |
+| `setReplication`     | `ReplicationSettings`, the [replication settings](#stored-replication-settings)          | the default of each value  |
 
-A replica stores its own manager password and takes the default policy from its provider.
+A start logs `server.config.overridden` when a value set here to other than its default is not the one the directory
+serves.
+
+A replica stores its own manager password. It uses its other initial settings only until it has its provider's, except
+the password policy, which always comes from the provider. Only its manager password is reported as overridden.
 
 ### Stored Search Limits
 
@@ -1347,16 +1332,16 @@ freeDSxLimitSize: 500
 A value that is not an integer is refused with `invalidAttributeSyntax`, and a negative or too large one with
 `constraintViolation`.
 
-| Attribute                      | Cap                                                           |
-|--------------------------------|---------------------------------------------------------------|
-| `freeDSxLimitSize`             | [setMaxSearchSize](#setmaxsearchsize)                         |
-| `freeDSxLimitTime`             | [setMaxSearchTimeLimit](#setmaxsearchtimelimit)               |
-| `freeDSxLimitPageSize`         | [setMaxSearchPageSize](#setmaxsearchpagesize)                 |
-| `freeDSxLimitLookthrough`      | [setMaxSearchLookthrough](#setmaxsearchlookthrough)           |
-| `freeDSxLimitPagedLookthrough` | [setMaxSearchPagedLookthrough](#setmaxsearchpagedlookthrough) |
-| `freeDSxLimitVlvLookthrough`   | [setMaxSearchVlvLookthrough](#setmaxsearchvlvlookthrough)     |
-| `freeDSxLimitPagingSessions`   | [setMaxPagingSessions](#setmaxpagingsessions)                 |
-| `freeDSxLimitLinkedValues`     | [setMaxLinkedValues](#setmaxlinkedvalues)                     |
+| Attribute                      | Cap                                                     |
+|--------------------------------|---------------------------------------------------------|
+| `freeDSxLimitSize`             | [maxSearchSize](#maxsearchsize)                         |
+| `freeDSxLimitTime`             | [maxSearchTimeLimit](#maxsearchtimelimit)               |
+| `freeDSxLimitPageSize`         | [maxSearchPageSize](#maxsearchpagesize)                 |
+| `freeDSxLimitLookthrough`      | [maxSearchLookthrough](#maxsearchlookthrough)           |
+| `freeDSxLimitPagedLookthrough` | [maxSearchPagedLookthrough](#maxsearchpagedlookthrough) |
+| `freeDSxLimitVlvLookthrough`   | [maxSearchVlvLookthrough](#maxsearchvlvlookthrough)     |
+| `freeDSxLimitPagingSessions`   | [maxPagingSessions](#maxpagingsessions)                 |
+| `freeDSxLimitLinkedValues`     | [maxLinkedValues](#maxlinkedvalues)                     |
 
 ### Stored Auth Settings
 
@@ -1370,11 +1355,11 @@ freeDSxAuthAllowAnonymous: TRUE
 -
 ```
 
-| Attribute                    | Setting                                                 |
-|------------------------------|---------------------------------------------------------|
-| `freeDSxAuthRequired`        | [setRequireAuthentication](#setrequireauthentication)   |
-| `freeDSxAuthAllowAnonymous`  | [setAllowAnonymous](#setallowanonymous)                 |
-| `freeDSxAuthConfidentiality` | [setRequireConfidentiality](#setrequireconfidentiality) |
+| Attribute                    | Setting                                           |
+|------------------------------|---------------------------------------------------|
+| `freeDSxAuthRequired`        | [requireAuthentication](#requireauthentication)   |
+| `freeDSxAuthAllowAnonymous`  | [allowAnonymous](#allowanonymous)                 |
+| `freeDSxAuthConfidentiality` | [requireConfidentiality](#requireconfidentiality) |
 
 The first two hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
 `allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
@@ -1395,13 +1380,13 @@ freeDSxPasswordReportAccountLock: TRUE
 -
 ```
 
-| Attribute                             | Setting                                                                 |
-|---------------------------------------|-------------------------------------------------------------------------|
-| `freeDSxPasswordAllowPreHashed`       | [setAllowPreHashedPasswords](#passwordconfigsetallowprehashedpasswords) |
-| `freeDSxPasswordReportAccountLock`    | [setReportAccountLock](#passwordconfigsetreportaccountlock)             |
-| `freeDSxPasswordMaxValues`            | [setMaxPasswordValues](#passwordconfigsetmaxpasswordvalues)             |
-| `freeDSxPasswordLastSuccessPrecision` | [setLastSuccessPrecision](#passwordconfigsetlastsuccessprecision)       |
-| `freeDSxPasswordDefaultPolicy`        | the [default password policy](Password-Policy.md#the-default-policy)    |
+| Attribute                             | Setting                                                              |
+|---------------------------------------|----------------------------------------------------------------------|
+| `freeDSxPasswordAllowPreHashed`       | [allowPreHashedPasswords](#allowprehashedpasswords)                  |
+| `freeDSxPasswordReportAccountLock`    | [reportAccountLock](#reportaccountlock)                              |
+| `freeDSxPasswordMaxValues`            | [maxPasswordValues](#maxpasswordvalues)                              |
+| `freeDSxPasswordLastSuccessPrecision` | [lastSuccessPrecision](#lastsuccessprecision)                        |
+| `freeDSxPasswordDefaultPolicy`        | the [default password policy](Password-Policy.md#the-default-policy) |
 
 The first two hold `TRUE` or `FALSE`, `freeDSxPasswordMaxValues` a whole number of one or more, and
 `freeDSxPasswordLastSuccessPrecision` a whole number of zero or more. A value that is not a boolean or an integer is
@@ -1421,9 +1406,9 @@ freeDSxReplicationRetentionRecords: 1000000
 
 | Attribute                            | Setting                                                                      |
 |--------------------------------------|------------------------------------------------------------------------------|
-| `freeDSxReplicationConfidentiality`  | [setRequireConfidentiality](#setrequireconfidentiality-1)                    |
-| `freeDSxReplicationPollInterval`     | [setPollInterval](#setpollinterval), in milliseconds                         |
-| `freeDSxReplicationForwardInterval`  | [setForwardInterval](#setforwardinterval), in milliseconds                   |
+| `freeDSxReplicationConfidentiality`  | [requireConfidentiality](#requireconfidentiality-1)                          |
+| `freeDSxReplicationPollInterval`     | [pollInterval](#pollinterval), in milliseconds                               |
+| `freeDSxReplicationForwardInterval`  | [forwardInterval](#forwardinterval), in milliseconds                         |
 | `freeDSxReplicationRetentionRecords` | the [retention](Replication.md#retention) record limit, `0` for none         |
 | `freeDSxReplicationRetentionAge`     | the [retention](Replication.md#retention) age limit in seconds, `0` for none |
 
@@ -1447,7 +1432,7 @@ freeDSxNodeRole: read-only
 A [Password Modify](General-Usage.md#server-generated-passwords) naming the node and no new password then returns a
 64-character secret for it. A node password the manager supplies instead must be at least 32 characters, and never
 pre-hashed. Either way the manager needs TLS, StartTLS or a unix socket, as does the node's bind, unless
-[setRequireConfidentiality](#setrequireconfidentiality-1) is lifted.
+[replication confidentiality](#requireconfidentiality-1) is lifted.
 
 `freeDSxNodeRole` is `read-write` for a server that takes client writes, or `read-only` for one that refers them. To
 rename a node or change its role, register it again. Beyond its password and `description`, the manager can set:
@@ -1504,13 +1489,9 @@ supports journaling (all built-in storage does) and the privileged sync control 
 
 ```php
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 
-$options->setReplicationConfig(ReplicationConfig::forProvider(
-    new NodeId('dc1'),
-    (new ProviderConfig())->setPollInterval(1.0),
-));
+$options->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('dc1')));
 ```
 
 Either role needs a `NodeId`, the server's name in the topology. See
@@ -1519,30 +1500,28 @@ Either role needs a `NodeId`, the server's name in the topology. See
 **Default**: no role.
 
 ------------------
-#### setPollInterval
+#### pollInterval
 
-A `ProviderConfig` setter for the seconds between journal polls of a persisting sync. It bounds how quickly a consumer
-sees a change, and how quickly the server notices a consumer that has gone away. Must be greater than zero. It is
-[stored](#stored-replication-settings) after the first start.
+A [`ReplicationSettings`](#initial-settings) value for the seconds between journal polls of a persisting sync. It bounds
+how quickly a consumer sees a change, and how quickly the server notices a consumer that has gone away. Must be greater
+than zero.
 
 **Default**: `1.0` seconds.
 
 ------------------
-#### setRequireConfidentiality
+#### requireConfidentiality
 
-A `ProviderConfig` setter for whether a sync, a password policy forward, a node's bind or a write of a node's password
-is refused with `confidentialityRequired` over a connection that is not TLS, StartTLS or a unix socket. It is separate
-from [ServerOptions:setRequireConfidentiality](#setrequireconfidentiality), and
-[stored](#stored-replication-settings) after the first start.
+A [`ReplicationSettings`](#initial-settings) value for whether a sync, a password policy forward, a node's bind or a
+write of a node's password is refused with `confidentialityRequired` over a connection that is not TLS, StartTLS or a
+unix socket. It is separate from [AuthSettings:requireConfidentiality](#requireconfidentiality).
 
 **Default**: `true`
 
 ------------------
 #### setChangeJournalConfig
 
-The change journal configuration: the retention policy that limits journal growth, and an optional audit sink. When the
-policy sets at least one limit, the journal is pruned on a cadence. See [Retention](Replication.md#retention). The
-retention is [stored](#stored-replication-settings) after the first start.
+The change journal configuration, which takes an optional audit sink. The journal grows without limit until a
+[retention](Replication.md#retention) is set.
 
 Recording changes and serving them are separate. A journal configured on its own records every write without making the
 server a sync provider, which is what you want for auditing alone. Sync requests are then refused with
@@ -1551,19 +1530,16 @@ server a sync provider, which is what you want for auditing alone. Sync requests
 ```php
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 
 $options->setChangeJournalConfig(new ChangeJournalConfig(
-    retention: new RetentionPolicy(maxRecords: 1_000_000),
     auditSink: new JsonLinesAuditSink(AppendOnlyFile::fromPath('/var/log/freedsx/changes.jsonl')),
 ));
 ```
 
 The audit sink receives each change once it commits. Records can arrive out of order. Sort by `seq` when order matters.
 
-**Default**: `null`, so nothing is recorded unless a journal or a provider role is configured. A journal defaults to no
-retention limits, meaning it is not pruned.
+**Default**: `null`, so nothing is recorded unless a journal or a provider role is configured.
 
 ## Read-Only Replica
 
@@ -1633,11 +1609,11 @@ A `ConsumerConfig` setter for the bounded exponential backoff applied between re
 **Default**: `new ReconnectBackoff()` (starts at 1s, doubling to a 30s ceiling).
 
 ------------------
-#### setForwardInterval
+#### forwardInterval
 
-A `ConsumerConfig` setter for how long queued password-policy bind state waits before being forwarded to the provider.
-Batching trades a slower global lockout against constant upstream chatter. Must be greater than zero. It is
-[stored](#stored-replication-settings) after the first start.
+A [`ReplicationSettings`](#initial-settings) value for how long queued password-policy bind state waits before being
+forwarded to the provider. Batching trades a slower global lockout against constant upstream chatter. Must be greater
+than zero. A replica takes it from its provider.
 
 **Default**: `5.0` seconds.
 

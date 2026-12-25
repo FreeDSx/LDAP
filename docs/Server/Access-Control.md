@@ -570,7 +570,7 @@ The password policy state attributes ship confidential too. The default grants t
 no one else, the entry's owner included. A client that requests the password policy response control on bind learns
 whether it must change its password, how many grace logins remain, and, within `pwdExpireWarning`, when the password
 expires. It learns that the account is locked only with
-[PasswordConfig:setReportAccountLock](Configuration.md#passwordconfigsetreportaccountlock). To let another group read
+[reportAccountLock](Configuration.md#reportaccountlock). To let another group read
 the state attributes as well:
 
 ```php

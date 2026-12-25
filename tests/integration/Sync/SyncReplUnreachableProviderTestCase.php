@@ -14,9 +14,13 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 
 use function in_array;
 use function microtime;
@@ -118,6 +122,25 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_replica_that_never_synced_is_held_to_the_tls_its_own_initial_settings_require(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::serverArgs(),
+                '--require-starttls',
+            ],
+        );
+        $client = $this->buildClient('tcp');
+        $refusedCode = $this->managerBindFailure($client);
+        $client->startTls();
+
+        self::assertSame(
+            [ResultCode::CONFIDENTIALITY_REQUIRED, null],
+            [$refusedCode, $this->managerBindFailure($client)],
+        );
+    }
+
     /**
      * @return list<string>
      */
@@ -128,5 +151,19 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
             '--monitor',
             '--log',
         ];
+    }
+
+    private function managerBindFailure(LdapClient $client): ?int
+    {
+        try {
+            $client->bind(
+                AuthOptionGroup::MANAGER_DN,
+                AuthOptionGroup::MANAGER_PASSWORD,
+            );
+
+            return null;
+        } catch (BindException $e) {
+            return $e->getCode();
+        }
     }
 }

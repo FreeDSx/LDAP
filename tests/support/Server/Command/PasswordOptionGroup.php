@@ -6,6 +6,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\ServerOptions;
@@ -49,13 +50,15 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
 
     public function define(Command $command): void
     {
+        $defaults = new PasswordSettings();
+
         $command
             ->addOption(
                 'max-password-values',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'How many userPassword values the password configuration lets an entry hold',
-                (string) PasswordConfig::DEFAULT_MAX_PASSWORD_VALUES,
+                'How many userPassword values the password settings let an entry hold',
+                (string) $defaults->getMaxPasswordValues(),
             )
             ->addOption(
                 'hash-scheme',
@@ -81,7 +84,7 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'How many seconds a stored pwdLastSuccess may trail a successful bind before the bind writes it again',
-                (string) PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
+                (string) $defaults->getLastSuccessPrecision(),
             )
             ->addOption(
                 'min-bcrypt-cost',
@@ -101,19 +104,21 @@ final class PasswordOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $password = $options->getPasswordConfig()
-            ->setMaxPasswordValues(max(
+        $password = $options->getPasswordConfig();
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(
+            reportAccountLock: $input->getOption('report-account-lock') === true,
+            maxPasswordValues: max(
                 1,
                 $this->getIntOption(
                     $input,
                     'max-password-values',
                 ),
-            ))
-            ->setLastSuccessPrecision($this->getCountOption(
+            ),
+            lastSuccessPrecision: $this->getCountOption(
                 $input,
                 'last-success-precision',
-            ))
-            ->setReportAccountLock($input->getOption('report-account-lock') === true);
+            ),
+        ));
         $this->applyPolicy(
             $input,
             $options->getInitialSettings(),

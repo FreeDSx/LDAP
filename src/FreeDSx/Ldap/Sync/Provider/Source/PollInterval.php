@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Provider\Source;
 
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 
 /**
@@ -27,7 +27,7 @@ readonly class PollInterval
 {
     public function __construct(
         private SleeperInterface $sleeper,
-        private float $seconds = ProviderConfig::DEFAULT_POLL_INTERVAL,
+        private float $seconds = ReplicationSettings::DEFAULT_POLL_INTERVAL,
     ) {}
 
     public function wait(): void

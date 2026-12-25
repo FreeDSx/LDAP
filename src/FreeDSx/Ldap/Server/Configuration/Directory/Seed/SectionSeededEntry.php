@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * A section's entry as one the server seeds, overridden when the settings it serves differ from the configured ones.
+ * A section's entry as one the server seeds from the initial settings.
  *
  * @internal
  *
@@ -45,18 +45,22 @@ readonly class SectionSeededEntry implements SeededEntryInterface
         return $this->section->seed($options);
     }
 
-    public function isOverridden(
+    public function overridden(
         Entry $stored,
         ServerOptions $options,
-    ): bool {
-        $configured = ServedSettings::ofOptions($options);
+    ): array {
+        $initial = ServedSettings::ofOptions($options);
         $served = $this->section->storedOver(
-            $configured,
+            $initial,
             $stored,
         );
 
         // Comparing what is served ignores a value spelled another way or a setting left to its default.
-        return $this->section->entryOf($served)->toArray() !== $this->section->entryOf($configured)->toArray();
+        return OverriddenSettings::between(
+            $this->section->entryOf($initial),
+            $this->section->entryOf(new ServedSettings()),
+            $this->section->entryOf($served),
+        );
     }
 
     public function assertValid(Entry $entry): void

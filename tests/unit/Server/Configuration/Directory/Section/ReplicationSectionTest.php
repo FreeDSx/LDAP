@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -56,7 +55,7 @@ final class ReplicationSectionTest extends TestCase
         );
     }
 
-    public function test_the_seed_of_a_server_with_no_replication_role_holds_the_defaults(): void
+    public function test_the_seed_holds_the_defaults_when_nothing_is_configured(): void
     {
         self::assertSame(
             [
@@ -70,37 +69,28 @@ final class ReplicationSectionTest extends TestCase
         );
     }
 
-    public function test_the_seed_of_a_provider_holds_its_configured_settings(): void
+    public function test_the_seed_holds_every_configured_setting(): void
     {
-        $options = TestServerOptions::provider()->setChangeJournalConfig(new ChangeJournalConfig(new RetentionPolicy(
-            maxRecords: 100,
-            maxAgeSeconds: 3600,
-        )));
-        $options->getReplicationConfig()
-            ->getProvider()
-            ?->setPollInterval(0.05)
-            ->setRequireConfidentiality(false);
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setReplication(new ReplicationSettings(
+            requireConfidentiality: false,
+            pollInterval: 0.05,
+            forwardInterval: 0.25,
+            retention: new RetentionPolicy(
+                maxRecords: 100,
+                maxAgeSeconds: 3600,
+            ),
+        ));
 
         self::assertSame(
             [
                 'freeDSxReplicationConfidentiality' => ['FALSE'],
                 'freeDSxReplicationPollInterval' => ['50'],
-                'freeDSxReplicationForwardInterval' => ['5000'],
+                'freeDSxReplicationForwardInterval' => ['250'],
                 'freeDSxReplicationRetentionRecords' => ['100'],
                 'freeDSxReplicationRetentionAge' => ['3600'],
             ],
             self::settingsHeldBy($this->subject->seed($options)),
-        );
-    }
-
-    public function test_the_seed_of_a_replica_holds_its_configured_forward_interval(): void
-    {
-        $options = TestServerOptions::defaults()->setReplicationConfig(TestServerOptions::replicaRole());
-        $options->getConsumerConfig()?->setForwardInterval(0.25);
-
-        self::assertSame(
-            ['250'],
-            $this->subject->seed($options)->get('freeDSxReplicationForwardInterval')?->getValues(),
         );
     }
 

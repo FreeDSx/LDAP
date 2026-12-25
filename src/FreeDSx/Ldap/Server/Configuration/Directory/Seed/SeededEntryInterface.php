@@ -42,14 +42,16 @@ interface SeededEntryInterface
     public function seed(ServerOptions $options): Entry;
 
     /**
-     * Whether the stored entry serves other values than the configured options would.
+     * The attribute of each setting the options give a value of their own that the stored entry serves another one of.
+     *
+     * @return list<string>
      *
      * @throws InvalidArgumentException when the stored entry holds a value the entry does not accept
      */
-    public function isOverridden(
+    public function overridden(
         Entry $stored,
         ServerOptions $options,
-    ): bool;
+    ): array;
 
     /**
      * @throws InvalidArgumentException when a change leaves the entry holding a value it does not accept

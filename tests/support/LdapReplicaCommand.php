@@ -13,6 +13,7 @@ use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -21,6 +22,8 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\ServerOptions;
@@ -199,6 +202,12 @@ final class LdapReplicaCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Reach the provider over StartTLS with its certificate verified, as a node changing its password must.',
+            )
+            ->addOption(
+                'require-starttls',
+                null,
+                InputOption::VALUE_NONE,
+                'Offer StartTLS and refuse a credential bind without it, in the replica\'s own initial settings.',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -347,6 +356,11 @@ final class LdapReplicaCommand extends Command
             ))
             ->setSocketAcceptTimeout(0.1)
             ->setShutdownTimeout(0);
+        $requiresStartTls = $input->getOption('require-starttls') === true;
+
+        if ($requiresStartTls) {
+            TlsMode::StartTls->applyTo($network);
+        }
 
         return (new ServerOptions(
             databaseConfig: new DatabaseConfig(
@@ -355,7 +369,16 @@ final class LdapReplicaCommand extends Command
             ),
             networkConfig: $network,
             // The only identity here allowed to read the replicated policy state.
-            initialSettings: new InitialSettings(managerPassword: AuthOptionGroup::managerPassword()),
+            initialSettings: new InitialSettings(
+                managerPassword: AuthOptionGroup::managerPassword(),
+                auth: new AuthSettings(requireConfidentiality: $requiresStartTls
+                    ? ConfidentialityRequirement::CredentialBind
+                    : ConfidentialityRequirement::None),
+                replication: new ReplicationSettings(forwardInterval: (float) $this->getStringOption(
+                    $input,
+                    'forward-interval',
+                )),
+            ),
         ))
             ->setOnServerReady(fn() => fwrite(
                 STDOUT,
@@ -396,10 +419,6 @@ final class LdapReplicaCommand extends Command
             $this->checkpoint($input),
         );
         $consumerConfig->setBind($this->replicaBind($input));
-        $consumerConfig->setForwardInterval((float) $this->getStringOption(
-            $input,
-            'forward-interval',
-        ));
         $consumerConfig->setIdleTimeout($this->getIntOption(
             $input,
             'idle-timeout',

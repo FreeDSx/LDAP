@@ -34,8 +34,8 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 
 /**
  * @api
@@ -98,6 +98,8 @@ final class ServerOptions implements ServerListenerOptionsInterface
      */
     private ?AclRules $defaultAclRules = null;
 
+    private ?SearchLimitRules $searchLimitRules = null;
+
     private ?ChangeJournalConfig $changeJournalConfig = null;
 
     private ?ConfigReloaderInterface $configReloader = null;
@@ -113,8 +115,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
      * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
      * @param PasswordConfig $passwordConfig How passwords are checked and stored; defaults to argon2id.
-     * @param SearchLimitsConfig $searchLimitsConfig The caps on searches; defaults to 1000 entries in 120 seconds.
-     * @param InitialSettings $initialSettings What a first start stores; defaults to the standard password policy.
+     * @param InitialSettings $initialSettings What a first start stores, which the directory owns from then on.
      */
     public function __construct(
         private DatabaseConfig $databaseConfig,
@@ -123,7 +124,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
         private SchemaConfig $schemaConfig = new SchemaConfig(),
         private ReplicationConfig $replicationConfig = new ReplicationConfig(),
         private PasswordConfig $passwordConfig = new PasswordConfig(),
-        private SearchLimitsConfig $searchLimitsConfig = new SearchLimitsConfig(),
         private InitialSettings $initialSettings = new InitialSettings(),
     ) {}
 
@@ -138,7 +138,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
         $this->schemaConfig = clone $this->schemaConfig;
         $this->replicationConfig = clone $this->replicationConfig;
         $this->passwordConfig = clone $this->passwordConfig;
-        $this->searchLimitsConfig = clone $this->searchLimitsConfig;
         $this->initialSettings = clone $this->initialSettings;
     }
 
@@ -381,14 +380,17 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this->getConsumerConfig() !== null;
     }
 
-    public function getSearchLimitsConfig(): SearchLimitsConfig
+    /**
+     * Per-identity rules, evaluated in order, that override the server-wide search limits for the identities they match.
+     */
+    public function getSearchLimitRules(): SearchLimitRules
     {
-        return $this->searchLimitsConfig;
+        return $this->searchLimitRules ??= new SearchLimitRules();
     }
 
-    public function setSearchLimitsConfig(SearchLimitsConfig $searchLimitsConfig): self
+    public function setSearchLimitRules(SearchLimitRules $searchLimitRules): self
     {
-        $this->searchLimitsConfig = $searchLimitsConfig;
+        $this->searchLimitRules = $searchLimitRules;
 
         return $this;
     }

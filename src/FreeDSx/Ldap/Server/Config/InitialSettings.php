@@ -13,6 +13,10 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use SensitiveParameter;
 
@@ -33,6 +37,10 @@ final class InitialSettings
     public function __construct(
         #[SensitiveParameter]
         private ?string $managerPassword = null,
+        private AuthSettings $auth = new AuthSettings(),
+        private PasswordSettings $passwords = new PasswordSettings(),
+        private SearchLimitSettings $searchLimits = new SearchLimitSettings(),
+        private ReplicationSettings $replication = new ReplicationSettings(),
     ) {
         $this->passwordPolicy = PasswordPolicy::standard();
     }
@@ -62,6 +70,54 @@ final class InitialSettings
     public function setPasswordPolicy(?PasswordPolicy $passwordPolicy): self
     {
         $this->passwordPolicy = $passwordPolicy;
+
+        return $this;
+    }
+
+    public function getAuth(): AuthSettings
+    {
+        return $this->auth;
+    }
+
+    public function setAuth(AuthSettings $auth): self
+    {
+        $this->auth = $auth;
+
+        return $this;
+    }
+
+    public function getPasswords(): PasswordSettings
+    {
+        return $this->passwords;
+    }
+
+    public function setPasswords(PasswordSettings $passwords): self
+    {
+        $this->passwords = $passwords;
+
+        return $this;
+    }
+
+    public function getSearchLimits(): SearchLimitSettings
+    {
+        return $this->searchLimits;
+    }
+
+    public function setSearchLimits(SearchLimitSettings $searchLimits): self
+    {
+        $this->searchLimits = $searchLimits;
+
+        return $this;
+    }
+
+    public function getReplication(): ReplicationSettings
+    {
+        return $this->replication;
+    }
+
+    public function setReplication(ReplicationSettings $replication): self
+    {
+        $this->replication = $replication;
 
         return $this;
     }

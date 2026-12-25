@@ -138,19 +138,19 @@ final class DefaultPolicyInitializerTest extends TestCase
         );
     }
 
-    public function test_a_configured_policy_the_directory_does_not_serve_is_warned_of(): void
+    public function test_a_configured_policy_the_directory_does_not_serve_is_reported_with_what_differs(): void
     {
         $this->start(self::requiring(9));
 
         $this->start(self::requiring(10));
 
         self::assertSame(
-            [ConfigDn::DefaultPasswordPolicy->value],
+            [ConfigDn::DefaultPasswordPolicy->value => ['pwdMinLength']],
             $this->overridden(),
         );
     }
 
-    public function test_the_policy_the_directory_serves_is_not_warned_of(): void
+    public function test_the_policy_the_directory_serves_is_not_reported(): void
     {
         $this->start(self::requiring(9));
 
@@ -162,7 +162,7 @@ final class DefaultPolicyInitializerTest extends TestCase
         );
     }
 
-    public function test_the_standard_policy_is_never_warned_of(): void
+    public function test_the_standard_policy_is_never_reported(): void
     {
         $this->start(self::requiring(9));
 
@@ -174,19 +174,53 @@ final class DefaultPolicyInitializerTest extends TestCase
         );
     }
 
-    public function test_configuring_no_policy_is_warned_of_while_the_directory_serves_one(): void
+    public function test_configuring_no_policy_is_reported_while_the_directory_serves_one(): void
     {
         $this->start(PasswordPolicy::standard());
 
         $this->start(null);
 
         self::assertSame(
-            [ConfigDn::DefaultPasswordPolicy->value],
+            [ConfigDn::Password->value => [PasswordSection::DEFAULT_POLICY]],
             $this->overridden(),
         );
     }
 
-    public function test_configuring_no_policy_is_not_warned_of_once_the_manager_cleared_the_default(): void
+    /**
+     * @param array<string, list<string>> $reported
+     */
+    #[DataProvider('policyAfterTheDefaultWasClearedProvider')]
+    public function test_a_policy_is_reported_after_the_manager_cleared_the_default_only_when_not_the_standard_one(
+        PasswordPolicy $configured,
+        array $reported,
+    ): void {
+        $this->start(PasswordPolicy::standard());
+        $this->storage->store($this->settings()->reset(PasswordSection::DEFAULT_POLICY));
+
+        $this->start($configured);
+
+        self::assertSame(
+            $reported,
+            $this->overridden(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{PasswordPolicy, array<string, list<string>>}>
+     */
+    public static function policyAfterTheDefaultWasClearedProvider(): iterable
+    {
+        yield 'the standard one' => [
+            PasswordPolicy::standard(),
+            [],
+        ];
+        yield 'another one' => [
+            self::requiring(10),
+            [ConfigDn::Password->value => [PasswordSection::DEFAULT_POLICY]],
+        ];
+    }
+
+    public function test_configuring_no_policy_is_not_reported_once_the_manager_cleared_the_default(): void
     {
         $this->start(PasswordPolicy::standard());
         $this->storage->store($this->settings()->reset(PasswordSection::DEFAULT_POLICY));
@@ -334,13 +368,26 @@ final class DefaultPolicyInitializerTest extends TestCase
     }
 
     /**
-     * @return list<mixed>
+     * @return array<mixed> The settings reported, by the entry they were reported of.
      */
     private function overridden(): array
     {
-        return $this->logger->valuesOf(
-            ServerEvent::ConfigOverridden,
-            EventContext::DN,
+        return array_column(
+            [
+                ...array_map(
+                    null,
+                    $this->logger->valuesOf(
+                        ServerEvent::ConfigOverridden,
+                        EventContext::DN,
+                    ),
+                    $this->logger->valuesOf(
+                        ServerEvent::ConfigOverridden,
+                        EventContext::SETTINGS,
+                    ),
+                ),
+            ],
+            1,
+            0,
         );
     }
 }

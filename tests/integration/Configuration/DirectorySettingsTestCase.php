@@ -75,7 +75,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         $this->searchSeeded($this->ldapClient());
     }
 
-    public function test_a_restart_with_other_configured_limits_warns_that_the_directory_serves_its_own(): void
+    public function test_a_restart_with_other_configured_limits_logs_that_the_directory_serves_its_own(): void
     {
         $this->startServer(
             maxSearchSize: 2,

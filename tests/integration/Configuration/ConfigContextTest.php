@@ -39,7 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
@@ -164,7 +164,7 @@ final class ConfigContextTest extends TestCase
     public function test_the_search_limits_are_stored_in_the_configuration_tree_from_the_configuration(): void
     {
         self::assertSame(
-            (string) $this->options->getSearchLimitsConfig()->getMaxSearchSize(),
+            (string) $this->options->getInitialSettings()->getSearchLimits()->getMaxSearchSize(),
             $this->graph->get(ReadEntryInterface::class)
                 ->find(new Dn(self::LIMITS_DN))
                 ?->get('freeDSxLimitSize')
@@ -182,7 +182,8 @@ final class ConfigContextTest extends TestCase
                 SeededEntryInitializer::SEEDED_SETTING,
                 'freeDSxLimitTime',
             ));
-        $options = (clone $this->options)->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchTimeLimit: 42));
+        $options = clone $this->options;
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchTimeLimit: 42));
         $restarted = $this->containerFor(
             $this->storage,
             $options,

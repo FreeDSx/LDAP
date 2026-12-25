@@ -373,7 +373,7 @@ The number kept is the largest of `pwdMaxFailure`, `pwdMaxRecordedFailure`, and 
 
 A locked bind returns `INVALID_CREDENTIALS` with the same diagnostic as a wrong password. The response control carries
 the `accountLocked` error only with
-[PasswordConfig:setReportAccountLock](Configuration.md#passwordconfigsetreportaccountlock).
+[reportAccountLock](Configuration.md#reportaccountlock).
 
 In a replicated setup, lockout can apply across the whole cluster so failures against a replica count too. See
 [Password Policy](Replication.md#password-policy) under Replication.
@@ -434,7 +434,7 @@ Note: Either value unset or `0` disables the delay.
 
 When `pwdMaxIdle` is set, an account with no successful bind within that many seconds is locked and answers as a locked
 account does. Idleness is measured from `pwdLastSuccess` (stamped by successful binds, to within
-[setLastSuccessPrecision](Configuration.md#passwordconfigsetlastsuccessprecision)), falling back to `pwdChangedTime`
+[lastSuccessPrecision](Configuration.md#lastsuccessprecision)), falling back to `pwdChangedTime`
 when no successful bind has been recorded yet. An account with neither, such as a seeded one that has never bound, is
 measured from its `createTimestamp`. Setting `pwdMaxIdle` on an existing directory therefore locks every account that
 has never bound and was created longer ago than the limit.
@@ -550,7 +550,7 @@ All of these are confidential in the schema, as section 12 of the draft recommen
 administrator can read or filter on them, except `pwdHistory`, which no one can read. A client that requests the
 password policy response control on bind still learns whether it must change its password, how many grace logins
 remain, and, within `pwdExpireWarning`, when the password expires. It learns that the account is locked only with
-[PasswordConfig:setReportAccountLock](Configuration.md#passwordconfigsetreportaccountlock). See
+[reportAccountLock](Configuration.md#reportaccountlock). See
 [Confidential Attributes](Access-Control.md#confidential-attributes).
 
 ## Not Yet Enforced / Limitations

@@ -27,8 +27,11 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
+use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
+use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
@@ -223,30 +226,6 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_require_authentication_defaults_to_true(): void
-    {
-        self::assertTrue($this->subject->isRequireAuthentication());
-    }
-
-    public function test_it_can_disable_require_authentication(): void
-    {
-        $this->subject->setRequireAuthentication(false);
-
-        self::assertFalse($this->subject->isRequireAuthentication());
-    }
-
-    public function test_allow_anonymous_defaults_to_false(): void
-    {
-        self::assertFalse($this->subject->isAllowAnonymous());
-    }
-
-    public function test_it_can_allow_anonymous(): void
-    {
-        $this->subject->setAllowAnonymous(true);
-
-        self::assertTrue($this->subject->isAllowAnonymous());
-    }
-
     public function test_dse_alt_server_is_null_by_default(): void
     {
         self::assertNull($this->subject->getDseAltServer());
@@ -415,15 +394,26 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_the_search_limits_config_is_round_tripped(): void
+    public function test_no_identity_has_search_limits_of_its_own_by_default(): void
     {
-        $config = new SearchLimitsConfig(maxSearchSize: 500);
+        self::assertSame(
+            [],
+            $this->subject->getSearchLimitRules()->rules,
+        );
+    }
 
-        $this->subject->setSearchLimitsConfig($config);
+    public function test_the_search_limit_rules_are_round_tripped(): void
+    {
+        $rules = (new SearchLimitRules())->withRules(SearchLimitRule::for(
+            Subject::authenticated(),
+            new SearchLimits(maxSearchSize: 500),
+        ));
+
+        $this->subject->setSearchLimitRules($rules);
 
         self::assertSame(
-            $config,
-            $this->subject->getSearchLimitsConfig(),
+            $rules,
+            $this->subject->getSearchLimitRules(),
         );
     }
 
@@ -437,7 +427,7 @@ final class ServerOptionsTest extends TestCase
         Closure $read,
     ): void {
         $original = TestServerOptions::forStorage(PdoConfig::forSqlite(':memory:'))
-            ->setReplicationConfig(TestServerOptions::providerRole());
+            ->setReplicationConfig(TestServerOptions::replicaRole());
         $before = $read($original);
         $clone = clone $original;
 
@@ -454,10 +444,6 @@ final class ServerOptionsTest extends TestCase
      */
     public static function sectionChangeProvider(): iterable
     {
-        yield 'search limits' => [
-            static fn(ServerOptions $options): mixed => $options->getSearchLimitsConfig()->setMaxSearchSize(5),
-            static fn(ServerOptions $options): mixed => $options->getSearchLimitsConfig()->getMaxSearchSize(),
-        ];
         yield 'network' => [
             static fn(ServerOptions $options): mixed => $options->getNetworkConfig()->setMaxConnections(5),
             static fn(ServerOptions $options): mixed => $options->getNetworkConfig()->getMaxConnections(),
@@ -471,8 +457,11 @@ final class ServerOptionsTest extends TestCase
             static fn(ServerOptions $options): mixed => $options->getSchemaConfig()->getMaxAttributeValues(),
         ];
         yield 'password' => [
-            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->setAllowPreHashedPasswords(true),
-            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()->isAllowPreHashedPasswords(),
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()
+                ->setStorage(PasswordStorage::ssha()),
+            static fn(ServerOptions $options): mixed => $options->getPasswordConfig()
+                ->getStorage()
+                ->getScheme(),
         ];
         yield 'initial settings' => [
             static fn(ServerOptions $options): mixed => $options->getInitialSettings()->setManagerPassword('{SHA}aGFzaA=='),
@@ -486,13 +475,9 @@ final class ServerOptionsTest extends TestCase
                 ->getHashLimits()
                 ->getBcryptCost(),
         ];
-        yield 'replication provider' => [
-            static fn(ServerOptions $options): mixed => $options->getReplicationConfig()
-                ->getProvider()
-                ?->setPollInterval(9.0),
-            static fn(ServerOptions $options): mixed => $options->getReplicationConfig()
-                ->getProvider()
-                ?->getPollInterval(),
+        yield 'replication consumer' => [
+            static fn(ServerOptions $options): mixed => $options->getConsumerConfig()?->setIdleTimeout(9),
+            static fn(ServerOptions $options): mixed => $options->getConsumerConfig()?->getIdleTimeout(),
         ];
         yield 'naming contexts' => [
             static fn(ServerOptions $options): mixed => $options->getDatabaseConfig()

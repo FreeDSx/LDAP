@@ -328,8 +328,9 @@ TLS terminates at each hop: configure the **upstream** hop on the `ClientOptions
 or `ProxyOptions` `useStartTls: true`), and the **downstream** hop on the `ProxyServerOptions` network config
 (LDAPS, or a client StartTLS upgrade using the configured server cert).
 
-`ProxyServerOptions` also accepts
-[setRequireConfidentiality](Configuration.md#setrequireconfidentiality), which refuses proxied binds that would
+A proxy stores no settings, so `ProxyServerOptions` takes its auth settings directly: `setRequireAuthentication`,
+`setAllowAnonymous` and `setRequireConfidentiality`. Each works as the server's
+[setting of that name](Configuration.md#requireauthentication) does. The last can refuse proxied binds that would
 otherwise carry a password to the proxy in the clear.
 
 `ProxyOptions` accepts `setRequireUpstreamConfidentiality`, which refuses to start the proxy unless the upstream hop
@@ -673,7 +674,7 @@ The optional second argument is a `SeedOptions`:
 | `setIgnoreValidation()` | Waives the schema rules `Lenient` validation waives, for this load. See [Validation Mode](Schema.md#validation-mode). |
 | `setSkipExisting()` | Leaves an entry already at its DN untouched, which is otherwise refused with `entryAlreadyExists`. |
 | `setUrlResolver()` | Enables RFC 2849 URL values. `FileUrlResolver` reads any file the server process can read. Use it only for trusted LDIF. |
-| `setIgnoreStoredSettings()` | Seeds under the configured options instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration), for when a stored value cannot be read. |
+| `setIgnoreStoredSettings()` | Seeds under the [initial settings](Configuration.md#initial-settings) instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration), for when a stored value cannot be read. |
 
 Seeding never overwrites an existing entry. To change one, modify it, or delete it and seed it again. Each skipped entry
 is logged, with a record of the counts once the import commits.
@@ -744,7 +745,7 @@ The optional second argument is a `ReplayOptions`:
 | Setter | Effect |
 |---|---|
 | `setUrlResolver()` | Enables RFC 2849 URL values, as for `seed()`. |
-| `setIgnoreStoredSettings()` | Replays under the configured options instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration). Use it to repair a stored value the server cannot read. |
+| `setIgnoreStoredSettings()` | Replays under the [initial settings](Configuration.md#initial-settings) instead of the [settings stored in the directory](Configuration.md#directory-stored-configuration). Use it to repair a stored value the server cannot read. |
 
 ### Dumping the Directory
 

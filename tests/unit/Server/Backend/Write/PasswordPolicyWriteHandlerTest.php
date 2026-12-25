@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\WriteRequestInterface;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -298,7 +299,7 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
     public function test_multi_value_set_records_the_replaced_values_in_history(): void
     {
         $options = TestServerOptions::cheaplyHashed();
-        $options->getPasswordConfig()->setMaxPasswordValues(2);
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(maxPasswordValues: 2));
         $options->getSchemaConfig()->addSource(FixedSchemaSource::withAttributeTypes(new AttributeType(
             oid: AttributeTypeOid::OID_USER_PASSWORD,
             names: [AttributeTypeOid::NAME_USER_PASSWORD],
