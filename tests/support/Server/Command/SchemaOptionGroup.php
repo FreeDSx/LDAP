@@ -6,7 +6,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\InvalidOptionException;
@@ -23,6 +23,7 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
 
     public function define(Command $command): void
     {
+        $limits = new EntryLimitSettings();
         $command
             ->addOption(
                 'validation-mode',
@@ -43,21 +44,21 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'How many values an attribute may hold when its type declares no cap of its own',
-                (string) SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
+                (string) $limits->getMaxAttributeValues(),
             )
             ->addOption(
                 'max-value-bytes',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'How many bytes a value may take when its type declares no cap of its own',
-                (string) SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                (string) $limits->getMaxValueBytes(),
             )
             ->addOption(
                 'max-entry-bytes',
                 null,
                 InputOption::VALUE_REQUIRED,
                 'How many bytes an entry may hold, linked values aside',
-                (string) SchemaConfig::DEFAULT_MAX_ENTRY_BYTES,
+                (string) $limits->getMaxEntryBytes(),
             );
     }
 
@@ -65,20 +66,21 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $schema = $options->getSchemaConfig()
-            ->setValidationMode($this->validationMode($input))
-            ->setMaxAttributeValues($this->getIntOption(
+        $options->getInitialSettings()->setEntryLimits(new EntryLimitSettings(
+            maxAttributeValues: $this->getCountOption(
                 $input,
                 'max-attribute-values',
-            ))
-            ->setMaxValueBytes($this->getIntOption(
+            ),
+            maxValueBytes: $this->getCountOption(
                 $input,
                 'max-value-bytes',
-            ))
-            ->setMaxEntryBytes($this->getIntOption(
+            ),
+            maxEntryBytes: $this->getCountOption(
                 $input,
                 'max-entry-bytes',
-            ));
+            ),
+        ));
+        $schema = $options->getSchemaConfig()->setValidationMode($this->validationMode($input));
 
         $this->assertReadableWhenGiven(
             $input,

@@ -460,14 +460,8 @@ group's `member` is not subject to it at any size.
 
 ### Raising or Lowering the Limit
 
-`maxAttributeValues` on `SchemaConfig` sets the default for every attribute that declares none of its own:
-
-```php
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
-
-$schemaConfig = (new SchemaConfig())
-    ->setMaxAttributeValues(2500);
-```
+[maxAttributeValues](Configuration.md#maxattributevalues) sets the default for every attribute that declares none of its
+own. It is [stored in the directory](Configuration.md#stored-entry-limits).
 
 A single type can override it in either direction with the `X-MAX-VALUES` extension, which wins over the default
 wherever it is declared:
@@ -485,8 +479,8 @@ A few things worth knowing:
 - It is checked on write, not held as an invariant over stored data, and only for the attributes a write changes. An
   attribute written under a higher limit keeps its values until a write changes it, and lowering the limit refuses
   nothing retroactively.
-- It applies to writes the server raises itself, not only to client writes, so a replica holds to the same ceiling as
-  the server it replicates. A topology should agree on the limit for the same reason it already agrees on schema.
+- It does not apply to the password policy state recorded about a bind, nor to what a replica receives from its
+  provider.
 - Neither the Relax Rules control nor `Lenient` or `Off` validation waives it. The ceiling is what the storage can
   carry rather than a rule about the data.
 
@@ -495,22 +489,12 @@ A few things worth knowing:
 For the limits on attributes, values and entries, see
 [Attributes Have a Value Ceiling](Conformance.md#attributes-have-a-value-ceiling),
 [Attribute Descriptions Length Limits](Conformance.md#attribute-descriptions-length-limits) and
-[Value and Entry Size Limits](Conformance.md#value-and-entry-size-limits), and the
-[setMaxAttributeValues](Configuration.md#schemaconfigsetmaxattributevalues),
-[setMaxValueBytes](Configuration.md#schemaconfigsetmaxvaluebytes) and
-[setMaxEntryBytes](Configuration.md#schemaconfigsetmaxentrybytes) settings.
+[Value and Entry Size Limits](Conformance.md#value-and-entry-size-limits).
 
 ### Raising or Lowering the Limits
 
-`maxValueBytes` and `maxEntryBytes` on `SchemaConfig` set the defaults:
-
-```php
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
-
-$schemaConfig = (new SchemaConfig())
-    ->setMaxValueBytes(16_384)
-    ->setMaxEntryBytes(4_194_304);
-```
+[maxValueBytes](Configuration.md#maxvaluebytes) and [maxEntryBytes](Configuration.md#maxentrybytes) set the defaults.
+They are [stored in the directory](Configuration.md#stored-entry-limits).
 
 A single type can override the value size in either direction with the `X-MAX-VALUE-BYTES` extension, for a type that
 legitimately holds more, such as a certificate revocation list:

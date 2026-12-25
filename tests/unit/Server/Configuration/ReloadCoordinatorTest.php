@@ -22,7 +22,7 @@ use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -442,7 +442,7 @@ final class ReloadCoordinatorTest extends TestCase
     {
         return new ReloadCoordinator(new DirectorySettings(
             EntryFixture::inMemoryStorage(),
-            new ConfigSections([new SearchLimitsSection()]),
+            new ConfigSections([new LimitsSection()]),
         ));
     }
 }

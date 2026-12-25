@@ -111,6 +111,36 @@ readonly class SettingValues
     }
 
     /**
+     * @param positive-int $minimum
+     *
+     * @return non-negative-int|null
+     *
+     * @throws InvalidArgumentException when the attribute holds anything but one whole number, zero or the minimum up
+     */
+    public function zeroOrAtLeast(
+        string $attribute,
+        int $minimum,
+    ): ?int {
+        $accepted = sprintf(
+            'zero, or one whole number of %d or more',
+            $minimum,
+        );
+        /** @var non-negative-int|null $value */
+        $value = $this->integer(
+            $attribute,
+            0,
+            $accepted,
+        );
+
+        return $value === null || $value === 0 || $value >= $minimum
+            ? $value
+            : self::refuse(
+                $attribute,
+                $accepted,
+            );
+    }
+
+    /**
      * @throws InvalidArgumentException when the attribute holds anything but one DN
      */
     public function dn(string $attribute): ?Dn

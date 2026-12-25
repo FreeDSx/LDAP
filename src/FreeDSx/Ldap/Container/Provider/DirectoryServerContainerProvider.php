@@ -228,7 +228,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
@@ -317,7 +317,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             ValueSizeLimits::class => static fn(Container $c): ValueSizeLimits => new ValueSizeLimits(
                 $c->get(ServerOptions::class)->getSchema(),
-                $c->get(ServerOptions::class)->getSchemaConfig()->getMaxValueBytes(),
+                $c->get(ServedSettings::class)->entryLimits->getMaxValueBytes(),
             ),
             AclRuleNames::class => static fn(Container $c): AclRuleNames => new AclRuleNames(
                 $c->get(ServerOptions::class)->getSchema(),
@@ -404,7 +404,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 !$c->get(ServerOptions::class)->getReplicationConfig()->isConsumer(),
             ),
             ConfigSections::class => static fn(Container $c): ConfigSections => new ConfigSections([
-                new SearchLimitsSection(),
+                new LimitsSection(),
                 new AuthSection($c->get(ListenerProtection::class)),
                 new PasswordSection(),
                 $c->get(ReplicationSection::class),
@@ -458,7 +458,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             EntrySizeLimit::class => static fn(Container $c): EntrySizeLimit => new EntrySizeLimit(
                 $c->get(LinkedAttributes::class),
-                $c->get(ServerOptions::class)->getSchemaConfig()->getMaxEntryBytes(),
+                $c->get(ServedSettings::class)->entryLimits->getMaxEntryBytes(),
             ),
             SchemaViolationGate::class => static fn(Container $c): SchemaViolationGate => new SchemaViolationGate(
                 $c->get(SchemaValidator::class),
@@ -1198,14 +1198,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeLimitChecks(Container $container): array
     {
-        $options = $container->get(ServerOptions::class);
-        $schema = $options->getSchema();
-
         return [
             new ValueLimitCheck(
-                $schema,
+                $container->get(ServerOptions::class)->getSchema(),
                 $container->get(LinkedAttributes::class),
-                $options->getSchemaConfig()->getMaxAttributeValues(),
+                $container->get(ServedSettings::class)->entryLimits->getMaxAttributeValues(),
             ),
             new ValueSizeCheck($container->get(ValueSizeLimits::class)),
         ];

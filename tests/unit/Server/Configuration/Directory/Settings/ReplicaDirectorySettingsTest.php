@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -47,7 +47,7 @@ final class ReplicaDirectorySettingsTest extends TestCase
         $this->subject = new ReplicaDirectorySettings(
             $this->storage,
             new ConfigSections([
-                new SearchLimitsSection(),
+                new LimitsSection(),
                 new PasswordSection(),
             ]),
         );

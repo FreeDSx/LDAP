@@ -36,7 +36,6 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function array_fill;
@@ -48,6 +47,8 @@ use function str_repeat;
 trait RequestLimitsTestsTrait
 {
     use RawClientQueueTrait;
+
+    private const DEFAULT_MAX_VALUE_BYTES = 32_768;
 
     public function testASearchFilterNestedPastTheLimitIsRefusedAsUnwillingToPerformAndTheSessionContinues(): void
     {
@@ -183,7 +184,7 @@ trait RequestLimitsTestsTrait
                 'cn',
                 str_repeat(
                     'x',
-                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                    self::DEFAULT_MAX_VALUE_BYTES + 1,
                 ),
             ))->base('dc=foo,dc=bar'));
             self::fail('The oversized assertion value should have been refused.');
@@ -198,7 +199,7 @@ trait RequestLimitsTestsTrait
             'cn',
             str_repeat(
                 'x',
-                SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                self::DEFAULT_MAX_VALUE_BYTES,
             ),
         ))->base('dc=foo,dc=bar'));
         self::assertCount(
@@ -217,7 +218,7 @@ trait RequestLimitsTestsTrait
             'cn=' . str_repeat(
                 "\u{FDFA}",
                 intdiv(
-                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                    self::DEFAULT_MAX_VALUE_BYTES,
                     3,
                 ) + 1,
             ) . ',dc=foo,dc=bar',
@@ -234,7 +235,7 @@ trait RequestLimitsTestsTrait
             'cn=' . str_repeat(
                 "\u{FDFA}",
                 intdiv(
-                    SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                    self::DEFAULT_MAX_VALUE_BYTES,
                     3,
                 ) + 1,
             ) . ',dc=foo,dc=bar',
@@ -275,7 +276,7 @@ trait RequestLimitsTestsTrait
             'cn',
             str_repeat(
                 'x',
-                SchemaConfig::DEFAULT_MAX_VALUE_BYTES + 1,
+                self::DEFAULT_MAX_VALUE_BYTES + 1,
             ),
         );
     }
@@ -292,7 +293,7 @@ trait RequestLimitsTestsTrait
                     str_repeat(
                         "\u{FDFA}",
                         intdiv(
-                            SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                            self::DEFAULT_MAX_VALUE_BYTES,
                             3,
                         ) + 1,
                     ),
@@ -329,7 +330,7 @@ trait RequestLimitsTestsTrait
                 'member' => 'cn=' . str_repeat(
                     "\u{FDFA}",
                     intdiv(
-                        SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
+                        self::DEFAULT_MAX_VALUE_BYTES,
                         3,
                     ) + 1,
                 ) . ',dc=foo,dc=bar',
@@ -345,7 +346,7 @@ trait RequestLimitsTestsTrait
             'jpegPhoto',
             str_repeat(
                 "\x01",
-                SchemaConfig::DEFAULT_MAX_VALUE_BYTES * 2,
+                self::DEFAULT_MAX_VALUE_BYTES * 2,
             ),
         ))->base('dc=foo,dc=bar'));
 

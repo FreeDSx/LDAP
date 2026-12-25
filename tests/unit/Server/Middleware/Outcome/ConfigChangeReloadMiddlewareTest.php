@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Outcome\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -44,7 +44,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
     {
         $this->reloads = new RecordingReloadRequester();
         $this->subject = new ConfigChangeReloadMiddleware(
-            new ConfigSections([new SearchLimitsSection()]),
+            new ConfigSections([new LimitsSection()]),
             $this->reloads,
         );
     }

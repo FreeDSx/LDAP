@@ -37,6 +37,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
@@ -539,7 +540,9 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     public function test_an_account_locks_once_its_failures_outnumber_the_values_an_attribute_may_hold(): void
     {
         $maxValues = 16;
-        $this->serverOptions()->getSchemaConfig()->setMaxAttributeValues($maxValues);
+        $this->serverOptions()->getInitialSettings()->setEntryLimits(
+            new EntryLimitSettings(maxAttributeValues: $maxValues),
+        );
         $authenticator = $this->authenticatorFor(
             $this->user([PasswordPolicyOid::NAME_PWD_FAILURE_TIME => array_map(
                 $this->minutesAgo(...),

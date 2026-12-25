@@ -43,7 +43,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -428,7 +428,7 @@ final class ReadOnlyMiddlewareTest extends TestCase
         return new ReadOnlyMiddleware(
             $this->consumerConfig,
             new SeededEntries([
-                new SectionSeededEntry(new SearchLimitsSection()),
+                new SectionSeededEntry(new LimitsSection()),
                 new ManagerEntry(),
             ]),
             new PasswordModifyRequestReader(

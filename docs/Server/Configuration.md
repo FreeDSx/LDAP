@@ -50,9 +50,6 @@ LDAP Server Configuration
     * [SchemaConfig:setSources](#schemaconfigsetsources)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
     * [SchemaConfig:setLoadMode](#schemaconfigsetloadmode)
-    * [SchemaConfig:setMaxAttributeValues](#schemaconfigsetmaxattributevalues)
-    * [SchemaConfig:setMaxValueBytes](#schemaconfigsetmaxvaluebytes)
-    * [SchemaConfig:setMaxEntryBytes](#schemaconfigsetmaxentrybytes)
 * [RootDSE Options](#rootdse-options)
     * [ServerOptions:setDseAltServer](#setdsealtserver)
     * [ServerOptions:setDseVendorName](#setdsevendorname)
@@ -67,9 +64,14 @@ LDAP Server Configuration
     * [SearchLimitSettings:maxPagingSessions](#maxpagingsessions)
     * [SearchLimitSettings:maxLinkedValues](#maxlinkedvalues)
     * [ServerOptions:setSearchLimitRules](#setsearchlimitrules)
+* [Entry Limits](#entry-limits)
+    * [EntryLimitSettings:maxAttributeValues](#maxattributevalues)
+    * [EntryLimitSettings:maxValueBytes](#maxvaluebytes)
+    * [EntryLimitSettings:maxEntryBytes](#maxentrybytes)
 * [Directory Stored Configuration](#directory-stored-configuration)
     * [Initial Settings](#initial-settings)
     * [Stored Search Limits](#stored-search-limits)
+    * [Stored Entry Limits](#stored-entry-limits)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
     * [Stored Replication Settings](#stored-replication-settings)
@@ -1043,7 +1045,7 @@ How `add`/`modify` writes are validated:
 
 * `Strict` rejects violations
 * `Lenient` logs them but allows the write
-* `Off` skips schema validation, but entry limits below are still enforced.
+* `Off` skips schema validation, but the [entry limits](#entry-limits) are still enforced.
 
 See [Validation Mode](Schema.md#validation-mode).
 
@@ -1056,31 +1058,6 @@ Whether a definition referencing something no source provides fails the load. Se
 [SchemaLoadMode](Schema.md#schemaloadmode).
 
 **Default**: `SchemaLoadMode::Strict`
-
-------------------
-#### SchemaConfig:setMaxAttributeValues
-
-How many values an attribute may hold across its options when its type declares no `X-MAX-VALUES` of its own.
-Zero lifts the cap. See [How Many Values an Attribute May Hold](Schema.md#how-many-values-an-attribute-may-hold).
-
-**Default**: `10000`
-
-------------------
-#### SchemaConfig:setMaxValueBytes
-
-How many bytes a value may take when its type declares no `X-MAX-VALUE-BYTES` of its own. Zero lifts the cap. See
-[How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
-
-**Default**: `32768` (32 KiB)
-
-------------------
-#### SchemaConfig:setMaxEntryBytes
-
-How many bytes an entry may hold, linked attributes aside. Every attribute and value also counts a fixed overhead
-toward the limit, so an entry of many small attributes or values reaches it sooner than its raw size suggests. Zero
-lifts the cap. See [How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
-
-**Default**: `8388608` (8 MiB)
 
 ## RootDSE Options
 
@@ -1261,6 +1238,47 @@ $options->setSearchLimitRules($rules);
 
 **Default**: none (all identities use the global limits)
 
+## Entry Limits
+
+How much an entry may hold. These are the `EntryLimitSettings` of the [initial settings](#initial-settings), and a value
+of `0` lifts the limit:
+
+```php
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
+
+$entryLimits = new EntryLimitSettings(
+    maxAttributeValues: 2500,
+    maxValueBytes: 16_384,
+);
+
+$initialSettings->setEntryLimits($entryLimits);
+```
+
+------------------
+#### maxAttributeValues
+
+How many values an attribute may hold across its options when its type declares no `X-MAX-VALUES` of its own, `16` at
+the least. See [How Many Values an Attribute May Hold](Schema.md#how-many-values-an-attribute-may-hold).
+
+**Default**: `10000`
+
+------------------
+#### maxValueBytes
+
+How many bytes a value may take when its type declares no `X-MAX-VALUE-BYTES` of its own, `1024` at the least. See
+[How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
+
+**Default**: `32768` (32 KiB)
+
+------------------
+#### maxEntryBytes
+
+How many bytes an entry may hold, linked attributes aside, `65536` at the least. Every attribute and value also counts a
+fixed overhead toward the limit, so an entry of many small attributes or values reaches it sooner than its raw size
+suggests. See [How Large a Value or Entry May Be](Schema.md#how-large-a-value-or-entry-may-be).
+
+**Default**: `8388608` (8 MiB)
+
 ## Directory Stored Configuration
 
 Some settings are stored as entries beneath `cn=shared`. The first start stores each from the
@@ -1311,6 +1329,7 @@ $options = new ServerOptions(
 | `setAuth`            | `AuthSettings`, the [auth settings](#stored-auth-settings)                               | the default of each value  |
 | `setPasswords`       | `PasswordSettings`, the [password settings](#stored-password-settings)                   | the default of each value  |
 | `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits)                        | the default of each value  |
+| `setEntryLimits`     | `EntryLimitSettings`, the [entry limits](#stored-entry-limits)                           | the default of each value  |
 | `setReplication`     | `ReplicationSettings`, the [replication settings](#stored-replication-settings)          | the default of each value  |
 
 A start logs `server.config.overridden` when a value set here to other than its default is not the one the directory
@@ -1345,6 +1364,17 @@ A value that is not an integer is refused with `invalidAttributeSyntax`, and a n
 | `freeDSxLimitVlvLookthrough`   | [maxSearchVlvLookthrough](#maxsearchvlvlookthrough)     |
 | `freeDSxLimitPagingSessions`   | [maxPagingSessions](#maxpagingsessions)                 |
 | `freeDSxLimitLinkedValues`     | [maxLinkedValues](#maxlinkedvalues)                     |
+
+### Stored Entry Limits
+
+The server-wide [entry limits](#entry-limits) are stored in the same entry, `cn=limits,cn=shared`. A value between zero
+and the lowest accepted is refused with `constraintViolation`.
+
+| Attribute                     | Limit                                     |
+|-------------------------------|-------------------------------------------|
+| `freeDSxLimitAttributeValues` | [maxAttributeValues](#maxattributevalues) |
+| `freeDSxLimitValueBytes`      | [maxValueBytes](#maxvaluebytes)           |
+| `freeDSxLimitEntryBytes`      | [maxEntryBytes](#maxentrybytes)           |
 
 ### Stored Auth Settings
 

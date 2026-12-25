@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use Closure;
 use DateTimeImmutable;
-use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\SchemaLoadMode;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
@@ -100,108 +99,5 @@ final class SchemaConfigTest extends TestCase
         yield 'the validation mode' => [
             static fn(SchemaConfig $config): SchemaConfig => $config->setValidationMode(SchemaValidationMode::Lenient),
         ];
-        yield 'the attribute value limit' => [
-            static fn(SchemaConfig $config): SchemaConfig => $config->setMaxAttributeValues(25),
-        ];
-        yield 'the value size limit' => [
-            static fn(SchemaConfig $config): SchemaConfig => $config->setMaxValueBytes(1024),
-        ];
-        yield 'the entry size limit' => [
-            static fn(SchemaConfig $config): SchemaConfig => $config->setMaxEntryBytes(65_536),
-        ];
-    }
-
-    public function test_it_defaults_the_size_limits(): void
-    {
-        self::assertSame(
-            [
-                SchemaConfig::DEFAULT_MAX_VALUE_BYTES,
-                SchemaConfig::DEFAULT_MAX_ENTRY_BYTES,
-            ],
-            [
-                $this->subject->getMaxValueBytes(),
-                $this->subject->getMaxEntryBytes(),
-            ],
-        );
-    }
-
-    #[DataProvider('sizeLimitProvider')]
-    public function test_a_size_limit_can_be_changed_or_lifted_with_zero(int $limit): void
-    {
-        $this->subject
-            ->setMaxValueBytes($limit)
-            ->setMaxEntryBytes($limit);
-
-        self::assertSame(
-            [
-                $limit,
-                $limit,
-            ],
-            [
-                $this->subject->getMaxValueBytes(),
-                $this->subject->getMaxEntryBytes(),
-            ],
-        );
-    }
-
-    /**
-     * @return iterable<string, array{int}>
-     */
-    public static function sizeLimitProvider(): iterable
-    {
-        yield 'lowered' => [1024];
-        yield 'lifted' => [0];
-    }
-
-    public function test_a_negative_value_size_limit_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The value size limit cannot be negative.');
-
-        $this->subject->setMaxValueBytes(-1);
-    }
-
-    public function test_a_negative_entry_size_limit_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The entry size limit cannot be negative.');
-
-        $this->subject->setMaxEntryBytes(-1);
-    }
-
-    public function test_it_defaults_the_attribute_value_limit(): void
-    {
-        self::assertSame(
-            SchemaConfig::DEFAULT_MAX_ATTRIBUTE_VALUES,
-            $this->subject->getMaxAttributeValues(),
-        );
-    }
-
-    public function test_the_attribute_value_limit_can_be_lowered(): void
-    {
-        $this->subject->setMaxAttributeValues(25);
-
-        self::assertSame(
-            25,
-            $this->subject->getMaxAttributeValues(),
-        );
-    }
-
-    public function test_the_attribute_value_limit_can_be_lifted_with_zero(): void
-    {
-        $this->subject->setMaxAttributeValues(0);
-
-        self::assertSame(
-            0,
-            $this->subject->getMaxAttributeValues(),
-        );
-    }
-
-    public function test_a_negative_attribute_value_limit_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The attribute value limit cannot be negative.');
-
-        $this->subject->setMaxAttributeValues(-1);
     }
 }

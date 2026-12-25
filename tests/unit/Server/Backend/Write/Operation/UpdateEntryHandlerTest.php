@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\PasswordGuessRefusedException;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\SystemToken;
@@ -63,6 +64,8 @@ final class UpdateEntryHandlerTest extends TestCase
     private const MAX_ATTRIBUTE_VALUES = 16;
 
     private const MAX_VALUE_BYTES = 1024;
+
+    private const MAX_ENTRY_BYTES = 65_536;
 
     protected function setUp(): void
     {
@@ -475,10 +478,7 @@ final class UpdateEntryHandlerTest extends TestCase
     public function test_a_change_growing_an_entry_past_its_size_limit_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,
     ): void {
-        $this->cappedGraph(
-            1000,
-            $mode,
-        );
+        $this->cappedGraph($mode);
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
@@ -494,25 +494,26 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_a_change_shrinking_an_entry_already_past_its_size_limit_is_stored(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
+        $shorter = self::MAX_ENTRY_BYTES - 1;
 
         $this->modify(Change::replace(
             'description',
             str_repeat(
                 'y',
-                800,
+                $shorter,
             ),
         ));
 
         self::assertSame(
-            800,
+            $shorter,
             strlen($this->find(self::ALICE)?->get('description')?->firstValue() ?? ''),
         );
     }
 
     public function test_a_change_growing_an_entry_already_past_its_size_limit_is_refused(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
@@ -525,7 +526,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_an_add_past_the_entry_size_limit_is_refused(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
@@ -542,7 +543,7 @@ final class UpdateEntryHandlerTest extends TestCase
                     'sn' => 'Jones',
                     'description' => str_repeat(
                         'z',
-                        600,
+                        self::MAX_ENTRY_BYTES,
                     ),
                 ],
             )),
@@ -552,7 +553,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_a_rename_shrinking_an_entry_already_past_its_size_limit_is_stored(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
 
         $this->rename('cn=Al');
 
@@ -561,7 +562,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_a_rename_growing_an_entry_already_past_its_size_limit_is_refused(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
 
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
@@ -574,7 +575,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     public function test_a_bookkeeping_change_is_not_held_to_the_entry_size_limit(): void
     {
-        $this->cappedGraph(500);
+        $this->cappedGraph();
 
         $this->updates()->handle(
             new UpdateCommand(
@@ -1287,17 +1288,18 @@ final class UpdateEntryHandlerTest extends TestCase
     }
 
     /**
-     * Alice holds about 1,100 bytes, most of them in one description value.
+     * Alice's description alone fills the entry limit, which leaves the entry past it.
      */
-    private function cappedGraph(
-        int $maxEntryBytes,
-        SchemaValidationMode $mode = SchemaValidationMode::Off,
-    ): void {
+    private function cappedGraph(SchemaValidationMode $mode = SchemaValidationMode::Off): void
+    {
         $options = TestServerOptions::validated(
             $mode,
             SchemaResource::Core,
         );
-        $options->getSchemaConfig()->setMaxEntryBytes($maxEntryBytes);
+        $options->getInitialSettings()->setEntryLimits(new EntryLimitSettings(
+            maxValueBytes: 0,
+            maxEntryBytes: self::MAX_ENTRY_BYTES,
+        ));
 
         $this->writeGraph(
             EntryFixture::inMemoryStorage(
@@ -1331,7 +1333,7 @@ final class UpdateEntryHandlerTest extends TestCase
                         'description',
                         str_repeat(
                             'x',
-                            900,
+                            self::MAX_ENTRY_BYTES,
                         ),
                     ),
                 ),
@@ -1360,9 +1362,10 @@ final class UpdateEntryHandlerTest extends TestCase
     private function valueCappedGraph(): void
     {
         $options = TestServerOptions::validatedCore(SchemaValidationMode::Strict);
-        $options->getSchemaConfig()
-            ->setMaxAttributeValues(self::MAX_ATTRIBUTE_VALUES)
-            ->setMaxValueBytes(self::MAX_VALUE_BYTES);
+        $options->getInitialSettings()->setEntryLimits(new EntryLimitSettings(
+            maxAttributeValues: self::MAX_ATTRIBUTE_VALUES,
+            maxValueBytes: self::MAX_VALUE_BYTES,
+        ));
 
         $this->graphOfAlice($options);
     }

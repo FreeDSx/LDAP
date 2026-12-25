@@ -265,7 +265,7 @@ the running options untouched until the reload succeeds.
 * **Authorization:** access control rules and privileged controls
 * **Schema and validation:** schema and validation mode. A change to how stored values are indexed still needs a
   [reindex](Database-Schema.md#rebuilding-the-indexes)
-* **Limits and logging:** search limits, logger, and event-log policy
+* **Limits and logging:** search and entry limits, logger, and event-log policy
 * **Session and capabilities:** SASL mechanisms, RootDSE settings, and the authentication settings read from the
   directory (see [Stored Auth Settings](Configuration.md#stored-auth-settings))
 * **Passwords:** the password settings read from the directory (see

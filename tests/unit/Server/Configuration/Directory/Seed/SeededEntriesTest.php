@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
@@ -36,7 +36,7 @@ final class SeededEntriesTest extends TestCase
     protected function setUp(): void
     {
         $this->subject = new SeededEntries([
-            new SectionSeededEntry(new SearchLimitsSection()),
+            new SectionSeededEntry(new LimitsSection()),
             SystemPolicyEntry::forManager(),
             new ManagerEntry(),
         ]);

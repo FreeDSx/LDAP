@@ -27,13 +27,17 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 
 /**
- * Serves the search limits from cn=config, where the first start stores them and the manager changes them.
+ * Serves the limits from cn=config, where the first start stores them and the manager changes them.
  */
 abstract class DirectorySettingsTestCase extends ServerTestCase
 {
     private const LIMITS_DN = ConfigDn::Limits->value;
 
     private const MAX_SEARCH_SIZE = 'freeDSxLimitSize';
+
+    private const MAX_VALUE_BYTES = 'freeDSxLimitValueBytes';
+
+    private const MAX_ATTRIBUTE_VALUES = 'freeDSxLimitAttributeValues';
 
     private const SEEDED_ENTRIES = 10;
 
@@ -179,6 +183,127 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_new_connection_is_held_to_the_value_size_the_manager_last_stored(): void
+    {
+        $this->startServer(
+            maxSearchSize: 0,
+            keepStorage: false,
+        );
+        $answers = [];
+
+        foreach ([
+            'lowered' => ['1024'],
+            'raised' => ['65536'],
+            'removed' => [],
+        ] as $change => $limit) {
+            $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+                self::LIMITS_DN,
+                Change::replace(
+                    self::MAX_VALUE_BYTES,
+                    ...$limit,
+                ),
+            )));
+            $this->waitForServerOutput('Server configuration reloaded');
+            $answers[$change] = [
+                $this->answerToAValueOf(2_000),
+                $this->answerToAValueOf(40_000),
+            ];
+        }
+
+        self::assertSame(
+            [
+                'lowered' => [ResultCode::ADMIN_LIMIT_EXCEEDED, ResultCode::ADMIN_LIMIT_EXCEEDED],
+                'raised' => [ResultCode::SUCCESS, ResultCode::SUCCESS],
+                'removed' => [ResultCode::SUCCESS, ResultCode::ADMIN_LIMIT_EXCEEDED],
+            ],
+            $answers,
+        );
+    }
+
+    public function test_a_new_connection_is_held_to_the_value_count_and_entry_size_the_manager_stored(): void
+    {
+        $this->startServer(
+            maxSearchSize: 0,
+            keepStorage: false,
+        );
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::LIMITS_DN,
+            Change::replace(
+                self::MAX_ATTRIBUTE_VALUES,
+                '16',
+            ),
+            Change::replace(
+                'freeDSxLimitEntryBytes',
+                '65536',
+            ),
+        )));
+        $this->waitForServerOutput('Server configuration reloaded');
+
+        self::assertSame(
+            [
+                'values at the count' => ResultCode::SUCCESS,
+                'values past the count' => ResultCode::ADMIN_LIMIT_EXCEEDED,
+                'an entry within the size' => ResultCode::SUCCESS,
+                'an entry past the size' => ResultCode::ADMIN_LIMIT_EXCEEDED,
+            ],
+            [
+                'values at the count' => $this->answerToValuesOf(
+                    bytes: 10,
+                    count: 16,
+                ),
+                'values past the count' => $this->answerToValuesOf(
+                    bytes: 10,
+                    count: 17,
+                ),
+                'an entry within the size' => $this->answerToValuesOf(
+                    bytes: 30_000,
+                    count: 1,
+                ),
+                'an entry past the size' => $this->answerToValuesOf(
+                    bytes: 30_000,
+                    count: 3,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_restart_holds_values_to_the_size_the_directory_stores_over_the_configured_one(): void
+    {
+        $this->startServer(
+            maxSearchSize: 0,
+            keepStorage: false,
+            extraArgs: ['--max-value-bytes=1024'],
+        );
+        $this->startServer(
+            maxSearchSize: 0,
+            keepStorage: true,
+        );
+
+        self::assertSame(
+            ResultCode::ADMIN_LIMIT_EXCEEDED,
+            $this->answerToAValueOf(2_000),
+        );
+    }
+
+    public function test_an_entry_limit_below_the_lowest_it_may_be_is_refused(): void
+    {
+        $this->startServer(
+            maxSearchSize: 0,
+            keepStorage: false,
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::LIMITS_DN,
+            Change::replace(
+                self::MAX_ATTRIBUTE_VALUES,
+                '15',
+            ),
+        )));
+    }
+
     public function test_a_limit_the_manager_removed_stays_removed_across_a_restart(): void
     {
         $this->startServer(
@@ -288,6 +413,55 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
                 ->base('dc=foo,dc=bar')
                 ->useSubtreeScope(),
         );
+    }
+
+    private function answerToAValueOf(int $bytes): int
+    {
+        return $this->answerToValuesOf(
+            bytes: $bytes,
+            count: 1,
+        );
+    }
+
+    /**
+     * The result code an administrator on a new connection gets for storing this many descriptions of the given size.
+     */
+    private function answerToValuesOf(
+        int $bytes,
+        int $count,
+    ): int {
+        $values = array_map(
+            static fn(int $number): string => str_pad(
+                (string) $number,
+                $bytes,
+                'x',
+            ),
+            range(
+                1,
+                $count,
+            ),
+        );
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            'cn=admin,dc=foo,dc=bar',
+            '12345',
+        );
+
+        try {
+            $client->sendAndReceive(Operations::modify(
+                'cn=user,dc=foo,dc=bar',
+                Change::replace(
+                    'description',
+                    ...$values,
+                ),
+            ));
+
+            return ResultCode::SUCCESS;
+        } catch (OperationException $e) {
+            return $e->getCode();
+        } finally {
+            $client->unbind();
+        }
     }
 
     private function storedMaxSearchSize(): ?string

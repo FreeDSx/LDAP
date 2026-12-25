@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SettingValuesTest extends TestCase
@@ -179,6 +180,38 @@ final class SettingValuesTest extends TestCase
         $this->expectExceptionMessage('freeDSxCount');
 
         $this->valuesOf(['freeDSxCount' => ['0']])->positiveInteger('freeDSxCount');
+    }
+
+    #[DataProvider('zeroOrAtLeastTenProvider')]
+    public function test_zero_and_the_minimum_are_each_accepted(int $number): void
+    {
+        self::assertSame(
+            $number,
+            $this->valuesOf(['freeDSxCount' => [(string) $number]])->zeroOrAtLeast(
+                'freeDSxCount',
+                10,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function zeroOrAtLeastTenProvider(): iterable
+    {
+        yield 'zero' => [0];
+        yield 'the minimum' => [10];
+    }
+
+    public function test_a_number_between_zero_and_the_minimum_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('zero, or one whole number of 10 or more');
+
+        $this->valuesOf(['freeDSxCount' => ['9']])->zeroOrAtLeast(
+            'freeDSxCount',
+            10,
+        );
     }
 
     public function test_a_second_value_is_refused(): void
