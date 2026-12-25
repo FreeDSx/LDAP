@@ -76,4 +76,16 @@ enum SchemaRule
             default => true,
         };
     }
+
+    /**
+     * Whether the rule caps what an attribute holds, which the state the server records about a bind is not held to.
+     */
+    public function isValueCap(): bool
+    {
+        return match ($this) {
+            self::ValueLimit,
+            self::ValueSize => true,
+            default => false,
+        };
+    }
 }
