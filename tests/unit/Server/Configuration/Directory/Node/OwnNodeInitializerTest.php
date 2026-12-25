@@ -88,6 +88,7 @@ final class OwnNodeInitializerTest extends TestCase
                 'userPassword' => ['{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0'],
                 'userPassword;x-old' => ['{SSHA}MTIzNDU2Nzg5MDEyMzQ1Njc4OTBzYWx0'],
                 'freeDSxNodeRotationRequested' => ['20261222120000Z'],
+                'freeDSxNodeBindMechanism' => ['SCRAM-SHA-256'],
                 'freeDSxCredentialAllowGroup' => ['cn=site,dc=foo,dc=bar'],
                 'freeDSxCredentialAllowSubtree' => ['ou=site,dc=foo,dc=bar'],
                 'freeDSxCredentialDenyGroup' => ['cn=admins,dc=foo,dc=bar'],
@@ -99,7 +100,13 @@ final class OwnNodeInitializerTest extends TestCase
         $this->start(TestServerOptions::providerRole());
 
         self::assertSame(
-            [['read-write'], ['once a replica'], self::UUID, [false, false, false, false, false, false], [self::OWN_DN]],
+            [
+                ['read-write'],
+                ['once a replica'],
+                self::UUID,
+                [false, false, false, false, false, false, false],
+                [self::OWN_DN],
+            ],
             [
                 $this->node()?->get('freeDSxNodeRole')?->getValues(),
                 $this->node()?->get('description')?->getValues(),
@@ -107,6 +114,7 @@ final class OwnNodeInitializerTest extends TestCase
                 [
                     $this->node()?->has('userPassword'),
                     $this->node()?->has('freeDSxNodeRotationRequested'),
+                    $this->node()?->has('freeDSxNodeBindMechanism'),
                     $this->node()?->has('freeDSxCredentialAllowGroup'),
                     $this->node()?->has('freeDSxCredentialAllowSubtree'),
                     $this->node()?->has('freeDSxCredentialDenyGroup'),

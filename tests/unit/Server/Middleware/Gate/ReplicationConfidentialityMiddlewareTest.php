@@ -33,7 +33,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Middleware\Gate\ReplicationConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -314,6 +316,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
                     $confidentiality,
                     false,
                 ),
+                new NodeBindMechanismRecorder($this->createStub(WriteHandlerInterface::class)),
             ),
             $this->authorization,
         );

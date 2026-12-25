@@ -84,6 +84,7 @@ use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -198,6 +199,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
                 $container->get(NodeAdmission::class),
+                $container->get(NodeBindMechanismRecorder::class),
                 $container->get(EventLogger::class),
             ),
             ReplicationConfidentialityMiddleware::class => static fn(

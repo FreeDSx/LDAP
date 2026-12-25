@@ -206,6 +206,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
@@ -374,7 +376,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(SeededEntries::class),
                     $c->get(SharedEntryRules::class),
                     $c->get(SharedPolicyGuard::class),
+                    $c->get(NodeBindMechanismGuard::class),
                 ),
+            NodeBindMechanismGuard::class => static fn(Container $c): NodeBindMechanismGuard
+                => new NodeBindMechanismGuard($c->get(ListEntryInterface::class)),
+            NodeBindMechanismRecorder::class => static fn(Container $c): NodeBindMechanismRecorder
+                => new NodeBindMechanismRecorder($c->get(WriteOperationDispatcher::class)),
             NodeIdentities::class => static fn(Container $c): NodeIdentities => new NodeIdentities(
                 $c->get(ReadEntryInterface::class),
                 $c->get(CredentialHashFloor::class),

@@ -528,6 +528,121 @@ final class NodeRegistryServerTest extends ServerTestCase
         );
     }
 
+    public function test_a_mechanism_a_node_last_bound_with_stays_allowed_until_the_node_binds_another_way(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->buildClient('tcp')->bindSasl(
+            (new PlainOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::PLAIN,
+        );
+
+        $recorded = $this->recordedMechanism();
+        $refusedCode = $this->turnOffPlain();
+        $this->buildClient('tcp')->bind(
+            self::NODE_DN,
+            self::PASSWORD,
+        );
+
+        self::assertSame(
+            [
+                'recorded' => 'PLAIN',
+                'while the node uses it' => ResultCode::UNWILLING_TO_PERFORM,
+                'recorded after a simple bind' => null,
+                'once it does not' => null,
+            ],
+            [
+                'recorded' => $recorded,
+                'while the node uses it' => $refusedCode,
+                'recorded after a simple bind' => $this->recordedMechanism(),
+                'once it does not' => $this->turnOffPlain(),
+            ],
+        );
+    }
+
+    public function test_a_mechanism_a_removed_node_bound_with_can_be_turned_off(): void
+    {
+        $this->register(self::NODE_DN);
+        $this->buildClient('tcp')->bindSasl(
+            (new PlainOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::PLAIN,
+        );
+        $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
+
+        self::assertNull($this->turnOffPlain());
+    }
+
+    public function test_another_mechanism_can_be_allowed_after_a_node_binds_with_one_already_turned_off(): void
+    {
+        $this->register(self::NODE_DN);
+        $openedBefore = $this->buildClient('tcp');
+        $openedBefore->read('');
+        $this->turnOffPlain();
+        $openedBefore->bindSasl(
+            (new PlainOptions())
+                ->setUsername(self::NODE_DN)
+                ->setPassword(self::PASSWORD),
+            MechanismName::PLAIN,
+        );
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Auth->value,
+            Change::add(
+                'freeDSxAuthSaslMechanism',
+                'SCRAM-SHA-512',
+            ),
+        )));
+
+        self::assertSame(
+            [
+                'PLAIN',
+                true,
+            ],
+            [
+                $this->recordedMechanism(),
+                $this->asManager(static fn(LdapClient $manager): bool => $manager->read(
+                    ConfigDn::Auth->value,
+                    ['freeDSxAuthSaslMechanism'],
+                )?->get('freeDSxAuthSaslMechanism')?->has('SCRAM-SHA-512') === true),
+            ],
+        );
+    }
+
+    public function test_not_even_the_manager_may_write_the_mechanism_a_node_bound_with(): void
+    {
+        $this->register(self::NODE_DN);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::NODE_DN,
+            Change::replace(
+                'freeDSxNodeBindMechanism',
+                'PLAIN',
+            ),
+        )));
+    }
+
+    public function test_a_node_cannot_be_registered_with_a_mechanism_it_never_bound_with(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(
+            NodeFixture::registration(
+                self::NODE_DN,
+                self::PASSWORD,
+            )->set(
+                'freeDSxNodeBindMechanism',
+                'PLAIN',
+            ),
+        ));
+    }
+
     public function test_a_wrong_password_for_a_node_is_refused(): void
     {
         $this->register(self::NODE_DN);
@@ -848,6 +963,36 @@ final class NodeRegistryServerTest extends ServerTestCase
             self::PASSWORD,
             $role,
         )));
+    }
+
+    private function recordedMechanism(): ?string
+    {
+        return $this->asManager(static fn(LdapClient $manager): ?string => $manager->read(
+            self::NODE_DN,
+            ['freeDSxNodeBindMechanism'],
+        )?->get('freeDSxNodeBindMechanism')?->firstValue());
+    }
+
+    /**
+     * @return ?int the result code it was refused with, or null when it was accepted
+     */
+    private function turnOffPlain(): ?int
+    {
+        return $this->asManager(static function (LdapClient $manager): ?int {
+            try {
+                $manager->sendAndReceive(Operations::modify(
+                    ConfigDn::Auth->value,
+                    Change::delete(
+                        'freeDSxAuthSaslMechanism',
+                        'PLAIN',
+                    ),
+                ));
+
+                return null;
+            } catch (OperationException $e) {
+                return $e->getCode();
+            }
+        });
     }
 
     private function requestRotation(): void

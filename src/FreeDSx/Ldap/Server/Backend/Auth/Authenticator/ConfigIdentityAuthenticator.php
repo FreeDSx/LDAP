@@ -105,7 +105,10 @@ readonly class ConfigIdentityAuthenticator implements PasswordAuthenticatableInt
      */
     private function elevate(AuthenticatedTokenInterface $token): AuthenticatedTokenInterface
     {
-        return $this->nodes->elevate($this->manager->elevate($token));
+        return $this->nodes->elevate(
+            $this->manager->elevate($token),
+            mechanism: null,
+        );
     }
 
     private function isConfigName(string $name): bool
