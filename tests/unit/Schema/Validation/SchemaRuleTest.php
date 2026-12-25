@@ -32,6 +32,20 @@ final class SchemaRuleTest extends TestCase
         );
     }
 
+    public function test_only_the_value_limit_and_size_cap_what_an_attribute_holds(): void
+    {
+        self::assertSame(
+            [
+                SchemaRule::ValueLimit,
+                SchemaRule::ValueSize,
+            ],
+            array_values(array_filter(
+                SchemaRule::cases(),
+                static fn(SchemaRule $rule): bool => $rule->isValueCap(),
+            )),
+        );
+    }
+
     /**
      * @return Generator<string, array{rule: SchemaRule, byControl: bool, byPolicy: bool}>
      */

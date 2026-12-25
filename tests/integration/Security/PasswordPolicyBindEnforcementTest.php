@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Security;
 use DateInterval;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Control\PwdPolicyError;
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -519,8 +520,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     public function test_a_lockout_whose_write_was_refused_is_not_logged(): void
     {
         $authenticator = $this->authenticatorFor(
-            $this->userWhoseFailuresAreFull(),
-            $this->lockoutAfter(2),
+            $this->userWhoseWritesAreRefused(),
+            $this->lockoutAfter(1),
         );
 
         $this->attemptBind(
@@ -533,6 +534,33 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
             $this->accountEvents(),
         );
         $this->assertEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
+    }
+
+    public function test_an_account_locks_once_its_failures_outnumber_the_values_an_attribute_may_hold(): void
+    {
+        $maxValues = 16;
+        $this->serverOptions()->getSchemaConfig()->setMaxAttributeValues($maxValues);
+        $authenticator = $this->authenticatorFor(
+            $this->user([PasswordPolicyOid::NAME_PWD_FAILURE_TIME => array_map(
+                $this->minutesAgo(...),
+                range(
+                    1,
+                    $maxValues,
+                ),
+            )]),
+            $this->lockoutAfter($maxValues + 1),
+        );
+
+        $this->attemptBind(
+            $authenticator,
+            'wrong',
+        );
+
+        self::assertSame(
+            [ServerEvent::PasswordPolicyAccountLocked->value],
+            $this->accountEvents(),
+        );
+        $this->assertNoEventRecorded(ServerEvent::PasswordPolicyStateNotRecorded);
     }
 
     public function test_bind_within_expiry_warning_returns_seconds_remaining(): void
@@ -1329,9 +1357,8 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
             ->setInitialSettings((new InitialSettings())->setPasswordPolicy($policy));
-        $options->getSchemaConfig()->setMaxAttributeValues(1);
         $authenticator = $this->containerFor(
-            EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userWhoseFailuresAreFull())),
+            EntryFixture::inMemoryStorage(...$this->directoryHolding($this->userWhoseWritesAreRefused())),
             $options,
         )->forConnection(
             $this->createMock(Socket::class),
@@ -1412,18 +1439,20 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     }
 
     /**
-     * An entry the userPassword schema cap of one value would refuse today, as one stored before the cap could be.
+     * A user holding an attribute description longer than the directory stores, which refuses every write.
      */
-    /**
-     * A user whose one recorded failure fills a value cap of one, which refuses recording another.
-     */
-    private function userWhoseFailuresAreFull(): Entry
+    private function userWhoseWritesAreRefused(): Entry
     {
-        $this->serverOptions()->getSchemaConfig()->setMaxAttributeValues(1);
-
-        return $this->user([PasswordPolicyOid::NAME_PWD_FAILURE_TIME => $this->minutesAgo(1)]);
+        return $this->user([str_pad(
+            'description;x-',
+            Attribute::MAX_DESCRIPTION_LENGTH + 1,
+            'o',
+        ) => 'value']);
     }
 
+    /**
+     * An entry the userPassword schema cap of one value would refuse today, as one stored before the cap could be.
+     */
     private function userHoldingTwoPasswords(): Entry
     {
         return Entry::fromArray(

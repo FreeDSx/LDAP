@@ -488,6 +488,11 @@ final readonly class SchemaViolationGate
             return SchemaViolationDisposition::RelaxedByPolicy;
         }
 
+        // Refusing password policy state would silently stop counting failed binds, and its policy bounds it already.
+        if ($violation->rule->isValueCap() && $context->isBookkeeping()) {
+            return SchemaViolationDisposition::RelaxedByPolicy;
+        }
+
         return SchemaViolationDisposition::Rejected;
     }
 

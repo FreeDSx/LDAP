@@ -60,6 +60,10 @@ final class UpdateEntryHandlerTest extends TestCase
 
     private const ADMINS = 'cn=Admins,dc=example,dc=com';
 
+    private const MAX_ATTRIBUTE_VALUES = 16;
+
+    private const MAX_VALUE_BYTES = 1024;
+
     protected function setUp(): void
     {
         $this->writeGraph();
@@ -587,6 +591,70 @@ final class UpdateEntryHandlerTest extends TestCase
         );
 
         self::assertTrue($this->find(self::ALICE)?->get('description')?->has('more'));
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    #[DataProvider('valuesPastACapProvider')]
+    public function test_values_past_a_cap_are_refused(array $values): void
+    {
+        $this->valueCappedGraph();
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
+
+        $this->modify(Change::add(
+            'description',
+            ...$values,
+        ));
+    }
+
+    /**
+     * @param list<string> $values
+     */
+    #[DataProvider('valuesPastACapProvider')]
+    public function test_a_bookkeeping_change_is_not_held_to_the_value_caps(array $values): void
+    {
+        $this->valueCappedGraph();
+
+        $this->updates()->handle(
+            new UpdateCommand(
+                new Dn(self::ALICE),
+                [Change::add(
+                    'description',
+                    ...$values,
+                )],
+            ),
+            WriteContext::bookkeeping(
+                new SystemToken(),
+                new ControlBag(),
+            ),
+        );
+
+        self::assertSame(
+            $values,
+            $this->find(self::ALICE)?->get('description')?->getValues(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function valuesPastACapProvider(): iterable
+    {
+        yield 'more values than an attribute may hold' => [array_map(
+            strval(...),
+            range(
+                1,
+                self::MAX_ATTRIBUTE_VALUES + 1,
+            ),
+        )];
+
+        yield 'a value larger than one may be' => [[str_repeat(
+            'x',
+            self::MAX_VALUE_BYTES + 1,
+        )]];
     }
 
     #[DataProvider('validationModeProvider')]
@@ -1289,13 +1357,32 @@ final class UpdateEntryHandlerTest extends TestCase
         )));
     }
 
-    /**
-     * A validated fixture needs an entry the core schema actually accepts.
-     */
+    private function valueCappedGraph(): void
+    {
+        $options = TestServerOptions::validatedCore(SchemaValidationMode::Strict);
+        $options->getSchemaConfig()
+            ->setMaxAttributeValues(self::MAX_ATTRIBUTE_VALUES)
+            ->setMaxValueBytes(self::MAX_VALUE_BYTES);
+
+        $this->graphOfAlice($options);
+    }
+
     private function validatedGraph(
         SchemaValidationMode $mode,
         SchemaResource ...$extra,
     ): void {
+        $this->graphOfAlice(TestServerOptions::validated(
+            $mode,
+            SchemaResource::Core,
+            ...$extra,
+        ));
+    }
+
+    /**
+     * A validated fixture needs an entry the core schema actually accepts.
+     */
+    private function graphOfAlice(ServerOptions $options): void
+    {
         $this->writeGraph(
             EntryFixture::inMemoryStorage(
                 new Entry(
@@ -1310,11 +1397,7 @@ final class UpdateEntryHandlerTest extends TestCase
                     new Attribute('sn', 'Smith'),
                 ),
             ),
-            TestServerOptions::validated(
-                $mode,
-                SchemaResource::Core,
-                ...$extra,
-            ),
+            $options,
         );
     }
 
