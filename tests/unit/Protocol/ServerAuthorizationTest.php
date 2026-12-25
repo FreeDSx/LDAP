@@ -18,11 +18,12 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Token\AnonToken;
-use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -134,7 +135,7 @@ final class ServerAuthorizationTest extends TestCase
     public function test_it_should_not_allow_sasl_bind_when_no_mechanisms_are_configured(): void
     {
         self::assertFalse($this->subject->isAuthenticationTypeSupported(
-            new SaslBindRequest(ServerOptions::SASL_PLAIN),
+            new SaslBindRequest(SaslMechanism::Plain->value),
         ));
     }
 
@@ -142,11 +143,11 @@ final class ServerAuthorizationTest extends TestCase
     {
         $this->subject = new ServerAuthorization(
             new AuthSettings(),
-            [ServerOptions::SASL_PLAIN],
+            new OfferedSaslMechanisms([SaslMechanism::Plain]),
         );
 
         self::assertTrue($this->subject->isAuthenticationTypeSupported(
-            new SaslBindRequest(ServerOptions::SASL_PLAIN),
+            new SaslBindRequest(SaslMechanism::Plain->value),
         ));
     }
 
@@ -154,11 +155,11 @@ final class ServerAuthorizationTest extends TestCase
     {
         $this->subject = new ServerAuthorization(
             new AuthSettings(),
-            [ServerOptions::SASL_PLAIN],
+            new OfferedSaslMechanisms([SaslMechanism::Plain]),
         );
 
         self::assertFalse($this->subject->isAuthenticationTypeSupported(
-            new SaslBindRequest(ServerOptions::SASL_CRAM_MD5),
+            new SaslBindRequest(SaslMechanism::CramMd5->value),
         ));
     }
 

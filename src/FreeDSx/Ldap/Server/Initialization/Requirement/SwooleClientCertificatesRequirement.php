@@ -17,12 +17,9 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
-use FreeDSx\Ldap\ServerOptions;
-
-use function in_array;
 
 /**
- * Swoole cannot capture a client's certificate, leaving its runner unable to verify one or offer SASL EXTERNAL.
+ * Swoole cannot capture a client's certificate, leaving its runner unable to verify one.
  *
  * @internal
  *
@@ -41,12 +38,6 @@ readonly class SwooleClientCertificatesRequirement implements RequirementInterfa
         if ($this->options->getNetworkConfig()->isSslValidateCert()) {
             throw new RuntimeException(
                 'The Swoole runner cannot verify client certificates. Unset sslValidateCert or use the PCNTL runner.',
-            );
-        }
-
-        if (in_array(ServerOptions::SASL_EXTERNAL, $this->options->getSaslMechanisms(), true)) {
-            throw new RuntimeException(
-                'The Swoole runner cannot support the EXTERNAL SASL mechanism. Remove it or use the PCNTL runner.',
             );
         }
     }

@@ -14,17 +14,21 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
@@ -134,6 +138,60 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         );
     }
 
+    public function testExternalStaysOffAfterARestartOnceTheManagerRemovesIt(): void
+    {
+        $args = [
+            '--tls=ldaps',
+            '--external',
+            '--storage=sqlite',
+            '--manager',
+            '--log',
+        ];
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            $args,
+        );
+        $allowed = $this->externalBindFailure();
+
+        $manager = $this->clientWithCertificate(
+            self::CLIENT_CERT,
+            self::CLIENT_KEY,
+        );
+        $manager->bind(
+            AuthOptionGroup::MANAGER_DN,
+            AuthOptionGroup::MANAGER_PASSWORD,
+        );
+        $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Auth->value,
+            Change::reset('freeDSxAuthSaslMechanism'),
+        ));
+        $this->waitForServerOutput('Server configuration reloaded');
+        $removed = $this->externalBindFailure();
+
+        $this->stopServer();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...$args,
+                '--keep-db',
+            ],
+        );
+
+        self::assertSame(
+            [
+                null,
+                ResultCode::AUTH_METHOD_UNSUPPORTED,
+                ResultCode::AUTH_METHOD_UNSUPPORTED,
+            ],
+            [
+                $allowed,
+                $removed,
+                $this->externalBindFailure(),
+            ],
+        );
+    }
+
     public function testAnUnmappedCertificateIsRejected(): void
     {
         $client = $this->clientWithCertificate(
@@ -188,6 +246,23 @@ final class LdapExternalSaslServerTest extends ServerTestCase
             );
         } finally {
             $queue->close();
+        }
+    }
+
+    private function externalBindFailure(): ?int
+    {
+        try {
+            $this->clientWithCertificate(
+                self::CLIENT_CERT,
+                self::CLIENT_KEY,
+            )->bindSasl(
+                new ExternalOptions(),
+                MechanismName::EXTERNAL,
+            );
+
+            return null;
+        } catch (BindException $e) {
+            return $e->getCode();
         }
     }
 

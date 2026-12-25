@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -34,12 +35,9 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
  */
 class ServerAuthorization
 {
-    /**
-     * @param array<string> $saslMechanisms The SASL mechanisms a bind may use, none by default.
-     */
     public function __construct(
         private readonly AuthSettings $settings,
-        private readonly array $saslMechanisms = [],
+        private readonly OfferedSaslMechanisms $saslMechanisms = new OfferedSaslMechanisms(),
         private TokenInterface $token = new AnonToken(),
     ) {}
 
@@ -88,11 +86,7 @@ class ServerAuthorization
         }
 
         if ($request instanceof SaslBindRequest) {
-            return in_array(
-                $request->getMechanism(),
-                $this->saslMechanisms,
-                true,
-            );
+            return $this->saslMechanisms->has($request->getMechanism());
         }
 
         return $request instanceof SimpleBindRequest;

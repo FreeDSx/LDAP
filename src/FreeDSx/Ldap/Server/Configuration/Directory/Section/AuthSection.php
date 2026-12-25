@@ -19,17 +19,20 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
+use function array_column;
 use function array_keys;
+use function array_map;
 use function sprintf;
 
 /**
- * Who may bind and over what connection, held in its own cn=shared entry; an absent setting takes its default.
+ * Who may bind, how and over what connection, held in its own cn=shared entry.
  *
  * @internal
  *
@@ -37,6 +40,8 @@ use function sprintf;
  */
 readonly class AuthSection implements ConfigSectionInterface
 {
+    public const SASL_MECHANISM = 'freeDSxAuthSaslMechanism';
+
     private const OBJECT_CLASS = 'freeDSxAuth';
 
     private const REQUIRED = 'freeDSxAuthRequired';
@@ -69,6 +74,7 @@ readonly class AuthSection implements ConfigSectionInterface
             self::REQUIRED,
             self::ALLOW_ANONYMOUS,
             self::CONFIDENTIALITY,
+            self::SASL_MECHANISM,
         ];
     }
 
@@ -80,6 +86,10 @@ readonly class AuthSection implements ConfigSectionInterface
     public function entryOf(ServedSettings $settings): Entry
     {
         $auth = $settings->auth;
+        $mechanisms = array_map(
+            static fn(SaslMechanism $mechanism): string => $mechanism->value,
+            $auth->getSaslMechanisms(),
+        );
 
         return Entry::fromArray(
             ConfigDn::Auth->value,
@@ -93,6 +103,7 @@ readonly class AuthSection implements ConfigSectionInterface
                 self::REQUIRED => [SettingValues::fromBoolean($auth->isRequireAuthentication())],
                 self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($auth->isAllowAnonymous())],
                 self::CONFIDENTIALITY => [self::confidentialityValue($auth->getRequireConfidentiality())],
+                ...($mechanisms === [] ? [] : [self::SASL_MECHANISM => $mechanisms]),
             ],
         );
     }
@@ -105,6 +116,8 @@ readonly class AuthSection implements ConfigSectionInterface
     }
 
     /**
+     * An absent setting takes its default, apart from the SASL mechanisms, where storing none allows none.
+     *
      * @throws InvalidArgumentException when the entry holds a value the section does not accept
      */
     public function settingsOf(Entry $entry): AuthSettings
@@ -116,6 +129,7 @@ readonly class AuthSection implements ConfigSectionInterface
             $values->boolean(self::REQUIRED) ?? $defaults->isRequireAuthentication(),
             $values->boolean(self::ALLOW_ANONYMOUS) ?? $defaults->isAllowAnonymous(),
             self::confidentialityIn($values) ?? $defaults->getRequireConfidentiality(),
+            self::saslMechanismsIn($values),
         );
     }
 
@@ -154,6 +168,25 @@ readonly class AuthSection implements ConfigSectionInterface
         return $word === null
             ? null
             : $requirements[$word];
+    }
+
+    /**
+     * @return list<SaslMechanism>
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function saslMechanismsIn(SettingValues $values): array
+    {
+        return array_map(
+            SaslMechanism::from(...),
+            $values->words(
+                self::SASL_MECHANISM,
+                array_column(
+                    SaslMechanism::cases(),
+                    'value',
+                ),
+            ),
+        );
     }
 
     private static function confidentialityValue(ConfidentialityRequirement $requirement): string

@@ -95,7 +95,7 @@ final class LdapReplicaCommand extends Command
                 'sasl',
                 null,
                 InputOption::VALUE_NONE,
-                'Serve SASL PLAIN and SCRAM-SHA-256 binds, over passwords the provider stores recoverably.',
+                'Have the provider allow SASL binds on every server, over passwords it stores recoverably.',
             )
             ->addOption(
                 'external-identity',
@@ -239,13 +239,6 @@ final class LdapReplicaCommand extends Command
             $options->setAdministrators(Subject::authenticated());
         }
 
-        if ($input->getOption('sasl') === true) {
-            $options->setSaslMechanisms(
-                ServerOptions::SASL_PLAIN,
-                ServerOptions::SASL_SCRAM_SHA_256,
-            );
-        }
-
         $externalIdentity = $this->getStringOption(
             $input,
             'external-identity',
@@ -336,7 +329,6 @@ final class LdapReplicaCommand extends Command
         $options->getNetworkConfig()
             ->setSslValidateCert(true)
             ->setSslCaCert(self::EXTERNAL_CA_CERT);
-        $options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
         $options->setExternalCredentialMapper(new SingleCertificateMapper(
             'extuser',
             $identity,
@@ -499,7 +491,7 @@ final class LdapReplicaCommand extends Command
         if ($input->getOption('report-account-lock') === true) {
             $args[] = '--report-account-lock';
         }
-        if ($input->getOption('scram-bind') === true) {
+        if ($input->getOption('scram-bind') === true || $input->getOption('sasl') === true) {
             $args[] = '--sasl';
         }
 

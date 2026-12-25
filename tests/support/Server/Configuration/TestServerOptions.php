@@ -24,10 +24,12 @@ use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -135,6 +137,17 @@ final class TestServerOptions
     {
         return self::defaults()
             ->setInitialSettings(self::withoutPolicy()->setManagerPassword($hash));
+    }
+
+    /**
+     * Stock options allowing the given SASL mechanisms.
+     */
+    public static function withSaslMechanisms(SaslMechanism ...$mechanisms): ServerOptions
+    {
+        return self::defaults()
+            ->setInitialSettings(self::withoutPolicy()->setAuth(new AuthSettings(
+                saslMechanisms: array_values($mechanisms),
+            )));
     }
 
     /**

@@ -53,6 +53,7 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
@@ -1385,6 +1386,7 @@ class ContainerTest extends TestCase
                 requireAuthentication: false,
                 allowAnonymous: true,
                 requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+                saslMechanisms: [],
             ),
             Container::forProxy(new ProxyOptions($options))->get(AuthSettings::class),
         );
@@ -1643,8 +1645,9 @@ class ContainerTest extends TestCase
                 databaseConfig: TestServerOptions::database(TestServerOptions::transientStorage()),
                 initialSettings: (new InitialSettings())->setPasswordPolicy(new PasswordPolicy()),
             )],
-            'sasl plain' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_PLAIN)],
-            'sasl external' => [TestServerOptions::defaults()->setSaslMechanisms(ServerOptions::SASL_EXTERNAL)],
+            'sasl plain' => [TestServerOptions::withSaslMechanisms(SaslMechanism::Plain)],
+            'sasl external' => [TestServerOptions::withSaslMechanisms(SaslMechanism::External)
+                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true))],
             'manager' => [TestServerOptions::withManagerPassword('{SHA}aGFzaA==')],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
             'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
@@ -1939,22 +1942,6 @@ class ContainerTest extends TestCase
         $container->get(ServerInitialization::class)->start();
     }
 
-    public function test_the_swoole_runner_is_refused_when_external_sasl_is_offered(): void
-    {
-        $this->requireSwoole();
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole))
-                ->setSaslMechanisms(ServerOptions::SASL_EXTERNAL),
-        );
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The Swoole runner cannot support the EXTERNAL SASL mechanism.');
-
-        $container->get(ServerInitialization::class)->start();
-    }
-
     public function test_the_pcntl_runner_accepts_client_certificate_validation(): void
     {
         $this->requirePcntl();
@@ -1962,8 +1949,7 @@ class ContainerTest extends TestCase
 
         $container = $this->containerFor(
             TestServerOptions::forStorage($this->sharedStorage())
-                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true))
-                ->setSaslMechanisms(ServerOptions::SASL_EXTERNAL),
+                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true)),
         );
         $container->get(ServerInitialization::class)->start();
 
@@ -2462,8 +2448,10 @@ class ContainerTest extends TestCase
 
     private function saslAndManagerContainer(): Container
     {
-        return $this->containerFor(TestServerOptions::withManagerPassword('{SHA}aGFzaA==')
-            ->setSaslMechanisms(ServerOptions::SASL_PLAIN));
+        $options = TestServerOptions::withSaslMechanisms(SaslMechanism::Plain);
+        $options->getInitialSettings()->setManagerPassword('{SHA}aGFzaA==');
+
+        return $this->containerFor($options);
     }
 
     private function proxyContainer(): Container

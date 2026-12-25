@@ -115,11 +115,10 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$options = (new ServerOptions(DatabaseConfig::forSqlite(
+$options = new ServerOptions(DatabaseConfig::forSqlite(
     '/var/lib/myapp/ldap.sqlite',
     ['dc=example,dc=com'],
-)))
-    ->setSaslMechanisms(ServerOptions::SASL_PLAIN);
+));
 
 $server = new LdapServer($options);
 $server->run();
@@ -177,10 +176,6 @@ $options = (new ServerOptions(DatabaseConfig::forSqlite(
     '/var/lib/myapp/ldap.sqlite',
     ['dc=example,dc=com'],
 )))
-    ->setSaslMechanisms(
-        ServerOptions::SASL_PLAIN,
-        ServerOptions::SASL_SCRAM_SHA_256,
-    )
     ->setPasswordAuthenticator(new MyAuthenticator());
 
 $server = new LdapServer($options);
@@ -238,7 +233,7 @@ final class FileConfigReloader implements ConfigReloaderInterface
         // Clone the current options so the backend and other wiring carry forward,
         // then apply just the settings your config file controls.
         $options = clone $current;
-        $options->setSaslMechanisms(...($config['sasl_mechanisms'] ?? $current->getSaslMechanisms()));
+        $options->setDseAltServer($config['alt_server'] ?? $current->getDseAltServer());
 
         return $options;
     }
@@ -968,21 +963,21 @@ A proxy server forwards RootDSE requests to the upstream automatically.
 
 ## SASL Authentication
 
-The server supports SASL bind requests. SASL must be explicitly enabled by configuring the mechanisms you want to
-support via `ServerOptions::setSaslMechanisms()`. The configured mechanisms are advertised to clients through the
-`supportedSaslMechanisms` RootDSE attribute.
+The server supports SASL bind requests. Only `EXTERNAL` is allowed by default, for servers that validate client
+certificates. The offered mechanisms are advertised to clients through the `supportedSaslMechanisms` RootDSE attribute.
 
-```php
-use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\LdapServer;
+The manager changes them on a running server, which offers them to new connections:
 
-$server = new LdapServer(
-    (new ServerOptions($databaseConfig))->setSaslMechanisms(
-        ServerOptions::SASL_PLAIN,
-        ServerOptions::SASL_SCRAM_SHA_256,
-    )
-);
+```ldif
+dn: cn=auth,cn=shared
+changetype: modify
+add: freeDSxAuthSaslMechanism
+freeDSxAuthSaslMechanism: PLAIN
+freeDSxAuthSaslMechanism: SCRAM-SHA-256
+-
 ```
+
+To set them for the first start, see [saslMechanisms](Configuration.md#saslmechanisms).
 
 All SASL mechanisms are handled through `PasswordAuthenticatableInterface`. No separate interface or backend
 modification is needed.
@@ -1033,16 +1028,9 @@ $options = (new ServerOptions($databaseConfig))
     );
 ```
 
-**SCRAM variants**: The following constants are available. `SCRAM-SHA-256` is the recommended choice for new
-deployments ([RFC 7677](https://www.rfc-editor.org/rfc/rfc7677) standardises it as the preferred mechanism).
-
-| Constant                             | Mechanism                       |
-|--------------------------------------|---------------------------------|
-| `ServerOptions::SASL_SCRAM_SHA_1`    | `SCRAM-SHA-1`                   |
-| `ServerOptions::SASL_SCRAM_SHA_256`  | `SCRAM-SHA-256` *(recommended)* |
-| `ServerOptions::SASL_SCRAM_SHA_384`  | `SCRAM-SHA-384`                 |
-| `ServerOptions::SASL_SCRAM_SHA_512`  | `SCRAM-SHA-512`                 |
-| `ServerOptions::SASL_SCRAM_SHA3_512` | `SCRAM-SHA3-512`                |
+**SCRAM variants**: `SCRAM-SHA-256` is the recommended choice for new deployments
+([RFC 7677](https://www.rfc-editor.org/rfc/rfc7677) standardises it as the preferred mechanism). The others are listed
+in [saslMechanisms](Configuration.md#saslmechanisms).
 
 The channel-binding (`-PLUS`) variants are not offered, as PHP exposes no TLS channel binding data to bind them to.
 

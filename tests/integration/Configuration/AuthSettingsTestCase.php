@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Sasl\Mechanism\MechanismName;
+use FreeDSx\Sasl\Options\PlainOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -90,6 +92,28 @@ abstract class AuthSettingsTestCase extends ServerTestCase
         self::assertSame(
             [null, ResultCode::INSUFFICIENT_ACCESS_RIGHTS],
             [$acceptedCode, $this->unboundSearchFailure()],
+        );
+    }
+
+    public function test_a_sasl_mechanism_the_manager_allows_is_offered_on_a_new_connection(): void
+    {
+        $this->startServer();
+        $refused = [$this->offeredMechanisms(), $this->plainBindFailure()];
+
+        $this->changeSetting(
+            'freeDSxAuthSaslMechanism',
+            'PLAIN',
+        );
+
+        self::assertSame(
+            [
+                [[], ResultCode::AUTH_METHOD_UNSUPPORTED],
+                [['PLAIN'], null],
+            ],
+            [
+                $refused,
+                [$this->offeredMechanisms(), $this->plainBindFailure()],
+            ],
         );
     }
 
@@ -175,6 +199,12 @@ abstract class AuthSettingsTestCase extends ServerTestCase
             ResultCode::INVALID_ATTRIBUTE_SYNTAX,
             'TRUE',
         ];
+        yield 'a SASL mechanism the server does not have' => [
+            'freeDSxAuthSaslMechanism',
+            'DIGEST-MD5',
+            ResultCode::CONSTRAINT_VIOLATION,
+            'EXTERNAL',
+        ];
     }
 
     /**
@@ -236,6 +266,33 @@ abstract class AuthSettingsTestCase extends ServerTestCase
             $client->bind(
                 self::USER_DN,
                 self::PASSWORD,
+            );
+
+            return null;
+        } catch (BindException $e) {
+            return $e->getCode();
+        }
+    }
+
+    /**
+     * @return array<string>
+     */
+    private function offeredMechanisms(): array
+    {
+        return $this->buildClient('tcp')->read(
+            '',
+            ['supportedSaslMechanisms'],
+        )?->get('supportedSaslMechanisms')?->getValues() ?? [];
+    }
+
+    private function plainBindFailure(): ?int
+    {
+        try {
+            $this->buildClient('tcp')->bindSasl(
+                (new PlainOptions())
+                    ->setUsername(self::USER_DN)
+                    ->setPassword(self::PASSWORD),
+                MechanismName::PLAIN,
             );
 
             return null;

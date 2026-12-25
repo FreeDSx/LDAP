@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
@@ -89,7 +90,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new ServerAuthorization(
             $container->get(AuthSettings::class),
-            $container->get(ServerListenerOptionsInterface::class)->getSaslMechanisms(),
+            $container->get(OfferedSaslMechanisms::class),
         );
     }
 

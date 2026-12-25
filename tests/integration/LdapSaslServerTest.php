@@ -16,7 +16,6 @@ namespace Tests\Integration\FreeDSx\Ldap;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\CramMD5Options;
 use FreeDSx\Sasl\Options\PlainOptions;
@@ -160,19 +159,9 @@ final class LdapSaslServerTest extends ServerTestCase
 
         $this->assertNotNull($rootDse);
 
-        $mechanisms = $rootDse->toArray()['supportedSaslMechanisms'] ?? [];
-
-        $this->assertContains(
-            ServerOptions::SASL_PLAIN,
-            $mechanisms,
-        );
-        $this->assertContains(
-            ServerOptions::SASL_CRAM_MD5,
-            $mechanisms,
-        );
-        $this->assertContains(
-            ServerOptions::SASL_SCRAM_SHA_256,
-            $mechanisms,
+        $this->assertSame(
+            ['PLAIN', 'CRAM-MD5', 'SCRAM-SHA-256'],
+            $rootDse->toArray()['supportedSaslMechanisms'] ?? [],
         );
     }
 }

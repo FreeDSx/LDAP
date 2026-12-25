@@ -15,6 +15,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
@@ -171,11 +172,6 @@ final class LdapPasswordPolicyCommand extends Command
             networkConfig: $network,
             initialSettings: TestServerOptions::withoutPolicy(),
         ))
-            ->setSaslMechanisms(
-                ServerOptions::SASL_PLAIN,
-                ServerOptions::SASL_CRAM_MD5,
-                ServerOptions::SASL_SCRAM_SHA_256,
-            )
             ->setAdministrators(Subject::dn(self::ADMIN_DN))
             ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
@@ -185,9 +181,11 @@ final class LdapPasswordPolicyCommand extends Command
                 ->setManagerPassword(AuthOptionGroup::managerPassword());
         }
 
-        $options->getInitialSettings()->setPasswords(new PasswordSettings(
-            reportAccountLock: $input->getOption('report-account-lock') === true,
-        ));
+        $options->getInitialSettings()
+            ->setAuth(new AuthSettings(saslMechanisms: AuthOptionGroup::SASL_MECHANISMS))
+            ->setPasswords(new PasswordSettings(
+                reportAccountLock: $input->getOption('report-account-lock') === true,
+            ));
         $options->getPasswordConfig()->setStorage(TestServerOptions::cheapHashing());
         $options->setAclRules($options->getAclRules()
             ->append(ControlRule::allow(

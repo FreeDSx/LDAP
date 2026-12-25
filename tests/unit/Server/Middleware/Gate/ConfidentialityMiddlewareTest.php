@@ -29,10 +29,10 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Gate\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
-use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -70,9 +70,9 @@ final class ConfidentialityMiddlewareTest extends TestCase
     {
         return [
             'simple bind' => [new SimpleBindRequest('cn=foo,dc=bar', 'secret')],
-            'sasl plain' => [new SaslBindRequest(ServerOptions::SASL_PLAIN)],
-            'sasl cram-md5' => [new SaslBindRequest(ServerOptions::SASL_CRAM_MD5)],
-            'sasl scram-sha-256' => [new SaslBindRequest(ServerOptions::SASL_SCRAM_SHA_256)],
+            'sasl plain' => [new SaslBindRequest(SaslMechanism::Plain->value)],
+            'sasl cram-md5' => [new SaslBindRequest(SaslMechanism::CramMd5->value)],
+            'sasl scram-sha-256' => [new SaslBindRequest(SaslMechanism::ScramSha256->value)],
         ];
     }
 
@@ -110,7 +110,7 @@ final class ConfidentialityMiddlewareTest extends TestCase
     {
         return [
             'anonymous bind' => [new AnonBindRequest()],
-            'sasl external' => [new SaslBindRequest(ServerOptions::SASL_EXTERNAL)],
+            'sasl external' => [new SaslBindRequest(SaslMechanism::External->value)],
             'search' => [(new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar')],
             'unbind' => [new UnbindRequest()],
         ];

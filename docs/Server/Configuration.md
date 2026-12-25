@@ -88,7 +88,7 @@ LDAP Server Configuration
     * [ReplicationSettings:forwardInterval](#forwardinterval)
     * [ConsumerConfig:setIdleTimeout](#setidletimeout-1)
 * [SASL Options](#sasl-options)
-    * [ServerOptions:setSaslMechanisms](#setsaslmechanisms)
+    * [AuthSettings:saslMechanisms](#saslmechanisms)
     * [ServerOptions:setExternalCredentialMapper](#setexternalcredentialmapper)
 
 The LDAP server is configured through a `ServerOptions` object. The configuration object is passed to the server
@@ -628,6 +628,8 @@ The OpenSSL cipher list (in OpenSSL cipher-string format) offered during the TLS
 
 Whether the server requires and verifies a client certificate (mutual TLS). When enabled, provide the trust anchors via
 `setSslCaCert` so client certificates can be validated.
+
+Clients can then log in with their certificate, as `EXTERNAL` is one of the default [saslMechanisms](#saslmechanisms).
 
 **Default**: `false`
 
@@ -1361,11 +1363,15 @@ freeDSxAuthAllowAnonymous: TRUE
 | `freeDSxAuthRequired`        | [requireAuthentication](#requireauthentication)   |
 | `freeDSxAuthAllowAnonymous`  | [allowAnonymous](#allowanonymous)                 |
 | `freeDSxAuthConfidentiality` | [requireConfidentiality](#requireconfidentiality) |
+| `freeDSxAuthSaslMechanism`   | [saslMechanisms](#saslmechanisms)                 |
 
 The first two hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
 `allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
 `constraintViolation`. A requirement other than `none` is also refused with `constraintViolation` when the listener has
 neither TLS nor a unix socket, since no connection could then satisfy it, the manager's included.
+
+`freeDSxAuthSaslMechanism` holds one value per mechanism. Without any, SASL is off. An unknown mechanism is refused with
+`constraintViolation`.
 
 ### Stored Password Settings
 
@@ -1658,57 +1664,56 @@ event. Independent of `cn=monitor`; either or both can be enabled.
 ## SASL Options
 
 ------------------
-#### setSaslMechanisms
+#### saslMechanisms
 
-The SASL mechanisms the server should support and advertise to clients via the `supportedSaslMechanisms` RootDSE attribute.
-Use the constants defined on `ServerOptions` to specify mechanisms:
+An [`AuthSettings`](#initial-settings) value for the SASL mechanisms the server supports and advertises to clients via
+the `supportedSaslMechanisms` RootDSE attribute.
 
-| Constant                                  | Mechanism             |
-|-------------------------------------------|-----------------------|
-| `ServerOptions::SASL_PLAIN`               | `PLAIN`               |
-| `ServerOptions::SASL_EXTERNAL`            | `EXTERNAL`            |
-| `ServerOptions::SASL_CRAM_MD5`            | `CRAM-MD5`            |
-| `ServerOptions::SASL_SCRAM_SHA_1`         | `SCRAM-SHA-1`         |
-| `ServerOptions::SASL_SCRAM_SHA_224`       | `SCRAM-SHA-224`       |
-| `ServerOptions::SASL_SCRAM_SHA_256`       | `SCRAM-SHA-256`       |
-| `ServerOptions::SASL_SCRAM_SHA_384`       | `SCRAM-SHA-384`       |
-| `ServerOptions::SASL_SCRAM_SHA_512`       | `SCRAM-SHA-512`       |
-| `ServerOptions::SASL_SCRAM_SHA3_512`      | `SCRAM-SHA3-512`      |
+```php
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+
+$auth = new AuthSettings(saslMechanisms: [
+    SaslMechanism::Plain,
+    SaslMechanism::ScramSha256,
+]);
+
+$initialSettings->setAuth($auth);
+```
+
+| Case                          | Mechanism        |
+|-------------------------------|------------------|
+| `SaslMechanism::External`     | `EXTERNAL`       |
+| `SaslMechanism::Plain`        | `PLAIN`          |
+| `SaslMechanism::CramMd5`      | `CRAM-MD5`       |
+| `SaslMechanism::ScramSha1`    | `SCRAM-SHA-1`    |
+| `SaslMechanism::ScramSha224`  | `SCRAM-SHA-224`  |
+| `SaslMechanism::ScramSha256`  | `SCRAM-SHA-256`  |
+| `SaslMechanism::ScramSha384`  | `SCRAM-SHA-384`  |
+| `SaslMechanism::ScramSha512`  | `SCRAM-SHA-512`  |
+| `SaslMechanism::ScramSha3512` | `SCRAM-SHA3-512` |
 
 All mechanisms call `getSaslIdentity()` on `PasswordAuthenticatableInterface`. PLAIN accepts any hash scheme
 supported by `PasswordStorageService`. Challenge mechanisms (CRAM-MD5, SCRAM-*) require a plaintext or recoverable
 password since the digest is computed server-side, though SCRAM-SHA-256 also verifies a stored SCRAM-SHA-256 verifier.
 
-DIGEST-MD5 is not offered, as RFC 6331 moved it to Historic. Use `SASL_SCRAM_SHA_256` instead.
+DIGEST-MD5 is not offered, as RFC 6331 moved it to Historic. Use `SCRAM-SHA-256` instead.
 
 All mechanisms are handled through `PasswordAuthenticatableInterface` — no separate handler interface is required.
 Configure authentication via `setPasswordAuthenticator()` or by implementing `PasswordAuthenticatableInterface`
 on your backend. See [Authentication](General-Usage.md#authentication) for details.
 
-```php
-use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\LdapServer;
-
-$server = new LdapServer(
-    (new ServerOptions($databaseConfig))
-        ->setSaslMechanisms(
-            ServerOptions::SASL_PLAIN,
-            ServerOptions::SASL_SCRAM_SHA_256,
-        )
-);
-```
-
 **Note**: The `PLAIN` mechanism transmits credentials in cleartext. It should only be enabled when the connection is
 protected by TLS (via StartTLS or `setUseSsl`).
 
 **Note**: The `EXTERNAL` mechanism authenticates from the verified TLS client certificate rather than `getSaslIdentity()`.
-It requires a TLS connection **and** client-certificate validation (`setSslValidateCert(true)` with `setSslCaCert()`),
-otherwise the bind is rejected. By default, the certificate subject DN is resolved via the identity resolver chain. You 
-can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
+It is only offered with client-certificate validation on (`setSslValidateCert(true)` with `setSslCaCert()`), and the bind
+is rejected on a connection without TLS. By default, the certificate subject DN is resolved via the identity resolver
+chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
 
 See [SASL Authentication](General-Usage.md#sasl-authentication) for full usage details.
 
-**Default**: `[]` (SASL disabled)
+**Default**: `[SaslMechanism::External]`
 
 ------------------
 #### setExternalCredentialMapper
@@ -1739,8 +1744,7 @@ $mapper = new class implements ExternalCredentialMapperInterface {
     }
 };
 
-$options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL)
-    ->setExternalCredentialMapper($mapper);
+$options->setExternalCredentialMapper($mapper);
 ```
 
 A client may also send an authorization identity (`dn:`/`u:`) in the EXTERNAL credentials to act as a different

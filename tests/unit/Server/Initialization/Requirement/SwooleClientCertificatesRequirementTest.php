@@ -42,16 +42,6 @@ final class SwooleClientCertificatesRequirementTest extends TestCase
         $this->subject->assertMet();
     }
 
-    public function test_the_swoole_runner_is_refused_when_external_sasl_is_offered(): void
-    {
-        $this->options->setSaslMechanisms(ServerOptions::SASL_EXTERNAL);
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The Swoole runner cannot support the EXTERNAL SASL mechanism.');
-
-        $this->subject->assertMet();
-    }
-
     public function test_the_swoole_runner_is_met_without_client_certificates(): void
     {
         $this->expectNotToPerformAssertions();
@@ -59,11 +49,10 @@ final class SwooleClientCertificatesRequirementTest extends TestCase
         $this->subject->assertMet();
     }
 
-    public function test_the_pcntl_runner_is_met_with_client_certificates_and_external_sasl(): void
+    public function test_the_pcntl_runner_is_met_with_client_certificates(): void
     {
         $this->options
             ->setRunnerConfig(RunnerConfig::forPcntl())
-            ->setSaslMechanisms(ServerOptions::SASL_EXTERNAL)
             ->getNetworkConfig()
             ->setSslValidateCert(true);
 

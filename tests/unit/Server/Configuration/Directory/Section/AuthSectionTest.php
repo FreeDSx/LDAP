@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
@@ -53,6 +54,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthRequired',
                 'freeDSxAuthAllowAnonymous',
                 'freeDSxAuthConfidentiality',
+                'freeDSxAuthSaslMechanism',
             ],
             $this->subject->settings(),
         );
@@ -81,6 +83,10 @@ final class AuthSectionTest extends TestCase
             requireAuthentication: false,
             allowAnonymous: true,
             requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+            saslMechanisms: [
+                SaslMechanism::Plain,
+                SaslMechanism::ScramSha256,
+            ],
         ));
 
         self::assertSame(
@@ -88,6 +94,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthRequired' => ['FALSE'],
                 'freeDSxAuthAllowAnonymous' => ['TRUE'],
                 'freeDSxAuthConfidentiality' => ['credentialBind'],
+                'freeDSxAuthSaslMechanism' => ['PLAIN', 'SCRAM-SHA-256'],
             ],
             array_diff_key(
                 $this->subject->seed($options)->toArray(),
@@ -110,6 +117,7 @@ final class AuthSectionTest extends TestCase
             requireAuthentication: false,
             allowAnonymous: true,
             requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+            saslMechanisms: SaslMechanism::cases(),
         ));
 
         self::assertEquals(
@@ -128,21 +136,30 @@ final class AuthSectionTest extends TestCase
                 requireAuthentication: false,
                 allowAnonymous: true,
                 requireConfidentiality: ConfidentialityRequirement::AllOperations,
+                saslMechanisms: [SaslMechanism::CramMd5],
             ),
             $this->subject->settingsOf($this->authEntry([
                 'freeDSxAuthRequired' => ['false'],
                 'freeDSxAuthAllowAnonymous' => ['True'],
                 'freeDSxAuthConfidentiality' => ['ALLOPERATIONS'],
+                'freeDSxAuthSaslMechanism' => ['cram-md5'],
             ])),
         );
     }
 
-    public function test_a_setting_the_entry_does_not_hold_takes_its_default(): void
+    public function test_only_the_sasl_mechanisms_have_no_default_when_the_entry_holds_no_setting(): void
     {
         self::assertEquals(
-            new AuthSettings(),
+            new AuthSettings(saslMechanisms: []),
             $this->subject->settingsOf($this->authEntry([])),
         );
+    }
+
+    public function test_settings_allowing_no_sasl_mechanism_store_none(): void
+    {
+        self::assertNull($this->subject->entryOf(new ServedSettings(
+            auth: new AuthSettings(saslMechanisms: []),
+        ))->get('freeDSxAuthSaslMechanism'));
     }
 
     public function test_a_requirement_the_listener_cannot_satisfy_is_still_read(): void
@@ -189,6 +206,14 @@ final class AuthSectionTest extends TestCase
         yield 'two requirements' => [
             ['freeDSxAuthConfidentiality' => ['none', 'allOperations']],
             'freeDSxAuthConfidentiality',
+        ];
+        yield 'a SASL mechanism the server does not have' => [
+            ['freeDSxAuthSaslMechanism' => ['PLAIN', 'DIGEST-MD5']],
+            'freeDSxAuthSaslMechanism',
+        ];
+        yield 'a channel binding variant' => [
+            ['freeDSxAuthSaslMechanism' => ['SCRAM-SHA-256-PLUS']],
+            'freeDSxAuthSaslMechanism',
         ];
     }
 

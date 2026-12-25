@@ -106,6 +106,39 @@ final class SettingValuesTest extends TestCase
         );
     }
 
+    public function test_every_word_is_returned_as_the_list_spells_it(): void
+    {
+        self::assertSame(
+            ['bind', 'search'],
+            $this->valuesOf(['freeDSxMode' => ['BIND', 'search']])->words(
+                'freeDSxMode',
+                ['search', 'bind', 'add'],
+            ),
+        );
+    }
+
+    public function test_a_setting_the_entry_does_not_hold_has_no_words(): void
+    {
+        self::assertSame(
+            [],
+            $this->valuesOf([])->words(
+                'freeDSxMode',
+                ['search', 'bind'],
+            ),
+        );
+    }
+
+    public function test_an_unknown_word_among_several_is_refused_listing_the_words_they_may_be(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The attribute "freeDSxMode" must hold only values of search, bind or add.');
+
+        $this->valuesOf(['freeDSxMode' => ['bind', 'compare']])->words(
+            'freeDSxMode',
+            ['search', 'bind', 'add'],
+        );
+    }
+
     public function test_a_dn_is_read_as_it_is_stored(): void
     {
         self::assertSame(

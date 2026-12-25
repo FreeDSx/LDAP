@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
@@ -54,6 +55,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -62,7 +64,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\BindToken;
-use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -92,7 +93,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
             credentialPolicy: new NoCredentialPolicyGate(),
-            mechanisms: [ServerOptions::SASL_PLAIN],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::Plain]),
         );
     }
 
@@ -463,7 +464,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
             credentialPolicy: new NoCredentialPolicyGate(),
-            mechanisms: [ServerOptions::SASL_CRAM_MD5],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::CramMd5]),
         );
 
         // Return a real identity so the HMAC callable runs; the client digest is wrong so
@@ -517,7 +518,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
             credentialPolicy: new NoCredentialPolicyGate(),
-            mechanisms: [ServerOptions::SASL_CRAM_MD5],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::CramMd5]),
             policyEnforcer: $enforcer,
         );
         $this->mockAuthenticator
@@ -586,7 +587,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
             credentialPolicy: new NoCredentialPolicyGate(),
-            mechanisms: [ServerOptions::SASL_CRAM_MD5],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::CramMd5]),
             policyEnforcer: $enforcer,
         );
         $this->mockAuthenticator
@@ -632,7 +633,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($this->authzIdResolver()),
             credentialPolicy: new NoCredentialPolicyGate(),
-            mechanisms: [ServerOptions::SASL_CRAM_MD5],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::CramMd5]),
         );
 
         // Only the challenge; the aborting bind is answered where it is dispatched, not refused here.
@@ -727,7 +728,7 @@ final class SaslBindTest extends TestCase
             exchange: $this->makeExchange(),
             authorizer: $this->authorizer($resolver),
             credentialPolicy: $credentialPolicy,
-            mechanisms: [ServerOptions::SASL_PLAIN],
+            mechanisms: new OfferedSaslMechanisms([SaslMechanism::Plain]),
             eventLogger: $eventLogger ?? new EventLogger(null),
             policyEnforcer: $enforcer,
         );

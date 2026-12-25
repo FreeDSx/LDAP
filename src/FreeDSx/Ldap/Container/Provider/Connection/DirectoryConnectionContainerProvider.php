@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\ExternalMechanismOptionsBuilder;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderFactory;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OptionsBuilder\MechanismOptionsBuilderInterface;
+use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslAuthorizer;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\SaslExchange;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\Scram\ScramCredentialChooser;
@@ -78,6 +79,7 @@ use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
+use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
@@ -145,7 +147,7 @@ use FreeDSx\Sasl\Options\SaslOptions;
 use FreeDSx\Sasl\Sasl;
 use FreeDSx\Socket\SocketInterface;
 
-use function in_array;
+use function array_map;
 
 /**
  * Registers the connection-scoped services that compose a directory server's protocol handler.
@@ -556,7 +558,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         $passwordStorage = $container->get(PasswordStorageService::class);
         $scramChooser = $container->get(ScramCredentialChooser::class);
 
-        if (!in_array(ServerOptions::SASL_EXTERNAL, $container->get(ServerOptions::class)->getSaslMechanisms(), true)) {
+        if (!$container->get(OfferedSaslMechanisms::class)->has(SaslMechanism::External->value)) {
             return new MechanismOptionsBuilderFactory(
                 $authenticator,
                 $passwordStorage,
@@ -603,37 +605,21 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
 
     private function makeSaslBind(Container $container): SaslBind
     {
-        $mechanisms = $container->get(ServerOptions::class)->getSaslMechanisms();
+        $mechanisms = $container->get(OfferedSaslMechanisms::class);
 
         return new SaslBind(
             queue: $container->get(ServerQueue::class),
             exchange: $container->get(SaslExchange::class),
             authorizer: $container->get(SaslAuthorizer::class),
             credentialPolicy: $container->get(CredentialPolicyGateInterface::class),
-            sasl: new Sasl(new SaslOptions(supported: $this->parseKnownMechanisms($mechanisms))),
+            sasl: new Sasl(new SaslOptions(supported: array_map(
+                MechanismName::from(...),
+                $mechanisms->names(),
+            ))),
             mechanisms: $mechanisms,
             eventLogger: $container->get(EventLogger::class),
             policyEnforcer: $container->get(SaslBindPolicyEnforcer::class),
         );
-    }
-
-    /**
-     * Converts mechanism name strings into known MechanismName values, discarding unrecognised ones.
-     *
-     * @param string[] $mechanisms
-     * @return MechanismName[]
-     */
-    private function parseKnownMechanisms(array $mechanisms): array
-    {
-        $known = [];
-        foreach ($mechanisms as $name) {
-            $mech = MechanismName::tryFrom($name);
-            if ($mech !== null) {
-                $known[] = $mech;
-            }
-        }
-
-        return $known;
     }
 
     private function makeAuthenticator(Container $container): Authenticator
@@ -643,7 +629,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(AnonymousBind::class),
         ];
 
-        if ($container->get(ServerOptions::class)->getSaslMechanisms() !== []) {
+        if (!$container->get(OfferedSaslMechanisms::class)->isEmpty()) {
             $authenticators[] = $container->get(SaslBind::class);
         }
 
