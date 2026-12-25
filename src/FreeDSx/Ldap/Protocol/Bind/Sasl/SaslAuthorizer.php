@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\SaslContext;
 
 /**
@@ -46,8 +47,12 @@ readonly class SaslAuthorizer
     public function authorize(
         SaslContext $context,
         BindToken $authenticated,
+        MechanismName $mechanism,
     ): AuthenticatedTokenInterface {
-        $bound = $this->nodes->elevate($this->manager->elevate($authenticated));
+        $bound = $this->nodes->elevate(
+            $this->manager->elevate($authenticated),
+            $mechanism,
+        );
         $rawAuthzId = $this->requestedAuthzId(
             $context->getAuthzId(),
             $bound->getUsername(),

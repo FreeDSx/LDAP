@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -61,6 +62,33 @@ trait ReplicaSharedConfigurationTestsTrait
                     ?->get('entryUUID')?->firstValue(),
                 self::SHARED_SECTIONS,
             ),
+        );
+    }
+
+    public function test_the_provider_keeps_the_mechanism_its_replica_binds_with_and_the_replica_drops_another(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--secure-upstream',
+                '--scram-bind',
+            ],
+        );
+        $this->waitForReplicaServing();
+
+        $refusedCode = $this->turnOffOnProvider('SCRAM-SHA-256');
+        $offeredBefore = $this->replicaOffersPlain();
+        $acceptedCode = $this->turnOffOnProvider('PLAIN');
+
+        self::assertSame(
+            [ResultCode::UNWILLING_TO_PERFORM, true, null, true],
+            [
+                $refusedCode,
+                $offeredBefore,
+                $acceptedCode,
+                $this->pollUntil(fn(): bool => !$this->replicaOffersPlain()),
+            ],
         );
     }
 
@@ -312,6 +340,42 @@ trait ReplicaSharedConfigurationTestsTrait
                 '4321',
             ),
         )));
+    }
+
+    /**
+     * @return ?int the result code it was refused with, or null when it was accepted
+     */
+    private function turnOffOnProvider(string $mechanism): ?int
+    {
+        return $this->asProviderManager(static function (LdapClient $manager) use ($mechanism): ?int {
+            try {
+                $manager->sendAndReceive(Operations::modify(
+                    ConfigDn::Auth->value,
+                    Change::delete(
+                        'freeDSxAuthSaslMechanism',
+                        $mechanism,
+                    ),
+                ));
+
+                return null;
+            } catch (OperationException $e) {
+                return $e->getCode();
+            }
+        });
+    }
+
+    private function replicaOffersPlain(): bool
+    {
+        $client = $this->buildClient('tcp');
+
+        try {
+            return $client->read(
+                '',
+                ['supportedSaslMechanisms'],
+            )?->get('supportedSaslMechanisms')?->has('PLAIN') === true;
+        } finally {
+            $client->unbind();
+        }
     }
 
     private function anonymousBindResult(): int

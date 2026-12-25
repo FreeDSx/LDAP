@@ -38,6 +38,11 @@ readonly class NodeEntry
      */
     public const ATTRIBUTE_ROTATION_REQUESTED = 'freeDSxNodeRotationRequested';
 
+    /**
+     * The SASL mechanism the node last bound with, absent after a simple bind.
+     */
+    public const ATTRIBUTE_BIND_MECHANISM = 'freeDSxNodeBindMechanism';
+
     public const ATTRIBUTE_ALLOW_GROUP = 'freeDSxCredentialAllowGroup';
 
     public const ATTRIBUTE_ALLOW_SUBTREE = 'freeDSxCredentialAllowSubtree';

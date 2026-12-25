@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -135,6 +136,7 @@ final class ManagerRecoverySqliteTest extends TestCase
                     $container->get(NodeIdentities::class),
                     $container->get(AttributeTypeSpelling::class),
                     NodeFixture::admission(),
+                    $container->get(NodeBindMechanismRecorder::class),
                 ),
             ))->authenticate(
                 ConfigDn::Manager->value,

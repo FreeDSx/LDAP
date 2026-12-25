@@ -30,14 +30,17 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use FreeDSx\Ldap\Server\Token\NodeToken;
+use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\SaslContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -93,6 +96,7 @@ final class SaslAuthorizerTest extends TestCase
                 NodeFixture::identities($entries),
                 $spelling,
                 NodeFixture::admission(),
+                new NodeBindMechanismRecorder($this->createStub(WriteHandlerInterface::class)),
             ),
         );
         $this->authenticated = BindToken::fromSasl(
@@ -126,6 +130,7 @@ final class SaslAuthorizerTest extends TestCase
             $this->subject->authorize(
                 $this->contextWith($authzId),
                 $this->authenticated,
+                MechanismName::PLAIN,
             ),
         );
     }
@@ -142,6 +147,7 @@ final class SaslAuthorizerTest extends TestCase
         $token = $this->subject->authorize(
             $this->contextWith('dn:' . self::ALICE_DN),
             $this->authenticated,
+            MechanismName::PLAIN,
         );
 
         self::assertSame(
@@ -172,6 +178,7 @@ final class SaslAuthorizerTest extends TestCase
             $this->subject->authorize(
                 $this->contextWith($authzId),
                 $this->authenticated,
+                MechanismName::PLAIN,
             );
             self::fail('Expected an OperationException.');
         } catch (OperationException $e) {
@@ -192,6 +199,7 @@ final class SaslAuthorizerTest extends TestCase
                     ConfigDn::Manager->value,
                     ConfigDn::Manager->dn(),
                 ),
+                MechanismName::PLAIN,
             ),
         );
     }
@@ -211,6 +219,7 @@ final class SaslAuthorizerTest extends TestCase
         $this->subject->authorize(
             $this->contextWith('dn:' . ConfigDn::Manager->value),
             $this->authenticated,
+            MechanismName::PLAIN,
         );
     }
 
@@ -224,6 +233,7 @@ final class SaslAuthorizerTest extends TestCase
                     self::NODE_DN,
                     new Dn(self::NODE_DN),
                 ),
+                MechanismName::PLAIN,
             ),
         );
     }
@@ -246,6 +256,7 @@ final class SaslAuthorizerTest extends TestCase
                 self::NODE_DN,
                 new Dn(self::NODE_DN),
             ),
+            MechanismName::PLAIN,
         );
     }
 
@@ -267,6 +278,7 @@ final class SaslAuthorizerTest extends TestCase
         $this->subject->authorize(
             $this->contextWith('dn:' . self::ALICE_DN),
             $this->authenticated,
+            MechanismName::PLAIN,
         );
     }
 

@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filter\FilterAttributes;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 use FreeDSx\Ldap\Server\Token\NodeToken;
@@ -43,6 +44,11 @@ use function strtolower;
  */
 readonly class NodeWithholding
 {
+    private const BIND_STATE = [
+        ...UserPasswordState::RECORDED_BY_BIND,
+        NodeEntry::ATTRIBUTE_BIND_MECHANISM,
+    ];
+
     private const CREDENTIALS = [
         AttributeTypeOid::NAME_USER_PASSWORD,
         PasswordPolicyOid::NAME_PWD_HISTORY,
@@ -63,9 +69,9 @@ readonly class NodeWithholding
     public function __construct()
     {
         $this->nodes = ConfigDn::Nodes->dn();
-        $this->bindState = self::namesOf(UserPasswordState::RECORDED_BY_BIND);
+        $this->bindState = self::namesOf(self::BIND_STATE);
         $this->bindStateAndCredentials = self::namesOf([
-            ...UserPasswordState::RECORDED_BY_BIND,
+            ...self::BIND_STATE,
             ...self::CREDENTIALS,
         ]);
     }

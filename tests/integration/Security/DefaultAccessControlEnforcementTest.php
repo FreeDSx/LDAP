@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -110,6 +111,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
                 $container->get(NodeIdentities::class),
                 $container->get(AttributeTypeSpelling::class),
                 NodeFixture::admission(),
+                $container->get(NodeBindMechanismRecorder::class),
             ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(

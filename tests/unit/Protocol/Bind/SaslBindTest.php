@@ -55,6 +55,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -695,6 +697,7 @@ final class SaslBindTest extends TestCase
                 NodeFixture::identities($this->createStub(ReadEntryInterface::class)),
                 new AttributeTypeSpelling(SchemaResource::Core->load()),
                 NodeFixture::admission(),
+                new NodeBindMechanismRecorder($this->createStub(WriteHandlerInterface::class)),
             ),
         );
     }

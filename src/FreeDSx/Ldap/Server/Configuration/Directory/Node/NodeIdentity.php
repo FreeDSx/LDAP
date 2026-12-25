@@ -36,6 +36,7 @@ readonly class NodeIdentity
         public NodeId $id,
         public NodeRole $role,
         private string $credentialDigest,
+        public ?string $bindMechanism,
     ) {}
 
     /**
@@ -57,6 +58,7 @@ readonly class NodeIdentity
                 $uuid,
                 $entry,
             ),
+            $entry->get(NodeEntry::ATTRIBUTE_BIND_MECHANISM)?->firstValue(),
         );
     }
 

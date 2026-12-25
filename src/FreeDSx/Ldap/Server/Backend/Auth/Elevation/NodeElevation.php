@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\NodeToken;
+use FreeDSx\Sasl\Mechanism\MechanismName;
 use Throwable;
 
 use function strlen;
@@ -43,6 +45,7 @@ readonly class NodeElevation
         private NodeIdentities $identities,
         private AttributeTypeSpelling $spelling,
         private NodeAdmission $admission,
+        private NodeBindMechanismRecorder $mechanisms,
         private EventLogger $events = new EventLogger(null),
     ) {}
 
@@ -50,19 +53,24 @@ readonly class NodeElevation
      * @template T of AuthenticatedTokenInterface
      *
      * @param T $token
+     * @param ?MechanismName $mechanism The SASL mechanism it authenticated with, null for a simple bind.
      * @return T|NodeToken
      *
      * @throws OperationException
      */
-    public function elevate(AuthenticatedTokenInterface $token): AuthenticatedTokenInterface
-    {
+    public function elevate(
+        AuthenticatedTokenInterface $token,
+        ?MechanismName $mechanism,
+    ): AuthenticatedTokenInterface {
         // An identity acting for another was authorized, not authenticated, as the one it names.
         if ($token->getAuthorizingDn() !== null || !$this->isNode($token->getResolvedDn())) {
             return $token;
         }
+        $dn = $this->spelling->dn($token->getResolvedDn());
+
         try {
             $this->admission->assertAdmits();
-            $node = $this->identities->find($this->spelling->dn($token->getResolvedDn()));
+            $node = $this->identities->find($dn);
         } catch (NodeRefusedException $e) {
             $this->refuse(
                 $token->getResolvedDn()->toString(),
@@ -70,6 +78,11 @@ readonly class NodeElevation
                 $token,
             );
         }
+        $this->mechanisms->record(
+            $dn,
+            $node,
+            $mechanism,
+        );
 
         return NodeToken::of(
             $token,

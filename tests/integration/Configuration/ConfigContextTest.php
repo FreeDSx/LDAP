@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -125,6 +126,7 @@ final class ConfigContextTest extends TestCase
                 $this->graph->get(NodeIdentities::class),
                 $this->graph->get(AttributeTypeSpelling::class),
                 NodeFixture::admission(),
+                $this->graph->get(NodeBindMechanismRecorder::class),
             ),
         );
 

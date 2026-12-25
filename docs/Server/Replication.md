@@ -279,6 +279,10 @@ $options = new ServerOptions(
 The base DN on the primary `ClientOptions` is the subtree the replica mirrors, and must fall within what the provider
 lets the node sync. A replica can bind with SCRAM-SHA-256 instead when the provider offers it.
 
+The provider keeps the SASL mechanism a replica last bound with in its node's `freeDSxNodeBindMechanism`, and refuses to
+remove that mechanism from the [allowed ones](Configuration.md#stored-auth-settings) with `unwillingToPerform`. First
+change how the replica binds, or remove its registration.
+
 ### Requirements
 
 A replica refuses to start unless:

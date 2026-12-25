@@ -255,6 +255,7 @@ class SaslBind implements BindInterface
                 $result->getContext(),
                 $username,
                 $resolvedDn,
+                $mechName,
             );
         } catch (AnswerableExceptionInterface $e) {
             throw $this->answerOn(
@@ -290,6 +291,7 @@ class SaslBind implements BindInterface
         SaslContext $context,
         string $username,
         Dn $resolvedDn,
+        MechanismName $mechName,
     ): AuthenticatedTokenInterface {
         // A mechanism of its own may admit a name the resolver refused, decided before any success is recorded.
         if ($this->credentialPolicy->refuses($resolvedDn)) {
@@ -312,6 +314,7 @@ class SaslBind implements BindInterface
                 $username,
                 $resolvedDn,
             ),
+            $mechName,
         );
         if ($attempt !== null) {
             $this->policyEnforcer?->recordSuccess($attempt);

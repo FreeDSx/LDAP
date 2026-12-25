@@ -204,6 +204,13 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
+    /**
+     * @template T
+     *
+     * @param callable(LdapClient): T $work
+     *
+     * @return T
+     */
     private function asProviderManager(callable $work): mixed
     {
         $manager = $this->providerClient();

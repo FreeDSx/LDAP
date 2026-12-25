@@ -251,6 +251,7 @@ final class NodeWithholdingTest extends TestCase
                 'pwdAccountLockedTime' => '20261212000000Z',
                 'pwdGraceUseTime' => '20261212000000Z',
                 'pwdLastSuccess' => '20261212000000Z',
+                'freeDSxNodeBindMechanism' => 'SCRAM-SHA-256',
             ],
         );
     }

@@ -61,6 +61,7 @@ readonly class EntryMutation
         // Read first, since applying the changes alters the entry in place.
         $passwordsBefore = $this->password->valuesOf($entry);
         $sizeBefore = $this->entrySize->sizeOf($entry);
+        $mechanismsBefore = $this->serverOwned->mechanismsAllowedBy($entry);
         $deletes = $this->password->resolveDeletes(
             $command,
             $passwordsBefore,
@@ -88,6 +89,7 @@ readonly class EntryMutation
         $this->serverOwned->applyTo(
             $updated,
             array_values($resolved->changes),
+            $mechanismsBefore,
         );
         $this->operationalAttrs->applyForModify(
             $updated,
