@@ -15,6 +15,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -184,9 +185,10 @@ final class LdapPasswordPolicyCommand extends Command
                 ->setManagerPassword(AuthOptionGroup::managerPassword());
         }
 
-        $options->getPasswordConfig()
-            ->setReportAccountLock($input->getOption('report-account-lock') === true)
-            ->setStorage(TestServerOptions::cheapHashing());
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(
+            reportAccountLock: $input->getOption('report-account-lock') === true,
+        ));
+        $options->getPasswordConfig()->setStorage(TestServerOptions::cheapHashing());
         $options->setAclRules($options->getAclRules()
             ->append(ControlRule::allow(
                 Subject::dn(self::RESET_PROXY_DN),

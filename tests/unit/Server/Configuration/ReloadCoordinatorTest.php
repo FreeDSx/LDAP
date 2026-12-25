@@ -141,15 +141,16 @@ final class ReloadCoordinatorTest extends TestCase
         self::assertNull($result);
     }
 
-    public function test_a_failed_reload_leaves_the_running_password_settings_as_they_were(): void
+    public function test_a_failed_reload_leaves_the_running_settings_as_they_were(): void
     {
         $current = TestServerOptions::defaults();
+        $maxConnections = $current->getNetworkConfig()->getMaxConnections();
         $reloader = $this->createMock(ConfigReloaderInterface::class);
         $reloader
             ->method('reload')
             ->willReturnCallback(static function (ServerOptions $running): ServerOptions {
-                (clone $running)->getPasswordConfig()
-                    ->setAllowPreHashedPasswords(true);
+                (clone $running)->getNetworkConfig()
+                    ->setMaxConnections(5);
 
                 throw new RuntimeException('Bad configuration.');
             });
@@ -160,8 +161,8 @@ final class ReloadCoordinatorTest extends TestCase
         );
 
         self::assertSame(
-            [null, false],
-            [$result, $current->getPasswordConfig()->isAllowPreHashedPasswords()],
+            [null, $maxConnections],
+            [$result, $current->getNetworkConfig()->getMaxConnections()],
         );
     }
 

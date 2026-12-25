@@ -14,16 +14,15 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Config\PasswordConfig;
 
 /**
  * How passwords may be written and what a bind records and reports.
  *
- * @internal
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class PasswordSettings
+final readonly class PasswordSettings
 {
     /**
      * @param positive-int $maxPasswordValues
@@ -32,10 +31,10 @@ readonly class PasswordSettings
      * @throws InvalidArgumentException when the value limit is below 1 or the precision is negative
      */
     public function __construct(
-        private bool $allowPreHashedPasswords = PasswordConfig::DEFAULT_ALLOW_PRE_HASHED_PASSWORDS,
-        private bool $reportAccountLock = PasswordConfig::DEFAULT_REPORT_ACCOUNT_LOCK,
-        private int $maxPasswordValues = PasswordConfig::DEFAULT_MAX_PASSWORD_VALUES,
-        private int $lastSuccessPrecision = PasswordConfig::DEFAULT_LAST_SUCCESS_PRECISION,
+        private bool $allowPreHashedPasswords = false,
+        private bool $reportAccountLock = false,
+        private int $maxPasswordValues = 1,
+        private int $lastSuccessPrecision = 60,
     ) {
         if ($maxPasswordValues < 1) {
             throw new InvalidArgumentException('The password value limit must be at least 1.');

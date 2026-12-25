@@ -29,7 +29,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\ServerOptions;
 use Generator;
@@ -198,7 +198,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_inexact_filter_trips_the_lookthrough_limit(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
+            self::sqliteWith(new SearchLimitSettings(maxSearchLookthrough: 2)),
             ...$this->namedEntries(['Ann', 'Bob', 'Cyd']),
         );
 
@@ -216,7 +216,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_exact_filter_within_the_lookthrough_limit_returns_every_match(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 5)),
+            self::sqliteWith(new SearchLimitSettings(maxSearchLookthrough: 5)),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute('st', 'dup'),
@@ -237,7 +237,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_an_exact_filter_trips_the_lookthrough_limit(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 2)),
+            self::sqliteWith(new SearchLimitSettings(maxSearchLookthrough: 2)),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute('st', 'dup'),
@@ -453,7 +453,7 @@ final class StorageReadBackendTest extends TestCase
     public function test_a_server_wide_linked_value_cap_bounds_what_a_search_returns(): void
     {
         $backend = $this->seededBackend(
-            TestServerOptions::sqlite()->setSearchLimitsConfig(new SearchLimitsConfig(maxLinkedValues: 1)),
+            self::sqliteWith(new SearchLimitSettings(maxLinkedValues: 1)),
             ...$this->namedEntries([]),
             ...self::groupOfThree(),
         );
@@ -614,9 +614,7 @@ final class StorageReadBackendTest extends TestCase
     private function duplicatesBackend(int $lookthrough): StorageReadBackend
     {
         return $this->seededBackend(
-            TestServerOptions::sqlite()->setSearchLimitsConfig(
-                new SearchLimitsConfig(maxSearchLookthrough: $lookthrough),
-            ),
+            self::sqliteWith(new SearchLimitSettings(maxSearchLookthrough: $lookthrough)),
             ...$this->namedEntries(
                 ['Ann', 'Bob', 'Cyd', 'Dan', 'Eve'],
                 new Attribute(
@@ -625,6 +623,14 @@ final class StorageReadBackendTest extends TestCase
                 ),
             ),
         );
+    }
+
+    private static function sqliteWith(SearchLimitSettings $limits): ServerOptions
+    {
+        $options = TestServerOptions::sqlite();
+        $options->getInitialSettings()->setSearchLimits($limits);
+
+        return $options;
     }
 
     private function duplicatesSearch(): SearchRequest

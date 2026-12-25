@@ -108,7 +108,9 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         }
 
         if ($flag === 'advertise-search-size') {
-            return $reloaded->setDseAltServer(self::altServerFor($current->getSearchLimitsConfig()->getMaxSearchSize()));
+            return $reloaded->setDseAltServer(self::altServerFor(
+                $current->getInitialSettings()->getSearchLimits()->getMaxSearchSize(),
+            ));
         }
 
         if ($flag === 'more-server-memory') {

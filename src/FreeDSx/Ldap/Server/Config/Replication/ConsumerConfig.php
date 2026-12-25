@@ -34,16 +34,9 @@ use FreeDSx\Ldap\Server\Config\ReconnectBackoff;
 final class ConsumerConfig
 {
     /**
-     * Seconds between drains of the queue forwarding local bind state to the primary.
-     */
-    public const DEFAULT_FORWARD_INTERVAL = 5.0;
-
-    /**
      * Seconds the replica waits to hear anything from the primary before it reconnects.
      */
     public const DEFAULT_IDLE_TIMEOUT = 60;
-
-    private float $forwardInterval = self::DEFAULT_FORWARD_INTERVAL;
 
     private int $idleTimeout = self::DEFAULT_IDLE_TIMEOUT;
 
@@ -108,28 +101,6 @@ final class ConsumerConfig
     public function setRequireUpstreamConfidentiality(bool $requireUpstreamConfidentiality): self
     {
         $this->requireUpstreamConfidentiality = $requireUpstreamConfidentiality;
-
-        return $this;
-    }
-
-    /**
-     * How long queued bind state waits before the next attempt to forward it to the primary.
-     */
-    public function getForwardInterval(): float
-    {
-        return $this->forwardInterval;
-    }
-
-    /**
-     * @throws InvalidArgumentException when the interval is not positive, which would drain without pause.
-     */
-    public function setForwardInterval(float $forwardInterval): self
-    {
-        if ($forwardInterval <= 0) {
-            throw new InvalidArgumentException('The forward interval must be greater than zero.');
-        }
-
-        $this->forwardInterval = $forwardInterval;
 
         return $this;
     }

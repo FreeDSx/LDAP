@@ -13,10 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
@@ -36,76 +33,24 @@ final class ServedSettingsTest extends TestCase
         );
     }
 
-    public function test_every_configured_setting_is_held(): void
+    public function test_every_group_of_the_initial_settings_is_held(): void
     {
-        $options = TestServerOptions::provider()
-            ->setRequireAuthentication(false)
-            ->setAllowAnonymous(true)
-            ->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind)
-            ->setSearchLimitsConfig(new SearchLimitsConfig(
-                maxSearchSize: 1,
-                maxSearchTimeLimit: 2,
-                maxSearchPageSize: 3,
-                maxSearchLookthrough: 4,
-                maxSearchPagedLookthrough: 5,
-                maxSearchVlvLookthrough: 6,
-                maxPagingSessions: 7,
-                maxLinkedValues: 8,
-            ))
-            ->setChangeJournalConfig(new ChangeJournalConfig(new RetentionPolicy(maxRecords: 100)));
-        $options->getPasswordConfig()
-            ->setAllowPreHashedPasswords(true)
-            ->setReportAccountLock(true)
-            ->setMaxPasswordValues(3)
-            ->setLastSuccessPrecision(300);
-        $options->getReplicationConfig()
-            ->getProvider()
-            ?->setPollInterval(0.05)
-            ->setRequireConfidentiality(false);
+        $settings = new ServedSettings(
+            auth: new AuthSettings(allowAnonymous: true),
+            passwords: new PasswordSettings(maxPasswordValues: 3),
+            searchLimits: new SearchLimitSettings(maxSearchSize: 1),
+            replication: new ReplicationSettings(pollInterval: 0.05),
+        );
+        $options = TestServerOptions::defaults()->setInitialSettings(new InitialSettings(
+            auth: $settings->auth,
+            passwords: $settings->passwords,
+            searchLimits: $settings->searchLimits,
+            replication: $settings->replication,
+        ));
 
         self::assertEquals(
-            new ServedSettings(
-                auth: new AuthSettings(
-                    requireAuthentication: false,
-                    allowAnonymous: true,
-                    requireConfidentiality: ConfidentialityRequirement::CredentialBind,
-                ),
-                passwords: new PasswordSettings(
-                    allowPreHashedPasswords: true,
-                    reportAccountLock: true,
-                    maxPasswordValues: 3,
-                    lastSuccessPrecision: 300,
-                ),
-                searchLimits: new SearchLimitSettings(
-                    maxSearchSize: 1,
-                    maxSearchTimeLimit: 2,
-                    maxSearchPageSize: 3,
-                    maxSearchLookthrough: 4,
-                    maxSearchPagedLookthrough: 5,
-                    maxSearchVlvLookthrough: 6,
-                    maxPagingSessions: 7,
-                    maxLinkedValues: 8,
-                ),
-                replication: new ReplicationSettings(
-                    requireConfidentiality: false,
-                    pollInterval: 0.05,
-                    retention: new RetentionPolicy(maxRecords: 100),
-                ),
-            ),
+            $settings,
             ServedSettings::ofOptions($options),
-        );
-    }
-
-    public function test_a_replica_holds_its_configured_forward_interval(): void
-    {
-        $options = TestServerOptions::defaults()->setReplicationConfig(TestServerOptions::replicaRole());
-        $options->getConsumerConfig()?->setForwardInterval(0.25);
-
-        self::assertSame(
-            0.25,
-            ServedSettings::ofOptions($options)
-                ->replication
-                ->getForwardInterval(),
         );
     }
 

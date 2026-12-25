@@ -51,7 +51,7 @@ final class ReplayOptions
     }
 
     /**
-     * Replays under the configured options alone, for repairing a stored setting the server cannot read.
+     * Replays under the initial settings alone, for repairing a stored setting the server cannot read.
      */
     public function setIgnoreStoredSettings(bool $ignoreStoredSettings): self
     {

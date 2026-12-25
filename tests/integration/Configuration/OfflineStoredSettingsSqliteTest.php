@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -273,7 +274,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
                 names: [AttributeTypeOid::NAME_USER_PASSWORD],
                 extensions: [AttributeType::EXTENSION_MAX_VALUES => ['2']],
             )));
-        $options->getPasswordConfig()->setMaxPasswordValues($maxPasswordValues);
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(maxPasswordValues: $maxPasswordValues));
 
         return $options;
     }

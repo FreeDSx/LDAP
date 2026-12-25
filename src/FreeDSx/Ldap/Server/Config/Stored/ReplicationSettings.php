@@ -15,25 +15,25 @@ namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 
 /**
- * The replication settings every node of a topology adopts from its stored cn=replication entry.
+ * The replication settings every node of a topology shares, and how long changes are kept in the journal.
  *
- * @internal
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ReplicationSettings
+final readonly class ReplicationSettings
 {
+    public const DEFAULT_POLL_INTERVAL = 1.0;
+
     /**
      * @throws InvalidArgumentException when an interval is not positive, which would run its task without pause
      */
     public function __construct(
-        private bool $requireConfidentiality = ProviderConfig::DEFAULT_REQUIRE_CONFIDENTIALITY,
-        private float $pollInterval = ProviderConfig::DEFAULT_POLL_INTERVAL,
-        private float $forwardInterval = ConsumerConfig::DEFAULT_FORWARD_INTERVAL,
+        private bool $requireConfidentiality = true,
+        private float $pollInterval = self::DEFAULT_POLL_INTERVAL,
+        private float $forwardInterval = 5.0,
         private RetentionPolicy $retention = new RetentionPolicy(),
     ) {
         if ($pollInterval <= 0) {
@@ -68,6 +68,9 @@ readonly class ReplicationSettings
         return $this->forwardInterval;
     }
 
+    /**
+     * How long a recorded change is kept before it is purged.
+     */
     public function getRetention(): RetentionPolicy
     {
         return $this->retention;

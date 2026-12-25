@@ -94,13 +94,16 @@ final class SystemPolicyEntryTest extends TestCase
     {
         $options = TestServerOptions::defaults();
 
-        self::assertFalse($this->subject->isOverridden(
-            $this->subject->seed($options)->set(
-                'pwdLockout',
-                'TRUE',
+        self::assertSame(
+            [],
+            $this->subject->overridden(
+                $this->subject->seed($options)->set(
+                    'pwdLockout',
+                    'TRUE',
+                ),
+                $options,
             ),
-            $options,
-        ));
+        );
     }
 
     public function test_a_change_that_leaves_no_usable_policy_is_refused(): void

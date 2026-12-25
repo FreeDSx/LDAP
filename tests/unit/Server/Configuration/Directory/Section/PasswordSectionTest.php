@@ -105,11 +105,12 @@ final class PasswordSectionTest extends TestCase
     public function test_the_seed_holds_every_configured_setting(): void
     {
         $options = TestServerOptions::defaults();
-        $options->getPasswordConfig()
-            ->setAllowPreHashedPasswords(true)
-            ->setReportAccountLock(true)
-            ->setMaxPasswordValues(3)
-            ->setLastSuccessPrecision(300);
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(
+            allowPreHashedPasswords: true,
+            reportAccountLock: true,
+            maxPasswordValues: 3,
+            lastSuccessPrecision: 300,
+        ));
 
         self::assertSame(
             [

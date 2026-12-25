@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
-use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
@@ -28,51 +27,6 @@ final class PasswordConfigTest extends TestCase
     protected function setUp(): void
     {
         $this->subject = new PasswordConfig();
-    }
-
-    public function test_a_password_value_limit_below_one_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        // @phpstan-ignore argument.type
-        $this->subject->setMaxPasswordValues(0);
-    }
-
-    public function test_an_account_lock_is_not_reported_by_default(): void
-    {
-        self::assertFalse($this->subject->isReportAccountLock());
-    }
-
-    public function test_reporting_an_account_lock_is_round_tripped(): void
-    {
-        $this->subject->setReportAccountLock(true);
-
-        self::assertTrue($this->subject->isReportAccountLock());
-    }
-
-    public function test_the_last_success_is_stamped_to_a_minute_by_default(): void
-    {
-        self::assertSame(
-            60,
-            $this->subject->getLastSuccessPrecision(),
-        );
-    }
-
-    public function test_setting_the_last_success_precision_is_round_tripped(): void
-    {
-        $this->subject->setLastSuccessPrecision(0);
-
-        self::assertSame(
-            0,
-            $this->subject->getLastSuccessPrecision(),
-        );
-    }
-
-    public function test_a_negative_last_success_precision_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        $this->subject->setLastSuccessPrecision(-1);
     }
 
     public function test_new_passwords_are_hashed_with_argon2id_at_7_mib_and_five_passes_by_default(): void

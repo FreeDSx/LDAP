@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
@@ -61,7 +60,7 @@ final class SearchLimitsSectionTest extends TestCase
 
     public function test_every_setting_the_seed_stores_is_one_of_its_settings(): void
     {
-        $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig(
+        $seed = $this->subject->seed($this->optionsWith(new SearchLimitSettings(
             maxSearchSize: 1,
             maxSearchTimeLimit: 2,
             maxSearchPageSize: 3,
@@ -86,7 +85,7 @@ final class SearchLimitsSectionTest extends TestCase
 
     public function test_the_seed_holds_every_configured_cap(): void
     {
-        $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig(
+        $seed = $this->subject->seed($this->optionsWith(new SearchLimitSettings(
             maxSearchSize: 1,
             maxSearchTimeLimit: 2,
             maxSearchPageSize: 3,
@@ -117,7 +116,7 @@ final class SearchLimitsSectionTest extends TestCase
 
     public function test_the_seed_leaves_out_a_link_cap_that_keeps_the_default_bound(): void
     {
-        $seed = $this->subject->seed($this->optionsWith(new SearchLimitsConfig()));
+        $seed = $this->subject->seed(TestServerOptions::defaults());
 
         self::assertFalse($seed->has('freeDSxLimitLinkedValues'));
     }
@@ -126,7 +125,7 @@ final class SearchLimitsSectionTest extends TestCase
     {
         self::assertSame(
             ['top', 'freeDSxServerConfig', 'freeDSxLimits'],
-            $this->subject->seed($this->optionsWith(new SearchLimitsConfig()))->get('objectClass')?->getValues(),
+            $this->subject->seed(TestServerOptions::defaults())->get('objectClass')?->getValues(),
         );
     }
 
@@ -228,9 +227,12 @@ final class SearchLimitsSectionTest extends TestCase
         ]));
     }
 
-    private function optionsWith(SearchLimitsConfig $limits): ServerOptions
+    private function optionsWith(SearchLimitSettings $limits): ServerOptions
     {
-        return TestServerOptions::defaults()->setSearchLimitsConfig($limits);
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setSearchLimits($limits);
+
+        return $options;
     }
 
     /**

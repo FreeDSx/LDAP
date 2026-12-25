@@ -20,8 +20,9 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
@@ -75,10 +76,10 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
 
     public function test_a_setting_an_older_version_never_stored_is_stored_on_the_next_start(): void
     {
-        $this->start(new SearchLimitsConfig());
+        $this->start(new SearchLimitSettings());
         $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
 
-        $this->start(new SearchLimitsConfig(maxSearchTimeLimit: 42));
+        $this->start(new SearchLimitSettings(maxSearchTimeLimit: 42));
 
         self::assertSame(
             '42',
@@ -91,16 +92,16 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
 
     public function test_a_setting_the_manager_set_and_removed_stays_removed_once_a_value_is_configured(): void
     {
-        $this->start(new SearchLimitsConfig());
-        (new LdapServer($this->options(new SearchLimitsConfig())))
+        $this->start(new SearchLimitSettings());
+        (new LdapServer($this->options(new SearchLimitSettings())))
             ->applyChanges(new StringLdifLoader(self::SET_THEN_REMOVE_LINKED_VALUES));
 
-        $this->start(new SearchLimitsConfig(maxLinkedValues: 50));
+        $this->start(new SearchLimitSettings(maxLinkedValues: 50));
 
         self::assertFalse($this->storedLimits()->has('freeDSxLimitLinkedValues'));
     }
 
-    private function start(SearchLimitsConfig $limits): void
+    private function start(SearchLimitSettings $limits): void
     {
         Container::forServer($this->options($limits))
             ->get(DirectoryPreparationInterface::class)
@@ -112,7 +113,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
      */
     private function leaveAsAnOlderVersionWould(string $setting): void
     {
-        $container = Container::forServer($this->options(new SearchLimitsConfig()));
+        $container = Container::forServer($this->options(new SearchLimitSettings()));
         $container->get(WriteEntryInterface::class)->store($this->storedLimits()
             ->reset($setting)
             ->remove(
@@ -123,15 +124,17 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
 
     private function storedLimits(): Entry
     {
-        return Container::forServer($this->options(new SearchLimitsConfig()))
+        return Container::forServer($this->options(new SearchLimitSettings()))
             ->get(ReadEntryInterface::class)
             ->find(ConfigDn::Limits->dn()->normalize())
             ?? throw new RuntimeException('The search limits entry is not stored.');
     }
 
-    private function options(SearchLimitsConfig $limits): ServerOptions
+    private function options(SearchLimitSettings $limits): ServerOptions
     {
-        return (new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path))))
-            ->setSearchLimitsConfig($limits);
+        return new ServerOptions(
+            TestServerOptions::database(PdoConfig::forSqlite($this->path)),
+            initialSettings: new InitialSettings(searchLimits: $limits),
+        );
     }
 }

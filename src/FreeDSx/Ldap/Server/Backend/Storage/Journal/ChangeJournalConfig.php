@@ -26,8 +26,5 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditSinkInterface;
  */
 final readonly class ChangeJournalConfig
 {
-    public function __construct(
-        public RetentionPolicy $retention = new RetentionPolicy(),
-        public ?AuditSinkInterface $auditSink = null,
-    ) {}
+    public function __construct(public ?AuditSinkInterface $auditSink = null) {}
 }

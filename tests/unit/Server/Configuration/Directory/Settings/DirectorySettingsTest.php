@@ -16,12 +16,13 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SearchLimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -44,7 +45,7 @@ final class DirectorySettingsTest extends TestCase
     public function test_a_stored_section_takes_the_place_of_the_configured_one(): void
     {
         $this->storeMaxSearchSize('4');
-        $options = TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 9));
+        $options = self::optionsWithMaxSearchSize(9);
 
         self::assertSame(
             [4, 9],
@@ -53,14 +54,14 @@ final class DirectorySettingsTest extends TestCase
                     ->servedOver($options)
                     ->searchLimits
                     ->getMaxSearchSize(),
-                $options->getSearchLimitsConfig()->getMaxSearchSize(),
+                $options->getInitialSettings()->getSearchLimits()->getMaxSearchSize(),
             ],
         );
     }
 
     public function test_a_section_with_no_stored_entry_is_served_as_configured(): void
     {
-        $options = TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 9));
+        $options = self::optionsWithMaxSearchSize(9);
 
         self::assertEquals(
             ServedSettings::ofOptions($options),
@@ -90,6 +91,17 @@ final class DirectorySettingsTest extends TestCase
                 ))->ownsAny(),
             ],
         );
+    }
+
+    /**
+     * @param non-negative-int $size
+     */
+    private static function optionsWithMaxSearchSize(int $size): ServerOptions
+    {
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchSize: $size));
+
+        return $options;
     }
 
     private function storeMaxSearchSize(string $size): void

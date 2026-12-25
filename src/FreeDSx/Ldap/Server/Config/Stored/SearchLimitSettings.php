@@ -21,11 +21,11 @@ use function sprintf;
 /**
  * The server-wide caps on searches, each one left out keeping its default.
  *
- * @internal
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class SearchLimitSettings
+final readonly class SearchLimitSettings
 {
     /**
      * @param non-negative-int $maxSearchSize

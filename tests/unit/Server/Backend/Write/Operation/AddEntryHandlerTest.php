@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolation;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -531,7 +532,7 @@ final class AddEntryHandlerTest extends TestCase
     public function test_an_add_supplying_a_pre_hashed_password_is_stored_when_any_writer_may_supply_one(): void
     {
         $options = TestServerOptions::unvalidatedCore();
-        $options->getPasswordConfig()->setAllowPreHashedPasswords(true);
+        $options->getInitialSettings()->setPasswords(new PasswordSettings(allowPreHashedPasswords: true));
         $this->writeGraph(
             EntryFixture::inMemoryStorage(...$this->fixture()),
             $options,

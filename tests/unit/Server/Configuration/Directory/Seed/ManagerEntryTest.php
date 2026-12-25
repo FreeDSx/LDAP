@@ -49,23 +49,29 @@ final class ManagerEntryTest extends TestCase
     {
         $options = TestServerOptions::withManagerPassword(self::HASH);
 
-        self::assertTrue($this->subject->isOverridden(
-            $this->subject->seed($options)->set(
-                'userPassword',
-                '{SHA}another',
+        self::assertSame(
+            ['userPassword'],
+            $this->subject->overridden(
+                $this->subject->seed($options)->set(
+                    'userPassword',
+                    '{SHA}another',
+                ),
+                $options,
             ),
-            $options,
-        ));
+        );
     }
 
     public function test_the_configured_password_still_stored_is_not_overridden(): void
     {
         $options = TestServerOptions::withManagerPassword(self::HASH);
 
-        self::assertFalse($this->subject->isOverridden(
-            $this->subject->seed($options),
-            $options,
-        ));
+        self::assertSame(
+            [],
+            $this->subject->overridden(
+                $this->subject->seed($options),
+                $options,
+            ),
+        );
     }
 
     public function test_the_manager_as_seeded_is_valid(): void
@@ -90,12 +96,15 @@ final class ManagerEntryTest extends TestCase
     {
         $options = TestServerOptions::defaults();
 
-        self::assertFalse($this->subject->isOverridden(
-            $this->subject->seed($options)->set(
-                'userPassword',
-                self::HASH,
+        self::assertSame(
+            [],
+            $this->subject->overridden(
+                $this->subject->seed($options)->set(
+                    'userPassword',
+                    self::HASH,
+                ),
+                $options,
             ),
-            $options,
-        ));
+        );
     }
 }

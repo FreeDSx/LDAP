@@ -8,6 +8,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditSinkInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -55,15 +57,33 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
         $retention = $this->retention($input);
 
         if ($mode->servesSync()) {
-            $options->setReplicationConfig(SyncOptionGroup::provider());
+            SyncOptionGroup::serveAsProvider($options);
         }
         if (!$mode->recordsAudit() && !$retention->hasLimits()) {
             return;
         }
 
-        $options->setChangeJournalConfig(new ChangeJournalConfig(
+        $options->setChangeJournalConfig(new ChangeJournalConfig($mode->recordsAudit() ? $this->auditSink() : null));
+        $this->keepOnly(
             $retention,
-            $mode->recordsAudit() ? $this->auditSink() : null,
+            $options->getInitialSettings(),
+        );
+    }
+
+    /**
+     * Limits the retention, leaving the other replication settings as another group gave them.
+     */
+    private function keepOnly(
+        RetentionPolicy $retention,
+        InitialSettings $initial,
+    ): void {
+        $replication = $initial->getReplication();
+
+        $initial->setReplication(new ReplicationSettings(
+            $replication->isRequireConfidentiality(),
+            $replication->getPollInterval(),
+            $replication->getForwardInterval(),
+            $retention,
         ));
     }
 

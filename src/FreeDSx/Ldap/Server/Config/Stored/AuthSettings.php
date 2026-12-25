@@ -14,21 +14,26 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
  * Who may use the server and over what connection.
  *
- * @internal
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class AuthSettings
+final readonly class AuthSettings
 {
+    public const DEFAULT_REQUIRE_AUTHENTICATION = true;
+
+    public const DEFAULT_ALLOW_ANONYMOUS = false;
+
+    public const DEFAULT_REQUIRE_CONFIDENTIALITY = ConfidentialityRequirement::None;
+
     public function __construct(
-        private bool $requireAuthentication = ServerListenerOptionsInterface::DEFAULT_REQUIRE_AUTHENTICATION,
-        private bool $allowAnonymous = ServerListenerOptionsInterface::DEFAULT_ALLOW_ANONYMOUS,
-        private ConfidentialityRequirement $requireConfidentiality = ServerListenerOptionsInterface::DEFAULT_REQUIRE_CONFIDENTIALITY,
+        private bool $requireAuthentication = self::DEFAULT_REQUIRE_AUTHENTICATION,
+        private bool $allowAnonymous = self::DEFAULT_ALLOW_ANONYMOUS,
+        private ConfidentialityRequirement $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY,
     ) {}
 
     public function isRequireAuthentication(): bool

@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -102,9 +102,10 @@ final class ReplicaDirectorySettingsTest extends TestCase
         $this->storeLimits('not-a-number');
         $this->storePassword();
 
-        $served = $this->subject->servedOver(
-            $this->options()->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchSize: 9)),
-        );
+        $options = $this->options();
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchSize: 9));
+
+        $served = $this->subject->servedOver($options);
 
         self::assertSame(
             [

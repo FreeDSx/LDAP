@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
@@ -325,7 +326,7 @@ final class ConvergenceProvider
                 backend: $container->get(ReadBackendInterface::class),
                 projector: $projector,
                 changes: $changes,
-                limits: $container->get(ServerOptions::class)->getSearchLimitsConfig()->toSearchLimits(),
+                limits: $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
             ),
             checkpoints: $checkpoints,
             streamer: new SyncPersistStreamer(

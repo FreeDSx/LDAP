@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 
 /**
  * The one replication role a server plays, if any, and its identity within the topology.
@@ -30,27 +29,25 @@ final class ReplicationConfig
 {
     /**
      * @param ?NodeId $id Required with either role.
+     * @param bool $provider Whether the server serves sync to downstream consumers.
      *
      * @throws InvalidArgumentException when a role is given without an id, or both roles are given
      */
     public function __construct(
         private readonly ?NodeId $id = null,
-        private ?ProviderConfig $provider = null,
+        private readonly bool $provider = false,
         private ?ConsumerConfig $consumer = null,
     ) {
-        if ($id === null && ($provider !== null || $consumer !== null)) {
+        if ($id === null && ($provider || $consumer !== null)) {
             throw new InvalidArgumentException('A server with a replication role needs a node id.');
         }
-        if ($provider !== null && $consumer !== null) {
+        if ($provider && $consumer !== null) {
             throw new InvalidArgumentException('A server is either a provider or a replica, not both.');
         }
     }
 
     public function __clone()
     {
-        $this->provider = $this->provider === null
-            ? null
-            : clone $this->provider;
         $this->consumer = $this->consumer === null
             ? null
             : clone $this->consumer;
@@ -59,13 +56,11 @@ final class ReplicationConfig
     /**
      * A primary that serves sync to downstream consumers.
      */
-    public static function forProvider(
-        NodeId $id,
-        ?ProviderConfig $provider = null,
-    ): self {
+    public static function forProvider(NodeId $id): self
+    {
         return new self(
             $id,
-            provider: $provider ?? new ProviderConfig(),
+            provider: true,
         );
     }
 
@@ -98,11 +93,6 @@ final class ReplicationConfig
         return $this->id?->toOrigin() ?? ReplicaId::local();
     }
 
-    public function getProvider(): ?ProviderConfig
-    {
-        return $this->provider;
-    }
-
     public function getConsumer(): ?ConsumerConfig
     {
         return $this->consumer;
@@ -113,7 +103,7 @@ final class ReplicationConfig
      */
     public function isProvider(): bool
     {
-        return $this->provider !== null;
+        return $this->provider;
     }
 
     /**

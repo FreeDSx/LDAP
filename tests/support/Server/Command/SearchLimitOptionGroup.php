@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -25,11 +25,11 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
     /**
      * The limits each option defaults to when it is not given.
      */
-    private function __construct(private readonly SearchLimitsConfig $defaults) {}
+    private function __construct(private readonly SearchLimitSettings $defaults) {}
 
     public static function libraryDefaults(): self
     {
-        return new self(new SearchLimitsConfig());
+        return new self(new SearchLimitSettings());
     }
 
     /**
@@ -37,7 +37,7 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
      */
     public static function unlimited(): self
     {
-        return new self(new SearchLimitsConfig(
+        return new self(new SearchLimitSettings(
             maxSearchSize: 0,
             maxSearchLookthrough: 0,
         ));
@@ -94,27 +94,28 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $limits = $options->getSearchLimitsConfig()
-            ->setMaxSearchSize($this->getCountOption(
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(
+            maxSearchSize: $this->getCountOption(
                 $input,
                 'max-search-size',
-            ))
-            ->setMaxSearchLookthrough($this->getCountOption(
+            ),
+            maxSearchLookthrough: $this->getCountOption(
                 $input,
                 'max-search-lookthrough',
-            ))
-            ->setMaxSearchPagedLookthrough($this->getCountOption(
+            ),
+            maxSearchPagedLookthrough: $this->getCountOption(
                 $input,
                 'max-search-paged-lookthrough',
-            ))
-            ->setMaxSearchVlvLookthrough($this->getCountOption(
+            ),
+            maxSearchVlvLookthrough: $this->getCountOption(
                 $input,
                 'max-search-vlv-lookthrough',
-            ))
-            ->setMaxPagingSessions($this->getCountOption(
+            ),
+            maxPagingSessions: $this->getCountOption(
                 $input,
                 'max-paging-sessions',
-            ));
+            ),
+        ));
 
         $authenticatedLookthrough = $this->getCountOption(
             $input,
@@ -124,7 +125,7 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $limits->setSearchLimitRules((new SearchLimitRules())->withRules(
+        $options->setSearchLimitRules((new SearchLimitRules())->withRules(
             SearchLimitRule::for(
                 Subject::authenticated(),
                 new SearchLimits(maxSearchLookthrough: $authenticatedLookthrough),

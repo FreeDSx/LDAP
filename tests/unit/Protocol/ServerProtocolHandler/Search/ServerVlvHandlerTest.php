@@ -70,7 +70,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\EffectivePolicyAttribute;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
@@ -1178,16 +1178,18 @@ final class ServerVlvHandlerTest extends TestCase
         $accessControl
             ->method('mayFilterOnAttribute')
             ->willReturn(true);
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(
+            maxSearchLookthrough: 5000,
+            maxSearchVlvLookthrough: 100000,
+        ));
         $handler = $this->fromContainer(
             ProtocolHandlerFactoryMap::class,
             [
                 ReadBackendInterface::class => $this->mockBackend,
                 AccessControlInterface::class => $accessControl,
             ],
-            TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(
-                maxSearchLookthrough: 5000,
-                maxSearchVlvLookthrough: 100000,
-            )),
+            $options,
         )->make(
             HandlerId::Vlv,
             $this->handlerContext(),

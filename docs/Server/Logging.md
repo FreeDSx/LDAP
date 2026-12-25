@@ -110,7 +110,7 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | `ldap.authz.denied.control`      | notice | ACL denies a privileged control, naming it and the entry it was checked against, with what became of the request in `reason` |
 | `ldap.control.critical.rejected` | notice | Client sent a critical control the server doesn't support or won't apply |
 | `ldap.schema.violation`          | notice | Add/Modify violates the schema (rejected, or allowed under Lenient mode / the Relax control) |
-| `ldap.paging.session_evicted`    | notice | A connection hit `setMaxPagingSessions`, so its least recently started paged search was discarded |
+| `ldap.paging.session_evicted`    | notice | A connection hit [maxPagingSessions](Configuration.md#maxpagingsessions), so its least recently started paged search was discarded |
 | `ldap.operation.refused`         | notice | A request was refused before it was processed (*off by default*) |
 | `ldap.message.decode_failed`     | notice | A request could not be decoded and was answered with an error (*off by default*) |
 
@@ -148,13 +148,13 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `ldap.password.cleartext_storage`   | warning | At startup, the configured scheme stores passwords as cleartext |
 | `ldap.network.cleartext_binds`      | warning | At startup and on each reload, credential binds are accepted in the clear |
 | `server.config.refuses_credentials` | warning | At startup, and on each reload except for `hash_below_floor`, the configuration causes credentials to be refused, with the cause in `reason` |
-| `server.config.overridden`          | warning | At startup, settings stored in the directory differ from the configured options and are served instead; the entry is in `dn` |
+| `server.config.overridden`          | info    | At startup, the [initial settings](Configuration.md#initial-settings) give a value other than the default that the directory does not serve; the entry is in `dn` and the settings in `settings` |
 | `server.concurrency_limited`        | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |
 
 | Event                               | Key                                                         | Notes                                                     |
 |-------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------|
 | `server.config.refuses_credentials` | `reason`                                                    | `confidentiality_unsatisfiable` or `replication_confidentiality_unsatisfiable` when binds or replication require TLS that no listener offers, `hash_below_floor` when the password scheme hashes below the manager and node minimum, or `administrators_match_everyone` when a node's administrators include every account, which its [credential policy](Replication.md#credential-policy) then refuses. |
-| `server.config.overridden`          | `dn`                                                        | The stored settings entry whose settings are served in place of the configured options. |
+| `server.config.overridden`          | `dn`, `settings`                                            | The stored entry whose values are served instead, and the attributes that differ, never their values. |
 | `server.concurrency_limited`        | `reason`                                                    | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits). |
 | `server.concurrency_limited`        | `requested_workers`                                         | The worker count that was configured.                     |
 | `server.concurrency_limited`        | `open_file_limit`, `descriptors_per_client`                 | The open-file limit, and the open files each client holds. |
@@ -276,7 +276,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `ldap.sync.history_diverged`                                  | `seq`                           | The journal seq the consumer's cookie said it had read up to. |
 | `server.config.not_adopted`                                   | `dn`, `reason`                  | The section, and why: `missing` when the replica holds no copy of it, or `invalid` when it holds a value the replica does not accept, with the exception context. |
 | `server.config.node_taken_over`                               | `dn`                            | The node.                                                 |
-| `server.config.node_refused`                                  | `dn`, `reason`                  | The node, and why: `removed` when no node is registered at the entry, `changed` when a session's node was registered again or its password changed, `below_floor` when a password stored for it hashes below this server's [minimum hash costs](Configuration.md#passwordconfigsethashlimits), `disabled`, `not_yet_valid` or `no_longer_valid` for the state of its own entry, `on_replica` when this server is a replica, or `unprotected` when it bound over a connection that [replication confidentiality](Configuration.md#setrequireconfidentiality-1) refuses. |
+| `server.config.node_refused`                                  | `dn`, `reason`                  | The node, and why: `removed` when no node is registered at the entry, `changed` when a session's node was registered again or its password changed, `below_floor` when a password stored for it hashes below this server's [minimum hash costs](Configuration.md#passwordconfigsethashlimits), `disabled`, `not_yet_valid` or `no_longer_valid` for the state of its own entry, `on_replica` when this server is a replica, or `unprotected` when it bound over a connection that [replication confidentiality](Configuration.md#requireconfidentiality-1) refuses. |
 | `server.config.credential_policy_refused`                     | `dn`, `reason`, `attribute`     | The refused account, and why: `denied_group`, `denied_subtree` or `not_allowed` by the policy; `administrator` for an administrator; `reserved_context` for an entry under `cn=config` or `cn=shared`; `account_not_local` when the node holds no entry for it; `unresolved_deny` or `unusable_policy` when a policy value cannot be used; `own_node_missing` or `policy_unreadable` when the node cannot read its own entry; `administrators_undecided` or `undecided` when a check failed. `attribute` names the policy attribute, when one applies. |
 
 ## Event Context Shape

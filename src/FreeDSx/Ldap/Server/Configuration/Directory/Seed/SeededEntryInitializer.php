@@ -30,7 +30,7 @@ use function array_filter;
 use function array_values;
 
 /**
- * Stores each seeded entry's settings from the configured options once, and warns when they later differ.
+ * Stores each seeded entry's settings from the configured options once, and reports any it later serves otherwise.
  *
  * @internal
  *
@@ -114,7 +114,7 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
             $seed,
             $stored,
         );
-        $this->warnWhenOverridden(
+        $this->reportOverridden(
             $entry,
             $stored,
         );
@@ -195,17 +195,25 @@ readonly class SeededEntryInitializer implements DirectoryInitializerInterface
     /**
      * @throws InvalidArgumentException
      */
-    private function warnWhenOverridden(
+    private function reportOverridden(
         SeededEntryInterface $entry,
         Entry $stored,
     ): void {
-        if (!$entry->isOverridden($stored, $this->options)) {
+        $overridden = $entry->overridden(
+            $stored,
+            $this->options,
+        );
+
+        if ($overridden === []) {
             return;
         }
 
         $this->events->record(
             ServerEvent::ConfigOverridden,
-            [EventContext::DN => $entry->dn()->toString()],
+            [
+                EventContext::DN => $entry->dn()->toString(),
+                EventContext::SETTINGS => $overridden,
+            ],
         );
     }
 }

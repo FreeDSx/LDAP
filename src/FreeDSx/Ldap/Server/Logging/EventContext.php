@@ -64,6 +64,8 @@ final class EventContext
 
     public const ATTRIBUTE = 'attribute';
 
+    public const SETTINGS = 'settings';
+
     public const MATCH = 'match';
 
     public const CONTROL_OIDS = 'control_oids';

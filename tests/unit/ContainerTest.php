@@ -53,10 +53,12 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Config\SearchLimitsConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\ClientOptions;
@@ -419,12 +421,10 @@ class ContainerTest extends TestCase
     public function test_a_search_limit_rule_naming_its_subject_a_type_another_way_applies(string $dn): void
     {
         $container = Container::forServer(
-            TestServerOptions::defaults()->setSearchLimitsConfig(new SearchLimitsConfig(
-                searchLimitRules: (new SearchLimitRules())->withRules(
-                    SearchLimitRule::for(
-                        Subject::dn($dn),
-                        new SearchLimits(maxSearchSize: 3),
-                    ),
+            TestServerOptions::defaults()->setSearchLimitRules((new SearchLimitRules())->withRules(
+                SearchLimitRule::for(
+                    Subject::dn($dn),
+                    new SearchLimits(maxSearchSize: 3),
                 ),
             )),
         );
@@ -972,8 +972,10 @@ class ContainerTest extends TestCase
                 ),
             )],
         );
+        $reloaded = clone $options;
+        $reloaded->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchLookthrough: 1));
         $generation = $container->get(ContainerReloadFactory::class)->rebuild(
-            (clone $options)->setSearchLimitsConfig(new SearchLimitsConfig(maxSearchLookthrough: 1)),
+            $reloaded,
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
 
@@ -1037,11 +1039,12 @@ class ContainerTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $logger = new RecordingLogger();
+        $options = TestServerOptions::defaults()->setLogger($logger);
+        $options->getInitialSettings()->setAuth(new AuthSettings(
+            requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+        ));
 
-        $this->containerFor(TestServerOptions::defaults()
-            ->setLogger($logger)
-            ->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind))
-            ->get(ServerRunnerInterface::class);
+        $this->containerFor($options)->get(ServerRunnerInterface::class);
 
         self::assertContains(
             ConfigRefusesCredentialsReason::ConfidentialityUnsatisfiable->value,
@@ -1367,6 +1370,23 @@ class ContainerTest extends TestCase
                 4_000 + 3 * $copy + $plan + HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF,
             ],
             $sizes,
+        );
+    }
+
+    public function test_a_proxy_container_serves_the_auth_settings_of_its_own_options(): void
+    {
+        $options = (new ProxyServerOptions())
+            ->setRequireAuthentication(false)
+            ->setAllowAnonymous(true)
+            ->setRequireConfidentiality(ConfidentialityRequirement::CredentialBind);
+
+        self::assertEquals(
+            new AuthSettings(
+                requireAuthentication: false,
+                allowAnonymous: true,
+                requireConfidentiality: ConfidentialityRequirement::CredentialBind,
+            ),
+            Container::forProxy(new ProxyOptions($options))->get(AuthSettings::class),
         );
     }
 
@@ -2375,11 +2395,13 @@ class ContainerTest extends TestCase
 
     private function journalingOptions(): ServerOptions
     {
-        return TestServerOptions::forStorage($this->sharedStorage())
-            ->setReplicationConfig(TestServerOptions::providerRole())
-            ->setChangeJournalConfig(new ChangeJournalConfig(
-                retention: new RetentionPolicy(maxRecords: 100),
-            ));
+        $options = TestServerOptions::forStorage($this->sharedStorage())
+            ->setReplicationConfig(TestServerOptions::providerRole());
+        $options->getInitialSettings()->setReplication(new ReplicationSettings(
+            retention: new RetentionPolicy(maxRecords: 100),
+        ));
+
+        return $options;
     }
 
     /**

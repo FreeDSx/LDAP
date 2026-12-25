@@ -85,7 +85,7 @@ final class SeedOptions
     }
 
     /**
-     * Seeds under the configured options alone, for a directory whose stored settings cannot be read.
+     * Seeds under the initial settings alone, for a directory whose stored settings cannot be read.
      */
     public function setIgnoreStoredSettings(bool $ignoreStoredSettings): self
     {

@@ -15,8 +15,8 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
-use FreeDSx\Ldap\Server\Config\Replication\ProviderConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -94,16 +94,17 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
     }
 
     /**
-     * A provider polling fast, which tests reach over plain TCP unless they ask for confidentiality.
+     * Makes the server a provider polling fast, which tests reach over plain TCP unless they ask for confidentiality.
      */
-    public static function provider(bool $requireConfidentiality = false): ReplicationConfig
-    {
-        return ReplicationConfig::forProvider(
-            new NodeId(self::PROVIDER_ID),
-            (new ProviderConfig())
-                ->setPollInterval(self::SYNC_POLL_INTERVAL)
-                ->setRequireConfidentiality($requireConfidentiality),
-        );
+    public static function serveAsProvider(
+        ServerOptions $options,
+        bool $requireConfidentiality = false,
+    ): void {
+        $options->setReplicationConfig(ReplicationConfig::forProvider(new NodeId(self::PROVIDER_ID)));
+        $options->getInitialSettings()->setReplication(new ReplicationSettings(
+            requireConfidentiality: $requireConfidentiality,
+            pollInterval: self::SYNC_POLL_INTERVAL,
+        ));
     }
 
     public function apply(
@@ -111,7 +112,10 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
         ServerOptions $options,
     ): void {
         if ($input->getOption('no-provider') !== true) {
-            $options->setReplicationConfig(self::provider($input->getOption('require-sync-confidentiality') === true));
+            self::serveAsProvider(
+                $options,
+                requireConfidentiality: $input->getOption('require-sync-confidentiality') === true,
+            );
         }
         if ($input->getOption('allow-sync') === true) {
             $options->setAclRules($options->getAclRules()->append(

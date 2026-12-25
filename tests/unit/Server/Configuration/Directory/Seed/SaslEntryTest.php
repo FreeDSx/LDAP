@@ -41,10 +41,13 @@ final class SaslEntryTest extends TestCase
     {
         $entry = new SaslEntry();
 
-        self::assertFalse($entry->isOverridden(
-            $entry->seed(TestServerOptions::defaults()),
-            TestServerOptions::defaults(),
-        ));
+        self::assertSame(
+            [],
+            $entry->overridden(
+                $entry->seed(TestServerOptions::defaults()),
+                TestServerOptions::defaults(),
+            ),
+        );
     }
 
     public function test_the_entry_must_keep_its_secret(): void

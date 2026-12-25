@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Policy;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -23,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\OverriddenSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -31,8 +33,6 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\GoverningPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Utility\Uuid;
-
-use function in_array;
 
 /**
  * Stores the configured policy for the password settings to name as the default, only until they have named one.
@@ -78,10 +78,7 @@ readonly class DefaultPolicyInitializer implements DirectoryInitializerInterface
      */
     private static function seedOf(PasswordPolicy $configured): Entry
     {
-        $seed = PolicyEntry::build(
-            ConfigDn::DefaultPasswordPolicy,
-            $configured,
-        );
+        $seed = self::entryOf($configured);
         PolicyEntry::read($seed);
 
         return $seed;
@@ -123,7 +120,7 @@ readonly class DefaultPolicyInitializer implements DirectoryInitializerInterface
     private function reportStored(): void
     {
         try {
-            $this->warnWhenOverridden($this->stored->current());
+            $this->reportOverridden($this->stored->current());
         } catch (UnreadablePasswordPolicyException $e) {
             $this->events->record(
                 ServerEvent::PasswordPolicyUnreadable,
@@ -133,39 +130,81 @@ readonly class DefaultPolicyInitializer implements DirectoryInitializerInterface
         }
     }
 
-    /**
-     * The shipped policy is never reported, as it was not asked for.
-     */
-    private function warnWhenOverridden(?GoverningPolicy $served): void
+    private function reportOverridden(?GoverningPolicy $served): void
     {
-        $configured = self::spelled($this->configured);
-        $accepted = [
-            self::spelled(PasswordPolicy::standard()),
-            self::spelled($served?->policy),
-        ];
+        // With a policy on one side only, what differs is the setting that names the default.
+        if ($this->configured === null || $served === null) {
+            $this->recordOverridden(
+                ConfigDn::Password->dn(),
+                $this->overriddenDefault($served),
+            );
 
-        if (in_array($configured, $accepted, true)) {
+            return;
+        }
+
+        $this->recordOverridden(
+            $served->dn,
+            self::overriddenBy(
+                $served->policy,
+                $this->configured,
+            ),
+        );
+    }
+
+    /**
+     * @param list<string> $overridden
+     */
+    private function recordOverridden(
+        Dn $dn,
+        array $overridden,
+    ): void {
+        if ($overridden === []) {
             return;
         }
 
         $this->events->record(
             ServerEvent::ConfigOverridden,
-            [EventContext::DN => ($served->dn ?? ConfigDn::Password->dn())->toString()],
+            [
+                EventContext::DN => $dn->toString(),
+                EventContext::SETTINGS => $overridden,
+            ],
         );
     }
 
     /**
-     * The values stored for a policy, which are none without one.
-     *
-     * @return array<array-key, array<string>>
+     * @return list<string>
      */
-    private static function spelled(?PasswordPolicy $policy): array
+    private function overriddenDefault(?GoverningPolicy $served): array
     {
-        return $policy === null
-            ? []
-            : PolicyEntry::build(
-                ConfigDn::DefaultPasswordPolicy,
-                $policy,
-            )->toArray();
+        $shipped = PasswordPolicy::standard();
+        $isAskedFor = $this->configured === null
+            ? $served !== null
+            : self::entryOf($this->configured)->toArray() !== self::entryOf($shipped)->toArray();
+
+        return $isAskedFor
+            ? [PasswordSection::DEFAULT_POLICY]
+            : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function overriddenBy(
+        PasswordPolicy $served,
+        PasswordPolicy $configured,
+    ): array {
+        return OverriddenSettings::between(
+            self::entryOf($configured),
+            self::entryOf(PasswordPolicy::standard()),
+            self::entryOf($served),
+        );
+    }
+
+    private static function entryOf(PasswordPolicy $policy): Entry
+    {
+        return PolicyEntry::build(
+            ConfigDn::DefaultPasswordPolicy,
+            $policy,
+        );
     }
 }

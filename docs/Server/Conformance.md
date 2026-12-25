@@ -179,7 +179,7 @@ assert against every attribute supporting that rule. It is refused with `inappro
 
 An assertion with no attribute cannot be weighed against the ACL and is not safe to use.
 
-## Unauthenticated Bind Rides and the Anonymous Switch
+## Unauthenticated Bind Rides on the Anonymous Switch
 
 RFC 4513 section 5.1.2 treats a non-empty DN with an empty password as its own mechanism and says
 servers SHOULD fail it by default. The default does fail it, since anonymous access is off by default.
@@ -265,7 +265,7 @@ bind to an account already locked.
 By default the server reports neither. A locked account answers with the same result code and diagnostic as a wrong
 password, since section 12 warns that the error tells a denial of service attacker it has succeeded, and the control is
 sent to a client that has not proven its password.
-[PasswordConfig:setReportAccountLock](Configuration.md#passwordconfigsetreportaccountlock) turns the report on.
+[reportAccountLock](Configuration.md#reportaccountlock) turns the report on.
 
 ## Replication Sends Full Entries to Nodes
 

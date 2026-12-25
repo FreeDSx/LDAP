@@ -44,22 +44,13 @@ readonly class ServedSettings
      */
     public static function ofOptions(ServerOptions $options): self
     {
-        $passwords = $options->getPasswordConfig();
+        $initial = $options->getInitialSettings();
 
         return new self(
-            auth: new AuthSettings(
-                $options->isRequireAuthentication(),
-                $options->isAllowAnonymous(),
-                $options->getRequireConfidentiality(),
-            ),
-            passwords: new PasswordSettings(
-                allowPreHashedPasswords: $passwords->isAllowPreHashedPasswords(),
-                reportAccountLock: $passwords->isReportAccountLock(),
-                maxPasswordValues: $passwords->getMaxPasswordValues(),
-                lastSuccessPrecision: $passwords->getLastSuccessPrecision(),
-            ),
-            searchLimits: self::searchLimitsOf($options),
-            replication: self::replicationOf($options),
+            $initial->getAuth(),
+            $initial->getPasswords(),
+            $initial->getSearchLimits(),
+            $initial->getReplication(),
         );
     }
 
@@ -79,38 +70,6 @@ readonly class ServedSettings
             $searchLimits ?? $this->searchLimits,
             $replication ?? $this->replication,
             $adoption ?? $this->adoption,
-        );
-    }
-
-    private static function searchLimitsOf(ServerOptions $options): SearchLimitSettings
-    {
-        $limits = $options->getSearchLimitsConfig();
-
-        return new SearchLimitSettings(
-            maxSearchSize: $limits->getMaxSearchSize(),
-            maxSearchTimeLimit: $limits->getMaxSearchTimeLimit(),
-            maxSearchPageSize: $limits->getMaxSearchPageSize(),
-            maxSearchLookthrough: $limits->getMaxSearchLookthrough(),
-            maxSearchPagedLookthrough: $limits->getMaxSearchPagedLookthrough(),
-            maxSearchVlvLookthrough: $limits->getMaxSearchVlvLookthrough(),
-            maxPagingSessions: $limits->getMaxPagingSessions(),
-            maxLinkedValues: $limits->getMaxLinkedValues(),
-        );
-    }
-
-    /**
-     * A setting of a role the server does not play keeps its default.
-     */
-    private static function replicationOf(ServerOptions $options): ReplicationSettings
-    {
-        $defaults = new ReplicationSettings();
-        $provider = $options->getReplicationConfig()->getProvider();
-
-        return new ReplicationSettings(
-            requireConfidentiality: $provider?->isRequireConfidentiality() ?? $defaults->isRequireConfidentiality(),
-            pollInterval: $provider?->getPollInterval() ?? $defaults->getPollInterval(),
-            forwardInterval: $options->getConsumerConfig()?->getForwardInterval() ?? $defaults->getForwardInterval(),
-            retention: $options->getChangeJournalConfig()->retention ?? $defaults->getRetention(),
         );
     }
 }
