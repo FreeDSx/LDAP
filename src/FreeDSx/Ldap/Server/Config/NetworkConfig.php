@@ -94,8 +94,6 @@ final class NetworkConfig
 
     private bool $sslValidateCert = false;
 
-    private ?bool $sslAllowSelfSigned = null;
-
     private ?string $sslCaCert = null;
 
     private int $sslHandshakeTimeout = 5;
@@ -436,18 +434,6 @@ final class NetworkConfig
     public function setSslHandshakeTimeout(int $sslHandshakeTimeout): self
     {
         $this->sslHandshakeTimeout = $sslHandshakeTimeout;
-
-        return $this;
-    }
-
-    public function getSslAllowSelfSigned(): ?bool
-    {
-        return $this->sslAllowSelfSigned;
-    }
-
-    public function setSslAllowSelfSigned(?bool $sslAllowSelfSigned): self
-    {
-        $this->sslAllowSelfSigned = $sslAllowSelfSigned;
 
         return $this;
     }

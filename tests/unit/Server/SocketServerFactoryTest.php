@@ -118,7 +118,6 @@ final class SocketServerFactoryTest extends TestCase
                 ->setMinTlsVersion(TlsVersion::Tls1_3)
                 ->setSslCiphers('ECDHE-RSA-AES128-GCM-SHA256')
                 ->setSslValidateCert(true)
-                ->setSslAllowSelfSigned(true)
                 ->setSslCaCert('/path/to/ca.pem'),
             RunnerMode::Pcntl,
         );
@@ -134,7 +133,6 @@ final class SocketServerFactoryTest extends TestCase
             $options->getSslCiphers(),
         );
         self::assertTrue($options->isSslValidateCert());
-        self::assertTrue($options->getSslAllowSelfSigned());
         self::assertSame(
             '/path/to/ca.pem',
             $options->getSslCaCert(),
