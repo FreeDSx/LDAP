@@ -14,20 +14,22 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Preset;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\ReplicaNodeSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
 /**
- * Grants replicas, by default every registered read-only node, the content-sync control and the password-policy
- * forward, the target bounding both what is synced and which entries policy state is forwarded for.
+ * Grants replicas, by default every registered read-only node, the search, the content-sync control and the
+ * password-policy forward, the target bounding both what is synced and which entries policy state is forwarded for.
  *
  * @api
  *
@@ -44,6 +46,12 @@ final readonly class ReplicaGrants implements AclPresetInterface
     {
         return $rules
             ->append(
+                // A rule for users reaches no node, which would leave a replica nothing to copy.
+                OperationRule::allow(
+                    $this->replica,
+                    $this->target,
+                    OperationType::Search,
+                ),
                 ControlRule::allow(
                     $this->replica,
                     $this->target,

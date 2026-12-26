@@ -15,6 +15,8 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filters;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 
 /**
@@ -249,6 +251,42 @@ trait ReplicaPropagationTestsTrait
             'ivypass',
             false,
         );
+    }
+
+    public function test_an_entry_the_provider_hides_from_anyone_still_reaches_the_replica(): void
+    {
+        $dn = 'cn=olive,' . LdapReplicaCommand::HIDDEN_FROM_ANYONE;
+        $onProvider = [];
+
+        $this->writeToProvider(static function (LdapClient $provider) use ($dn, &$onProvider): void {
+            $provider->create(Entry::fromArray(
+                LdapReplicaCommand::HIDDEN_FROM_ANYONE,
+                [
+                    'objectClass' => 'organizationalUnit',
+                    'ou' => 'private',
+                ],
+            ));
+            $provider->create(Entry::fromArray(
+                $dn,
+                [
+                    'objectClass' => 'inetOrgPerson',
+                    'cn' => 'olive',
+                    'sn' => 'Olive',
+                ],
+            ));
+            $onProvider = $provider->search(
+                Operations::search(Filters::equal(
+                    'cn',
+                    'olive',
+                ))->base('ou=people,dc=foo,dc=bar'),
+            );
+        });
+
+        self::assertCount(
+            0,
+            $onProvider,
+        );
+        self::assertNotNull($this->waitForReplica($dn));
     }
 
     public function test_an_entry_deleted_and_readded_at_one_dn_in_one_window_replicates_as_the_new_entry(): void

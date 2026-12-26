@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Preset;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\EveryIdentitySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
 use FreeDSx\Ldap\Server\GeneratedEntry;
@@ -64,7 +64,7 @@ final readonly class GeneratedEntryAccess implements AclPresetInterface
         $target = new DnTargetMatcher($this->entry->dn()->toString());
         $added = [
             OperationRule::deny(
-                Subject::anyone(),
+                new EveryIdentitySubjectMatcher(),
                 $target,
                 OperationType::Search,
             ),

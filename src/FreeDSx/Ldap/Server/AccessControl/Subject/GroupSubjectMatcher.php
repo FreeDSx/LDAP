@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use LogicException;
 
@@ -108,6 +109,11 @@ final class GroupSubjectMatcher implements
         TokenInterface $token,
         ?Dn $targetDn,
     ): bool {
+        // Asked ahead of the group, as one that cannot be read counts as matching for a deny.
+        if ($token instanceof NodeToken) {
+            return false;
+        }
+
         if ($this->backend === null) {
             throw new SubjectEvaluationException(
                 'The group subject has no backend to read membership from.',

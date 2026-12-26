@@ -17,10 +17,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\AccessControl\Spelling\DnSpellableInterface;
 use FreeDSx\Ldap\Server\AccessControl\Spelling\DnSpellableTrait;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Matches a specific bound DN (case-insensitive).
+ * Matches a specific bound DN (case-insensitive), never a registered node.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -39,7 +40,7 @@ final readonly class DnSubjectMatcher implements TokenDecidedSubjectInterface, D
         TokenInterface $token,
         ?Dn $targetDn,
     ): bool {
-        if (!$token instanceof AuthenticatedTokenInterface) {
+        if (!$token instanceof AuthenticatedTokenInterface || $token instanceof NodeToken) {
             return false;
         }
 

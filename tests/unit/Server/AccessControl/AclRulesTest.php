@@ -116,11 +116,17 @@ final class AclRulesTest extends TestCase
         );
     }
 
-    public function test_the_secure_default_lets_a_registered_replica_sync_and_forward_a_lock(): void
+    #[DataProvider('replicaReadyRulesProvider')]
+    public function test_a_registered_replica_may_search_sync_and_forward_a_lock(AclRules $rules): void
     {
-        $accessControl = new RuleBasedAccessControl(AclRules::default(Subject::dn(self::ADMIN_DN)));
+        $accessControl = new RuleBasedAccessControl($rules);
         $replica = NodeFixture::token(NodeFixture::entry());
 
+        $accessControl->authorizeOperation(
+            OperationType::Search,
+            $replica,
+            new Dn(self::USER_DN),
+        );
         $accessControl->authorizeControl(
             $replica,
             new Dn('dc=foo,dc=bar'),
@@ -137,7 +143,112 @@ final class AclRulesTest extends TestCase
             AttributeAccess::Write,
         );
 
-        $this->addToAssertionCount(3);
+        $this->addToAssertionCount(4);
+    }
+
+    /**
+     * @return iterable<string, array{AclRules}>
+     */
+    public static function replicaReadyRulesProvider(): iterable
+    {
+        yield 'the default rules' => [AclRules::default(Subject::dn(self::ADMIN_DN))];
+        yield 'an empty policy given the credential protection and the replica grants' => [
+            AclRules::fromEmpty()
+                ->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN)))
+                ->with(RulePresets::replicaGrants()),
+        ];
+    }
+
+    #[DataProvider('replicaSearchProvider')]
+    public function test_only_a_rule_naming_nodes_decides_what_a_registered_replica_may_search(
+        AclRules $rules,
+        bool $isAllowed,
+    ): void {
+        $accessControl = new RuleBasedAccessControl($rules);
+        $replica = NodeFixture::token(NodeFixture::entry());
+        $entry = $this->entry(self::USER_DN);
+
+        self::assertSame(
+            [$isAllowed, $isAllowed],
+            [
+                $accessControl->isEntryVisible(
+                    $replica,
+                    $entry,
+                ),
+                $accessControl->readScope($replica)->isEntryVisible($entry),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{AclRules, bool}>
+     */
+    public static function replicaSearchProvider(): iterable
+    {
+        $default = AclRules::default(Subject::dn(self::ADMIN_DN));
+        $isDenied = static fn(SubjectMatcherInterface $subject): AclRules => $default->prepend(OperationRule::deny(
+            $subject,
+            Target::any(),
+            OperationType::Search,
+        ));
+
+        yield 'an entry under the default rules' => [
+            $default,
+            true,
+        ];
+        yield 'an entry hidden from anyone' => [
+            $isDenied(Subject::anyone()),
+            true,
+        ];
+        yield 'an entry hidden from a group that cannot be read' => [
+            $isDenied(Subject::group('cn=staff,dc=foo,dc=bar')),
+            true,
+        ];
+        yield 'no entry hidden from replicas' => [
+            $isDenied(Subject::replicaNodes()),
+            false,
+        ];
+        yield 'no entry hidden from that node' => [
+            $isDenied(Subject::node('edge1')),
+            false,
+        ];
+        yield 'an entry in the target of replicaGrants() on an empty policy' => [
+            AclRules::fromEmpty()->with(RulePresets::replicaGrants(target: Target::dn(self::USER_DN))),
+            true,
+        ];
+        yield 'no entry outside the target of replicaGrants() on an empty policy' => [
+            AclRules::fromEmpty()->with(RulePresets::replicaGrants(target: Target::dn(self::OTHER_DN))),
+            false,
+        ];
+    }
+
+    public function test_the_credential_protection_holds_for_a_node_granted_full_access(): void
+    {
+        $accessControl = new RuleBasedAccessControl(
+            AclRules::default()->with(RulePresets::fullAccess(Subject::replicaNodes())),
+        );
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $accessControl->authorizeAttribute(
+            NodeFixture::token(NodeFixture::entry()),
+            new Dn(self::USER_DN),
+            'userPassword',
+            AttributeAccess::Write,
+        );
+    }
+
+    public function test_the_default_denies_the_monitor_entry_to_a_registered_replica(): void
+    {
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->authorizeOperation(
+            OperationType::Search,
+            NodeFixture::token(NodeFixture::entry()),
+            new Dn(ServerMonitorHandler::DN),
+        );
     }
 
     #[DataProvider('nonReplicaProvider')]
