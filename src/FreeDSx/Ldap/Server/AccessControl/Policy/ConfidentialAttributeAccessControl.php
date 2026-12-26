@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ConfidentialReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -153,6 +154,18 @@ final readonly class ConfidentialAttributeAccessControl implements AccessControl
         return $this->inner->mayFilterOnAttribute(
             $token,
             $attribute,
+        );
+    }
+
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string {
+        return $this->inner->ruleBehind(
+            $right,
+            $token,
+            $name,
         );
     }
 

@@ -14,15 +14,20 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Logging;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 
 final class EventLoggerTest extends TestCase
 {
@@ -182,6 +187,58 @@ final class EventLoggerTest extends TestCase
             ServerEvent::BindSuccess,
             ['pid' => 999],
         );
+    }
+
+    /**
+     * @param array<string, string> $expected
+     */
+    #[DataProvider('refusalProvider')]
+    public function test_a_failure_carries_the_access_rule_behind_it_when_there_is_one(
+        OperationException $refusal,
+        array $expected,
+    ): void {
+        $logger = new RecordingLogger();
+        $subject = new EventLogger(
+            $logger,
+            EventLogPolicy::all(),
+        );
+
+        $subject->recordFailure(
+            ServerEvent::AuthorizationDeniedWrite,
+            $refusal,
+        );
+
+        self::assertSame(
+            [
+                EventContext::RESULT_CODE => ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                EventContext::REASON => 'Access denied.',
+                ...$expected,
+                EventContext::EVENT => ServerEvent::AuthorizationDeniedWrite->value,
+            ],
+            $logger->records[0]['context'],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{OperationException, array<string, string>}>
+     */
+    public static function refusalProvider(): iterable
+    {
+        yield 'a named rule' => [
+            new AccessDeniedException('no writes'),
+            [EventContext::RULE => 'no writes'],
+        ];
+        yield 'a rule without a name' => [
+            new AccessDeniedException(null),
+            [],
+        ];
+        yield 'something other than a rule' => [
+            new OperationException(
+                'Access denied.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ),
+            [],
+        ];
     }
 
     public function test_with_context_returns_a_new_instance_and_does_not_mutate(): void

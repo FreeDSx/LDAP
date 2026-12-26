@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Logging;
 
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
@@ -99,6 +100,24 @@ final readonly class EventLogger
     }
 
     /**
+     * The event context naming the access rule behind a refusal, if any.
+     *
+     * @internal
+     *
+     * @return array<string, string>
+     */
+    public static function ruleContext(?OperationException $refusal): array
+    {
+        $rule = $refusal === null
+            ? null
+            : AccessDeniedException::ruleBehind($refusal);
+
+        return $rule === null
+            ? []
+            : [EventContext::RULE => $rule];
+    }
+
+    /**
      * @param array<string, mixed> $context Event-scope context merged on top of connection-scope context.
      * @param TokenInterface|array<string, mixed>|null $subject Default `subject` sub-array.
      * @param ?LdapMessageRequest $message When supplied, auto-injects message_id and control_oids (if non-empty).
@@ -127,8 +146,8 @@ final readonly class EventLogger
     }
 
     /**
-     * Convenience for failure paths: auto-merges {@see EventContext::RESULT_CODE} and {@see EventContext::REASON} from
-     * the caught exception. Call-site keys still win on collision.
+     * Convenience for failure paths: auto-merges {@see EventContext::RESULT_CODE}, {@see EventContext::REASON} and any
+     * {@see EventContext::RULE} from the caught exception. Call-site keys still win on collision.
      *
      * @param array<string, mixed> $context Event-scope context merged on top of connection-scope context.
      * @param TokenInterface|array<string, mixed>|null $subject Default `subject` sub-array.
@@ -147,7 +166,7 @@ final readonly class EventLogger
             $context + [
                 EventContext::RESULT_CODE => $exception->getCode(),
                 EventContext::REASON => $exception->getMessage(),
-            ],
+            ] + self::ruleContext($exception),
             $subject,
             $message,
             $cause,
@@ -159,6 +178,7 @@ final readonly class EventLogger
      */
     private static function loadRecordClasses(): void
     {
+        class_exists(AccessDeniedException::class);
         class_exists(EventContext::class);
         class_exists(ExceptionLogging::class);
         class_exists(LogLevel::class);

@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Withheld;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialAttributes;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -80,6 +81,27 @@ final readonly class WithheldAttributePolicy
         }
 
         return !$this->accessControl->mayFilterOnAttribute(
+            $token,
+            Attribute::normalizeName($attribute),
+        );
+    }
+
+    /**
+     * The name of the rule that withholds an attribute from a filter, or null when it has none.
+     */
+    public function ruleWithholdingFromFilter(
+        string $attribute,
+        TokenInterface $token,
+    ): ?string {
+        $isConfidential = $this->isWithheldFromResult(
+            $attribute,
+            $token,
+        );
+
+        return $this->accessControl->ruleBehind(
+            $isConfidential
+                ? EntrylessRight::ReadConfidential
+                : EntrylessRight::Filter,
             $token,
             Attribute::normalizeName($attribute),
         );

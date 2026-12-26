@@ -35,16 +35,22 @@ final readonly class GeneratedEntryAccess implements AclPresetInterface
     private function __construct(
         private GeneratedEntry $entry,
         private ?SubjectMatcherInterface $subject,
+        private ?string $name = null,
     ) {}
 
     /**
      * Searches of cn=monitor for the subject only, or for nobody when it is null.
+     *
+     * @param ?string $name The name a denial reports the rules by, or null for none.
      */
-    public static function monitor(?SubjectMatcherInterface $subject): self
-    {
+    public static function monitor(
+        ?SubjectMatcherInterface $subject,
+        ?string $name = null,
+    ): self {
         return new self(
             GeneratedEntry::Monitor,
             $subject,
+            $name,
         );
     }
 
@@ -67,7 +73,7 @@ final readonly class GeneratedEntryAccess implements AclPresetInterface
                 new EveryIdentitySubjectMatcher(),
                 $target,
                 OperationType::Search,
-            ),
+            )->named($this->name),
         ];
 
         if ($this->subject !== null) {
@@ -77,7 +83,7 @@ final readonly class GeneratedEntryAccess implements AclPresetInterface
                     $this->subject,
                     $target,
                     OperationType::Search,
-                ),
+                )->named($this->name),
             );
         }
 

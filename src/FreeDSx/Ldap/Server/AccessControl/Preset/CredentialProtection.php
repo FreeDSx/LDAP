@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
@@ -42,16 +43,16 @@ final readonly class CredentialProtection implements AclPresetInterface
     {
         return $rules
             ->prepend(
-                ...self::selfRules(),
-                ...self::administratorRules(),
-                ...self::denials(),
+                ...BuiltInRule::SelfPassword->naming(...self::selfRules()),
+                ...BuiltInRule::Administrators->naming(...self::administratorRules()),
+                ...BuiltInRule::CredentialProtection->naming(...self::denials()),
             )
             // Appended rather than prepended, letting an earlier Modify deny still hold.
-            ->append(AttributeModifyRule::allow(
+            ->append(...BuiltInRule::SelfPassword->naming(AttributeModifyRule::allow(
                 Subject::self(),
                 new AnyTargetMatcher(),
                 'userPassword',
-            ));
+            )));
     }
 
     /**

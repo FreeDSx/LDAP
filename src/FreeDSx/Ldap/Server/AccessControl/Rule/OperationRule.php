@@ -41,7 +41,19 @@ final readonly class OperationRule implements OperationRuleInterface
         private SubjectMatcherInterface $subject,
         private TargetMatcherInterface $target,
         private array $operations,
+        private ?string $name = null,
     ) {}
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->target,
+            $this->operations,
+            $name,
+        );
+    }
 
     public function getTarget(): TargetMatcherInterface
     {

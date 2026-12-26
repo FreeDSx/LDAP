@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -138,6 +139,17 @@ interface AccessControlInterface
         TokenInterface $token,
         string $attribute,
     ): bool;
+
+    /**
+     * The name of the rule that refuses the identity a right, or null when there is none.
+     *
+     * @param string $name The control OID or the attribute the right was asked for.
+     */
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string;
 
     /**
      * The read decisions $token holds, to be kept for one request and asked again once it is no longer current.

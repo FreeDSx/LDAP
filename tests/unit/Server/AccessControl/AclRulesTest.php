@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
@@ -1348,7 +1349,117 @@ final class AclRulesTest extends TestCase
             {
                 return Subject::anyone();
             }
+
+            public function getName(): ?string
+            {
+                return null;
+            }
+
+            public function named(?string $name): static
+            {
+                return $this;
+            }
         });
+    }
+
+    public function test_every_rule_of_the_secure_default_is_named_as_built_in(): void
+    {
+        $rules = self::defaultRules();
+        $names = array_map(
+            static fn(AclRuleInterface $rule): ?string => $rule->getName(),
+            [
+                ...$rules->getOperationRules(),
+                ...$rules->getAttributeRules(),
+                ...$rules->getControlRules(),
+                ...$rules->getExtendedOperationRules(),
+                ...$rules->getConfidentialAccessRules(),
+                ...$rules->getRelocationRules(),
+                ...$rules->getFilterAccessRules(),
+            ],
+        );
+        $distinct = array_values(array_unique($names));
+        sort($distinct);
+
+        self::assertSame(
+            [
+                'built-in:administrators',
+                'built-in:authenticated-reads',
+                'built-in:credential-protection',
+                'built-in:monitor-access',
+                'built-in:replicas',
+                'built-in:self-password',
+            ],
+            $distinct,
+        );
+    }
+
+    #[DataProvider('defaultRefusalProvider')]
+    public function test_a_refusal_of_the_secure_default_names_its_rule(
+        string $attribute,
+        string $dn,
+        string $rule,
+    ): void {
+        try {
+            (new RuleBasedAccessControl(self::defaultRules()))->authorizeAttribute(
+                BindToken::fromDn(self::USER_DN),
+                new Dn($dn),
+                $attribute,
+                AttributeAccess::Write,
+            );
+            self::fail('The write should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                $rule,
+                AccessDeniedException::ruleBehind($e),
+            );
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function defaultRefusalProvider(): iterable
+    {
+        yield 'the password of another' => [
+            'userPassword',
+            self::OTHER_DN,
+            'built-in:credential-protection',
+        ];
+        yield 'an attribute of its own no rule grants' => [
+            'title',
+            self::USER_DN,
+            'built-in:no-rule',
+        ];
+    }
+
+    public function test_the_full_access_preset_names_no_rule(): void
+    {
+        $rules = AclRules::fromEmpty()->with(RulePresets::fullAccess(Subject::dn(self::ADMIN_DN)));
+
+        self::assertSame(
+            [null, null, null],
+            array_map(
+                static fn(AclRuleInterface $rule): ?string => $rule->getName(),
+                [
+                    ...$rules->getOperationRules(),
+                    ...$rules->getAttributeRules(),
+                    ...$rules->getRelocationRules(),
+                ],
+            ),
+        );
+    }
+
+    public function test_the_monitor_access_preset_names_no_rule(): void
+    {
+        $rules = AclRules::fromEmpty()->with(RulePresets::monitorAccess(Subject::dn(self::ADMIN_DN)));
+
+        self::assertSame(
+            [null, null],
+            array_map(
+                static fn(AclRuleInterface $rule): ?string => $rule->getName(),
+                $rules->getOperationRules(),
+            ),
+        );
     }
 
     public function test_with_applies_presets_in_order(): void

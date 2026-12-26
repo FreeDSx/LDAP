@@ -24,7 +24,9 @@ use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -82,6 +84,25 @@ final class ReloadableAccessControlTest extends TestCase
             BindToken::fromDn('cn=user,dc=foo,dc=bar'),
             new Dn('cn=other,dc=foo,dc=bar'),
             ['title'],
+        );
+    }
+
+    public function test_the_rule_behind_a_right_comes_from_the_policy_installed_now(): void
+    {
+        $this->subject->replace(new RuleBasedAccessControl(AclRules::fromEmpty()->append(
+            FilterAccessRule::deny(
+                Subject::anyone(),
+                'mail',
+            )->named('no mail'),
+        )));
+
+        self::assertSame(
+            'no mail',
+            $this->subject->ruleBehind(
+                EntrylessRight::Filter,
+                BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+                'mail',
+            ),
         );
     }
 

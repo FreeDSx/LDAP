@@ -155,6 +155,28 @@ final class AclRuleNamesTest extends TestCase
         );
     }
 
+    public function test_a_rule_spelled_another_way_keeps_its_own_name(): void
+    {
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->append(
+            AttributeRule::deny(
+                Subject::dn('commonName=user,dc=foo,dc=bar'),
+                new AnyTargetMatcher(),
+                'surname',
+            )->named('no surnames'),
+            OperationRule::allow(Subject::dn('commonName=user,dc=foo,dc=bar'))->named('one user'),
+            RelocationRule::allow(Subject::dn('commonName=user,dc=foo,dc=bar')),
+        ));
+
+        self::assertSame(
+            ['no surnames', 'one user', null],
+            [
+                $rules->getAttributeRules()[0]->getName(),
+                $rules->getOperationRules()[0]->getName(),
+                $rules->getRelocationRules()[0]->getName(),
+            ],
+        );
+    }
+
     public function test_rules_naming_no_attributes_are_kept_as_given(): void
     {
         self::assertSame(

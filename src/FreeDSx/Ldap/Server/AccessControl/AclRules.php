@@ -17,9 +17,12 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Preset\AclPresetInterface;
+use FreeDSx\Ldap\Server\AccessControl\Preset\FullAccess;
+use FreeDSx\Ldap\Server\AccessControl\Preset\GeneratedEntryAccess;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
@@ -364,14 +367,20 @@ final readonly class AclRules
                     new AnyTargetMatcher(),
                     OperationType::Search,
                     OperationType::Compare,
-                ),
+                )->named(BuiltInRule::AuthenticatedReads->value),
             ],
         );
 
         // The replica grants come after the credential protection, whose deny on the lock would otherwise come first.
         return $rules->with(
-            RulePresets::fullAccess($administrators),
-            RulePresets::monitorAccess($administrators),
+            new FullAccess(
+                $administrators,
+                name: BuiltInRule::Administrators->value,
+            ),
+            GeneratedEntryAccess::monitor(
+                $administrators,
+                BuiltInRule::MonitorAccess->value,
+            ),
             RulePresets::credentialProtection(),
             RulePresets::replicaGrants(),
         );

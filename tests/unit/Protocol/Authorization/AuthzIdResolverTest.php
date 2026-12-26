@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Authorization;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
@@ -24,6 +26,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
@@ -280,6 +283,70 @@ final class AuthzIdResolverTest extends TestCase
                 EventContext::AUTHZ_ID,
             ),
         );
+    }
+
+    #[DataProvider('anotherIdentityProvider')]
+    public function test_a_denial_without_the_proxy_grant_is_logged_with_the_rule_that_decided_it(string $authzId): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(false);
+        $this->accessControl
+            ->method('ruleBehind')
+            ->with(
+                EntrylessRight::Control,
+                $this->boundToken,
+                Control::OID_PROXY_AUTHORIZATION,
+            )
+            ->willReturn('no proxies');
+
+        $this->assertDeniedByRule(
+            $authzId,
+            'no proxies',
+        );
+    }
+
+    #[DataProvider('anotherIdentityProvider')]
+    public function test_a_denial_of_the_target_is_logged_with_the_rule_that_decided_it(string $authzId): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::PROXIED_DN)));
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException(new AccessDeniedException('not for this one'));
+
+        $this->assertDeniedByRule(
+            $authzId,
+            'not for this one',
+        );
+    }
+
+    public function test_a_denial_of_a_target_that_is_not_found_is_logged_without_a_rule(): void
+    {
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->backend
+            ->method('get')
+            ->willReturn(null);
+
+        $this->assertDeniedByRule(
+            'dn:' . self::PROXIED_DN,
+            null,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function anotherIdentityProvider(): iterable
+    {
+        yield 'an entry' => ['dn:' . self::PROXIED_DN];
+        yield 'anonymous' => [''];
     }
 
     public function test_resolve_leaves_a_disabled_account_to_the_checks_of_its_own_bind(): void
@@ -638,6 +705,31 @@ final class AuthzIdResolverTest extends TestCase
         $this->subject->assume(
             $this->boundToken,
             AuthzId::fromString($oversized),
+        );
+    }
+
+    private function assertDeniedByRule(
+        string $authzId,
+        ?string $rule,
+    ): void {
+        try {
+            $this->subject->assume(
+                $this->boundToken,
+                AuthzId::fromString($authzId),
+            );
+            self::fail('The identity should have been denied.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                'Proxied authorization denied.',
+                $e->getMessage(),
+            );
+        }
+        self::assertSame(
+            [$rule],
+            $this->logger->valuesOf(
+                ServerEvent::ProxyAuthorizationDenied,
+                EventContext::RULE,
+            ),
         );
     }
 

@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
@@ -169,6 +170,22 @@ final readonly class PrivilegedBypassAccessControl implements AccessControlInter
                 $token,
                 $attribute,
             );
+    }
+
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string {
+        if ($token instanceof PrivilegedTokenInterface) {
+            return null;
+        }
+
+        return $this->inner->ruleBehind(
+            $right,
+            $token,
+            $name,
+        );
     }
 
     public function readScope(TokenInterface $token): ReadScopeInterface

@@ -38,8 +38,19 @@ final readonly class FilterAccessRule implements AclRuleInterface
         private Effect $effect,
         private SubjectMatcherInterface $subject,
         private array $attributes,
+        private ?string $name = null,
     ) {
         self::assertSubjectNeedsNoTarget($subject);
+    }
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->attributes,
+            $name,
+        );
     }
 
     /**

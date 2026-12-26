@@ -45,10 +45,23 @@ final readonly class AttributeRule implements AclRuleInterface
         private TargetMatcherInterface $target,
         array $attributes,
         private AttributeAccess $access = AttributeAccess::Both,
+        private ?string $name = null,
     ) {
         $this->attributes = array_map(
             Attribute::normalizeName(...),
             $attributes,
+        );
+    }
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->target,
+            $this->attributes,
+            $this->access,
+            $name,
         );
     }
 
@@ -120,6 +133,7 @@ final readonly class AttributeRule implements AclRuleInterface
             $this->target,
             $this->attributes,
             $access,
+            $this->name,
         );
     }
 }

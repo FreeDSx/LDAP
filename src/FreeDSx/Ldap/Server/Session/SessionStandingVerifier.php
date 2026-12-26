@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
@@ -97,18 +98,19 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
                 $token->getEntryPin(),
             )
             : SessionStanding::ended($authorizingEnd);
-        $isGranted = $standing->endedBy !== null || $this->isGranted(
+        $refusal = $this->grantRefusalOf(
             $token,
             $standing,
         );
 
-        if (!$isGranted) {
+        if ($refusal !== null) {
             $standing = SessionStanding::ended(SessionEndedReason::NotAuthorized);
         }
         if ($standing->endedBy !== null) {
             $this->recordEnded(
                 $token,
                 $standing->endedBy,
+                $refusal,
             );
         }
 
@@ -137,38 +139,44 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
             $token,
             $token->getEntryPin(),
         );
-        $isGranted = $standing->endedBy === null && $this->isGranted(
+        $refusal = $this->grantRefusalOf(
             $token,
             $standing,
         );
 
-        if (!$isGranted) {
-            $this->refuseProxy($token);
+        if ($standing->endedBy !== null || $refusal !== null) {
+            $this->refuseProxy(
+                $token,
+                $refusal,
+            );
         }
 
         return $standing;
     }
 
-    /**
-     * A session acting as another stands only while its grant covers that identity, at any DN it has followed to.
-     */
-    private function isGranted(
+    private function grantRefusalOf(
         BindToken $token,
         SessionStanding $standing,
-    ): bool {
+    ): ?AccessDeniedException {
         $authorizingDn = $token->getAuthorizingDn();
 
-        if ($authorizingDn === null) {
-            return true;
+        if ($authorizingDn === null || $standing->endedBy !== null) {
+            return null;
         }
 
-        return $this->grant->stillHolds(
-            $this->currentDnOf(
-                $token->getAuthorizingEntryPin(),
-                $authorizingDn,
-            ),
-            $standing->movedTo ?? $token->getResolvedDn(),
-        );
+        try {
+            $this->grant->assertStillHolds(
+                $this->currentDnOf(
+                    $token->getAuthorizingEntryPin(),
+                    $authorizingDn,
+                ),
+                $standing->movedTo ?? $token->getResolvedDn(),
+            );
+        } catch (AccessDeniedException $e) {
+            return $e;
+        }
+
+        return null;
     }
 
     private function currentDnOf(
@@ -304,12 +312,14 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
     private function recordEnded(
         BindToken $token,
         SessionEndedReason $reason,
+        ?AccessDeniedException $refusal = null,
     ): void {
         $this->events->record(
             ServerEvent::SessionEnded,
             [
                 EventContext::DN => $token->getResolvedDn()->toString(),
                 EventContext::REASON => $reason->value,
+                ...EventLogger::ruleContext($refusal),
             ],
             $token,
         );
@@ -318,8 +328,10 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
     /**
      * @throws OperationException
      */
-    private function refuseProxy(BindToken $token): never
-    {
+    private function refuseProxy(
+        BindToken $token,
+        ?AccessDeniedException $refusal,
+    ): never {
         $exception = new OperationException(
             'Proxied authorization denied.',
             ResultCode::AUTHORIZATION_DENIED,
@@ -330,6 +342,7 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
             [
                 EventContext::CONTROL_OIDS => [Control::OID_PROXY_AUTHORIZATION],
                 EventContext::AUTHZ_ID => 'dn:' . $token->getResolvedDn()->toString(),
+                ...EventLogger::ruleContext($refusal),
             ],
             subject: $token,
         );

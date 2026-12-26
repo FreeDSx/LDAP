@@ -36,8 +36,19 @@ final readonly class ExtendedOperationRule implements AclRuleInterface
         private Effect $effect,
         private SubjectMatcherInterface $subject,
         private array $extendedOpOids,
+        private ?string $name = null,
     ) {
         self::assertSubjectNeedsNoTarget($subject);
+    }
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->extendedOpOids,
+            $name,
+        );
     }
 
     /**

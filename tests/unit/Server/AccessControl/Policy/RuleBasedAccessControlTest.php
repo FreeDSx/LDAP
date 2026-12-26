@@ -13,16 +13,23 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 
+use Closure;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -39,6 +46,7 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -1301,6 +1309,308 @@ final class RuleBasedAccessControlTest extends TestCase
             $this->dn,
             RelocationAccess::Out,
         );
+    }
+
+    /**
+     * @param Closure(RuleBasedAccessControl, TokenInterface, Dn): void $request
+     */
+    #[DataProvider('refusedRequestProvider')]
+    public function test_a_refusal_names_the_rule_that_denied_it(
+        AclRuleInterface $deny,
+        Closure $request,
+    ): void {
+        self::assertSame(
+            'the deny',
+            $this->ruleRefusing(
+                AclRules::fromEmpty()->append(
+                    $deny->named('the deny'),
+                    OperationRule::allow(new AnySubjectMatcher())->named('a later rule'),
+                ),
+                $request,
+            ),
+        );
+    }
+
+    /**
+     * @param Closure(RuleBasedAccessControl, TokenInterface, Dn): void $request
+     */
+    #[DataProvider('refusedRequestProvider')]
+    public function test_a_refusal_by_a_rule_without_a_name_reports_none(
+        AclRuleInterface $deny,
+        Closure $request,
+    ): void {
+        self::assertNull($this->ruleRefusing(
+            AclRules::fromEmpty()->append($deny),
+            $request,
+        ));
+    }
+
+    /**
+     * @param Closure(RuleBasedAccessControl, TokenInterface, Dn): void $request
+     */
+    #[DataProvider('refusedRequestProvider')]
+    public function test_a_refusal_no_rule_decided_says_that_none_did(
+        AclRuleInterface $deny,
+        Closure $request,
+    ): void {
+        self::assertSame(
+            'built-in:no-rule',
+            $this->ruleRefusing(
+                AclRules::fromEmpty(),
+                $request,
+            ),
+        );
+    }
+
+    public function test_a_modify_with_an_attribute_no_rule_covers_says_that_none_did(): void
+    {
+        self::assertSame(
+            'built-in:no-rule',
+            $this->ruleRefusing(
+                AclRules::fromEmpty(operations: [
+                    AttributeModifyRule::allow(
+                        new AnySubjectMatcher(),
+                        new AnyTargetMatcher(),
+                        'mail',
+                    )->named('mail only'),
+                ]),
+                static fn(
+                    RuleBasedAccessControl $subject,
+                    TokenInterface $token,
+                    Dn $dn,
+                ) => $subject->authorizeModify(
+                    $token,
+                    $dn,
+                    ['mail', 'title'],
+                ),
+            ),
+        );
+    }
+
+    public function test_an_attribute_read_a_rule_denies_names_that_rule(): void
+    {
+        self::assertSame(
+            'no mail',
+            $this->ruleRefusing(
+                AclRules::fromEmpty(attributes: [
+                    AttributeRule::deny(
+                        new AnySubjectMatcher(),
+                        new AnyTargetMatcher(),
+                        'mail',
+                    )->named('no mail'),
+                ]),
+                static fn(
+                    RuleBasedAccessControl $subject,
+                    TokenInterface $token,
+                    Dn $dn,
+                ) => $subject->authorizeAttribute(
+                    $token,
+                    $dn,
+                    'mail',
+                    AttributeAccess::Read,
+                ),
+            ),
+        );
+    }
+
+    #[DataProvider('entrylessRightProvider')]
+    public function test_the_rule_behind_a_right_asked_for_without_an_entry_is_named(
+        AclRuleInterface $deny,
+        EntrylessRight $right,
+        string $name,
+    ): void {
+        $named = new RuleBasedAccessControl(AclRules::fromEmpty()->append($deny->named('the deny')));
+        $none = new RuleBasedAccessControl(AclRules::fromEmpty());
+
+        self::assertSame(
+            ['the deny', 'built-in:no-rule'],
+            [
+                $named->ruleBehind(
+                    $right,
+                    $this->bindToken,
+                    $name,
+                ),
+                $none->ruleBehind(
+                    $right,
+                    $this->bindToken,
+                    $name,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_rule_that_grants_a_right_is_never_named_as_refusing_it(): void
+    {
+        $failingOnce = $this->createMock(SubjectMatcherInterface::class);
+        $failingOnce
+            ->method('matches')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new SubjectEvaluationException('unread')),
+                true,
+            );
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty(
+            confidential: [
+                ConfidentialAccessRule::allow(
+                    $failingOnce,
+                    'userPassword',
+                )->named('the grant'),
+            ],
+        ));
+
+        self::assertSame(
+            [false, null],
+            [
+                $subject->hasConfidentialAccess(
+                    $this->bindToken,
+                    'userPassword',
+                ),
+                $subject->ruleBehind(
+                    EntrylessRight::ReadConfidential,
+                    $this->bindToken,
+                    'userPassword',
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{AclRuleInterface, EntrylessRight, string}>
+     */
+    public static function entrylessRightProvider(): iterable
+    {
+        yield 'a control' => [
+            ControlRule::deny(
+                new AnySubjectMatcher(),
+                new AnyTargetMatcher(),
+                Control::OID_PROXY_AUTHORIZATION,
+            ),
+            EntrylessRight::Control,
+            Control::OID_PROXY_AUTHORIZATION,
+        ];
+        yield 'a confidential attribute' => [
+            ConfidentialAccessRule::deny(
+                new AnySubjectMatcher(),
+                'userPassword',
+            ),
+            EntrylessRight::ReadConfidential,
+            'userPassword',
+        ];
+        yield 'a filter' => [
+            FilterAccessRule::deny(
+                new AnySubjectMatcher(),
+                'mail',
+            ),
+            EntrylessRight::Filter,
+            'mail',
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{AclRuleInterface, Closure(RuleBasedAccessControl, TokenInterface, Dn): void}>
+     */
+    public static function refusedRequestProvider(): iterable
+    {
+        yield 'an operation' => [
+            OperationRule::deny(new AnySubjectMatcher()),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeOperation(
+                OperationType::Delete,
+                $token,
+                $dn,
+            ),
+        ];
+        yield 'a modify' => [
+            AttributeModifyRule::deny(
+                new AnySubjectMatcher(),
+                new AnyTargetMatcher(),
+                'title',
+            ),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeModify(
+                $token,
+                $dn,
+                ['title'],
+            ),
+        ];
+        yield 'an attribute write' => [
+            AttributeRule::deny(new AnySubjectMatcher()),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeAttribute(
+                $token,
+                $dn,
+                'title',
+                AttributeAccess::Write,
+            ),
+        ];
+        yield 'a control' => [
+            ControlRule::deny(new AnySubjectMatcher()),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeControl(
+                $token,
+                $dn,
+                Control::OID_RELAX_RULES,
+            ),
+        ];
+        yield 'an extended operation' => [
+            ExtendedOperationRule::deny(new AnySubjectMatcher()),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeExtendedOperation(
+                $token,
+                '1.2.3.4',
+            ),
+        ];
+        yield 'a move' => [
+            RelocationRule::deny(new AnySubjectMatcher()),
+            static fn(
+                RuleBasedAccessControl $subject,
+                TokenInterface $token,
+                Dn $dn,
+            ) => $subject->authorizeRelocation(
+                $token,
+                $dn,
+                RelocationAccess::Out,
+            ),
+        ];
+    }
+
+    /**
+     * @param Closure(RuleBasedAccessControl, TokenInterface, Dn): void $request
+     */
+    private function ruleRefusing(
+        AclRules $rules,
+        Closure $request,
+    ): ?string {
+        try {
+            $request(
+                new RuleBasedAccessControl($rules),
+                $this->bindToken,
+                $this->dn,
+            );
+        } catch (OperationException $e) {
+            self::assertSame(
+                'Access denied.',
+                $e->getMessage(),
+            );
+
+            return AccessDeniedException::ruleBehind($e);
+        }
+
+        self::fail('The request should have been refused.');
     }
 
     private static function readableOrNull(
