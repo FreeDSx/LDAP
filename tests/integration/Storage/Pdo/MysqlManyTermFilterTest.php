@@ -101,7 +101,7 @@ final class MysqlManyTermFilterTest extends TestCase
                 'cn=a,dc=example,dc=com',
                 'cn=b,dc=example,dc=com',
             ],
-            self::dnsOf($this->subject->list(new StorageListOptions(
+            self::entryDNs($this->subject->list(new StorageListOptions(
                 scope: $this->scope(subtree: false),
                 filter: $this->manyOrderingTerms(),
             ))),
@@ -110,7 +110,7 @@ final class MysqlManyTermFilterTest extends TestCase
 
     public function test_a_sorted_subtree_list_of_many_ordering_terms_is_planned_promptly(): void
     {
-        $dns = self::dnsOf($this->subject->list(new StorageListOptions(
+        $entryDNs = self::entryDNs($this->subject->list(new StorageListOptions(
             scope: $this->scope(subtree: true),
             filter: $this->manyOrderingTerms(),
             sortKeys: [new SortKey('cn')],
@@ -126,7 +126,7 @@ final class MysqlManyTermFilterTest extends TestCase
                 1,
             ],
             [
-                $dns,
+                $entryDNs,
                 count($this->pdo->runsMatching('WHERE entry_id IN (')),
             ],
         );

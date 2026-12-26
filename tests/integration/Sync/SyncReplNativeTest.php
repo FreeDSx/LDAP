@@ -103,10 +103,10 @@ final class SyncReplNativeTest extends ServerTestCase
     {
         $this->authenticateUser();
 
-        $dns = $this->collectPoll(
+        $entryDNs = $this->collectPoll(
             $this->syncRepl(),
         );
-        sort($dns);
+        sort($entryDNs);
 
         // A cookieless poll runs the present phase: the whole subtree comes across, nothing more.
         self::assertSame(
@@ -122,7 +122,7 @@ final class SyncReplNativeTest extends ServerTestCase
                 'dc=foo,dc=bar',
                 'ou=people,dc=foo,dc=bar',
             ],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -347,13 +347,13 @@ final class SyncReplNativeTest extends ServerTestCase
     {
         $this->authenticateUser();
 
-        $dns = $this->collectPoll(
+        $entryDNs = $this->collectPoll(
             $this->syncRepl(Filters::equal('objectClass', 'organizationalUnit')),
         );
 
         self::assertSame(
             ['ou=people,dc=foo,dc=bar'],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -385,12 +385,12 @@ final class SyncReplNativeTest extends ServerTestCase
 
         $incremental = $this->syncRepl();
         $incremental->useCookie($cookie);
-        $dns = $this->collectPoll($incremental);
+        $entryDNs = $this->collectPoll($incremental);
 
         // Only the entry added after the cookie is streamed; the untouched baseline is not resent.
         self::assertSame(
             ['cn=dave,ou=people,dc=foo,dc=bar'],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -448,7 +448,7 @@ final class SyncReplNativeTest extends ServerTestCase
 
         self::assertSame(
             [$dn],
-            $this->collectDeletedDns($incremental),
+            $this->collectDeletedDNs($incremental),
         );
     }
 
@@ -570,7 +570,7 @@ final class SyncReplNativeTest extends ServerTestCase
 
         self::assertSame(
             ['cn=arrival,' . self::AREA],
-            $this->collectDeletedDns($incremental),
+            $this->collectDeletedDNs($incremental),
         );
     }
 
@@ -661,7 +661,7 @@ final class SyncReplNativeTest extends ServerTestCase
 
         self::assertSame(
             [strtolower($dn)],
-            $this->collectDeletedDns($incremental),
+            $this->collectDeletedDNs($incremental),
         );
     }
 
@@ -691,7 +691,7 @@ final class SyncReplNativeTest extends ServerTestCase
 
         self::assertSame(
             [$dn],
-            $this->collectDeletedDns($incremental),
+            $this->collectDeletedDNs($incremental),
         );
     }
 
@@ -1059,7 +1059,7 @@ final class SyncReplNativeTest extends ServerTestCase
 
         self::assertSame(
             [$dn],
-            $this->collectDeletedDns($incremental),
+            $this->collectDeletedDNs($incremental),
         );
     }
 
@@ -1325,12 +1325,12 @@ final class SyncReplNativeTest extends ServerTestCase
      */
     private function collectPoll(SyncRepl $syncRepl): array
     {
-        $dns = [];
-        $syncRepl->poll(function (SyncEntryResult $result) use (&$dns): void {
-            $dns[] = strtolower($result->getEntry()->getDn()->toString());
+        $entryDNs = [];
+        $syncRepl->poll(function (SyncEntryResult $result) use (&$entryDNs): void {
+            $entryDNs[] = strtolower($result->getEntry()->getDn()->toString());
         });
 
-        return $dns;
+        return $entryDNs;
     }
 
     private function createHiddenArea(): void
@@ -1434,16 +1434,16 @@ final class SyncReplNativeTest extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function collectDeletedDns(SyncRepl $syncRepl): array
+    private function collectDeletedDNs(SyncRepl $syncRepl): array
     {
-        $dns = [];
-        $syncRepl->poll(function (SyncEntryResult $result) use (&$dns): void {
+        $entryDNs = [];
+        $syncRepl->poll(function (SyncEntryResult $result) use (&$entryDNs): void {
             if ($result->isDelete()) {
-                $dns[] = strtolower($result->getEntry()->getDn()->toString());
+                $entryDNs[] = strtolower($result->getEntry()->getDn()->toString());
             }
         });
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**

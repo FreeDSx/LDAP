@@ -88,7 +88,7 @@ trait PdoEntryWriteDialectTrait
      */
     public function queryRenameDescendants(DescendantScope $scope): string
     {
-        [$stored, $canonical, $parent] = $this->renamedDescendantDns();
+        [$stored, $canonical, $parent] = $this->renamedDescendantDNs();
         $descendants = $this->descendantCondition($scope);
 
         return <<<SQL
@@ -138,7 +138,7 @@ trait PdoEntryWriteDialectTrait
      *
      * @return array{string, string, string}
      */
-    protected function renamedDescendantDns(): array
+    protected function renamedDescendantDNs(): array
     {
         $storedDn = $this->textOf('dn');
         $carriesSuffix = $this->binaryCompare(

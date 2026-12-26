@@ -431,7 +431,7 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
             } catch (UnresolvedReplicaMovesException $e) {
                 array_push(
                     $unplaced,
-                    ...$e->dns,
+                    ...$e->unplaced,
                 );
             }
         }

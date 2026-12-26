@@ -73,19 +73,19 @@ class DeletionQueue
      */
     public function next(int $max): array
     {
-        $dns = [];
-        while (count($dns) < $max && $this->sources !== []) {
+        $next = [];
+        while (count($next) < $max && $this->sources !== []) {
             $source = $this->sources[0];
             if (!$source->valid()) {
                 array_shift($this->sources);
 
                 continue;
             }
-            $dns[] = $source->current();
+            $next[] = $source->current();
             $source->next();
         }
 
-        return $dns;
+        return $next;
     }
 
     /**

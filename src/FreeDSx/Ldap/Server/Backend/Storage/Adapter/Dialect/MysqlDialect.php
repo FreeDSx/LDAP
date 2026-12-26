@@ -142,7 +142,7 @@ final class MysqlDialect implements PdoDialectInterface
     /**
      * Share-locks each target by its unique key, as the parent check does, so a delete cannot remove it before the link lands.
      */
-    public function queryResolveDns(int $count): string
+    public function queryResolveDNs(int $count): string
     {
         $markers = SqlFilterUtility::markers($count);
         $shareLock = self::SHARE_LOCK;
@@ -189,7 +189,7 @@ final class MysqlDialect implements PdoDialectInterface
         if ($scope === DescendantScope::DnSuffix) {
             return $this->filteredRenameDescendants($scope);
         }
-        [$stored, $canonical, $parent] = $this->renamedDescendantDns();
+        [$stored, $canonical, $parent] = $this->renamedDescendantDNs();
         $walk = $this->subtreeWalk();
 
         return <<<SQL

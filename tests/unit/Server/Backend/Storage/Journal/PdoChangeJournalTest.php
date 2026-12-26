@@ -297,7 +297,7 @@ final class PdoChangeJournalTest extends TestCase
 
         $removed = $this->subject->prune(new RetentionPolicy(maxAgeSeconds: 5));
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(ChangeRecord $record): string => $record->change->dn->toString(),
             iterator_to_array($this->subject->read()),
         );
@@ -307,7 +307,7 @@ final class PdoChangeJournalTest extends TestCase
         );
         self::assertSame(
             ['cn=new,dc=example,dc=com'],
-            $dns,
+            $entryDNs,
         );
     }
 

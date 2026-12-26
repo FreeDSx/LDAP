@@ -298,15 +298,15 @@ trait WideFilterTestsTrait
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $entryDNs
      * @return array<string, list<string>>
      */
-    private function onEveryReadPath(array $dns): array
+    private function onEveryReadPath(array $entryDNs): array
     {
         return [
-            'subtree' => $dns,
-            'one level' => $dns,
-            'sorted' => $dns,
+            'subtree' => $entryDNs,
+            'one level' => $entryDNs,
+            'sorted' => $entryDNs,
         ];
     }
 
@@ -318,14 +318,14 @@ trait WideFilterTestsTrait
     private function readOnEveryPath(FilterInterface $filter): array
     {
         $subtree = $this->wideSearch($filter);
-        $oneLevel = $this->searchedDns($this->wideRequest($filter)->useSingleLevelScope());
+        $oneLevel = $this->searchedDNs($this->wideRequest($filter)->useSingleLevelScope());
         sort($subtree);
         sort($oneLevel);
 
         return [
             'subtree' => $subtree,
             'one level' => $oneLevel,
-            'sorted' => $this->searchedDns(
+            'sorted' => $this->searchedDNs(
                 $this->wideRequest($filter)->useSubtreeScope(),
                 Controls::sort(SortKey::ascending('cn')),
             ),
@@ -337,7 +337,7 @@ trait WideFilterTestsTrait
      */
     private function wideSearch(FilterInterface $filter): array
     {
-        return $this->searchedDns($this->wideRequest($filter)->useSubtreeScope());
+        return $this->searchedDNs($this->wideRequest($filter)->useSubtreeScope());
     }
 
     private function wideRequest(FilterInterface $filter): SearchRequest
@@ -351,7 +351,7 @@ trait WideFilterTestsTrait
     /**
      * @return list<string>
      */
-    private function searchedDns(
+    private function searchedDNs(
         SearchRequest $request,
         Control ...$controls,
     ): array {

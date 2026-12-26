@@ -237,14 +237,14 @@ final class CredentialPolicyTest extends TestCase
     }
 
     /**
-     * @param list<Dn> $dns
+     * @param list<Dn> $entryDNs
      * @return list<string>
      */
-    private function names(array $dns): array
+    private function names(array $entryDNs): array
     {
         return array_map(
             static fn(Dn $dn): string => $dn->toString(),
-            $dns,
+            $entryDNs,
         );
     }
 }

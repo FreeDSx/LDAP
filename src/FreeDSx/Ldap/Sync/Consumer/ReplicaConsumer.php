@@ -206,7 +206,7 @@ class ReplicaConsumer
 
         $this->logger?->error(
             $message,
-            ['dns' => $e->dns],
+            ['unplaced' => $e->unplaced],
         );
     }
 }

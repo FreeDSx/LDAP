@@ -88,9 +88,9 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_record_modrdns_journals_the_previous_dn(): void
+    public function test_record_mod_RDNs_journals_the_previous_dn(): void
     {
-        $this->subject->recordModRdns(
+        $this->subject->recordModRDNs(
             [
                 new MovedEntry(
                     $this->entry('cn=new,dc=example,dc=com'),
@@ -111,9 +111,9 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
-    public function test_record_modrdns_journals_each_moved_entry_in_the_order_given(): void
+    public function test_record_mod_RDNs_journals_each_moved_entry_in_the_order_given(): void
     {
-        $this->subject->recordModRdns(
+        $this->subject->recordModRDNs(
             [
                 new MovedEntry(
                     $this->entry('ou=new,dc=example,dc=com'),
@@ -216,7 +216,7 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('sharedConfigurationDns')]
+    #[DataProvider('sharedConfigurationDNs')]
     public function test_a_write_within_the_shared_configuration_is_journaled(string $dn): void
     {
         $this->subject->recordModify(
@@ -230,7 +230,7 @@ final class ChangeRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('nodeLocalDns')]
+    #[DataProvider('nodeLocalDNs')]
     public function test_a_write_to_node_local_configuration_is_left_out_of_the_journal(string $dn): void
     {
         $this->subject->recordModify(
@@ -273,7 +273,7 @@ final class ChangeRecorderTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function sharedConfigurationDns(): iterable
+    public static function sharedConfigurationDNs(): iterable
     {
         yield 'the shared subtree' => [ConfigDn::Shared->value];
         yield 'a section' => [ConfigDn::Limits->value];
@@ -283,7 +283,7 @@ final class ChangeRecorderTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function nodeLocalDns(): iterable
+    public static function nodeLocalDNs(): iterable
     {
         yield 'the configuration root' => [ConfigDn::Root->value];
         yield 'the manager' => [ConfigDn::Manager->value];

@@ -79,18 +79,18 @@ final class LdapApplyChangesServerTest extends ServerTestCase
                 ->base('dc=foo,dc=bar'),
         );
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($entries as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
         $this->assertContains(
             'cn=carolyn,dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
         $this->assertNotContains(
             'cn=carol,dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
     }
 

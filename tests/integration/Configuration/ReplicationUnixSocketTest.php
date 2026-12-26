@@ -65,14 +65,14 @@ final class ReplicationUnixSocketTest extends ServerTestCase
         $sync->request()
             ->base('dc=foo,dc=bar')
             ->useSubtreeScope();
-        $dns = [];
-        $sync->poll(static function (SyncEntryResult $result) use (&$dns): void {
-            $dns[] = strtolower($result->getEntry()->getDn()->toString());
+        $entryDNs = [];
+        $sync->poll(static function (SyncEntryResult $result) use (&$entryDNs): void {
+            $entryDNs[] = strtolower($result->getEntry()->getDn()->toString());
         });
 
         self::assertContains(
             'dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
     }
 }

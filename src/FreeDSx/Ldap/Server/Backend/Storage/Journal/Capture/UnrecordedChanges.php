@@ -33,7 +33,7 @@ final readonly class UnrecordedChanges implements ChangeRecorderInterface
         WriteContext $context,
     ): void {}
 
-    public function recordModRdns(
+    public function recordModRDNs(
         array $moved,
         WriteContext $context,
     ): void {}

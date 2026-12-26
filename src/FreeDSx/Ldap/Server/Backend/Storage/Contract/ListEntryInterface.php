@@ -53,17 +53,17 @@ interface ListEntryInterface
      *
      * @return list<string>
      */
-    public function childDns(array $parents): array;
+    public function childDNs(array $parents): array;
 
     /**
      * The stored entries at the DNs, in the order given, leaving out any that are not stored.
      *
-     * @param list<Dn> $dns
+     * @param list<Dn> $targets
      *
      * @return list<Entry>
      */
     public function entriesAt(
-        array $dns,
+        array $targets,
         EntryProjection $projection = new EntryProjection(),
     ): array;
 }

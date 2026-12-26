@@ -51,9 +51,9 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
     private const LINKS_PER_STATEMENT = 166;
 
     /**
-     * DNs per resolving statement, one placeholder each.
+     * Targets per resolving statement, one placeholder each.
      */
-    private const DNS_PER_STATEMENT = 500;
+    private const TARGETS_PER_STATEMENT = 500;
 
     public function __construct(
         private PdoLinkWriteDialectInterface&PdoLinkReadDialectInterface $dialect,
@@ -389,11 +389,11 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         $ids = [];
         $chunks = array_chunk(
             $names,
-            self::DNS_PER_STATEMENT,
+            self::TARGETS_PER_STATEMENT,
         );
 
         foreach ($chunks as $chunk) {
-            foreach ($this->rowsOf($this->dialect->queryResolveDns(count($chunk)), $chunk) as $row) {
+            foreach ($this->rowsOf($this->dialect->queryResolveDNs(count($chunk)), $chunk) as $row) {
                 $ids[$this->stringColumn($row['lc_dn'] ?? null)] = $this->intColumn($row['entry_id'] ?? null);
             }
         }
@@ -417,7 +417,7 @@ final readonly class EntryLinkWriter implements HeldLinkLookupInterface
         [$type, $options] = LinkDescription::stored(LinkDescription::normalized($attribute));
         $chunks = array_chunk(
             array_values($resolved),
-            self::DNS_PER_STATEMENT,
+            self::TARGETS_PER_STATEMENT,
         );
 
         foreach ($chunks as $chunk) {

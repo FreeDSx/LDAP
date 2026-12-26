@@ -38,13 +38,13 @@ trait SubtreeMoveTestsTrait
                 'cn=lead,ou=division,dc=foo,dc=bar',
                 'ou=division,dc=foo,dc=bar',
             ],
-            $this->dnsUnder('ou=division,dc=foo,dc=bar'),
+            $this->entryDNsUnder('ou=division,dc=foo,dc=bar'),
         );
 
         $this->deleteSubtree('ou=division,dc=foo,dc=bar');
     }
 
-    public function testRenamingASubtreeWithMultibyteDnsRekeysEveryDescendant(): void
+    public function testRenamingASubtreeWithMultibyteDNsRekeysEveryDescendant(): void
     {
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->create(Entry::fromArray('ou=café,dc=foo,dc=bar', ['ou' => 'café', 'objectClass' => 'organizationalUnit']));
@@ -63,7 +63,7 @@ trait SubtreeMoveTestsTrait
                 'ou=münchen,ou=zürich,dc=foo,dc=bar',
                 'ou=zürich,dc=foo,dc=bar',
             ],
-            $this->dnsUnder('ou=zürich,dc=foo,dc=bar'),
+            $this->entryDNsUnder('ou=zürich,dc=foo,dc=bar'),
         );
 
         $this->deleteSubtree('ou=zürich,dc=foo,dc=bar');
@@ -99,7 +99,7 @@ trait SubtreeMoveTestsTrait
                 'cn=lead,ou=dept,ou=people,dc=foo,dc=bar',
                 'ou=dept,ou=people,dc=foo,dc=bar',
             ],
-            $this->dnsUnder('ou=dept,ou=people,dc=foo,dc=bar'),
+            $this->entryDNsUnder('ou=dept,ou=people,dc=foo,dc=bar'),
         );
 
         $this->deleteSubtree('ou=dept,ou=people,dc=foo,dc=bar');
@@ -164,7 +164,7 @@ trait SubtreeMoveTestsTrait
                 'cn=lead,ou=dept,dc=foo,dc=bar',
                 'ou=dept,dc=foo,dc=bar',
             ],
-            $this->dnsUnder('ou=dept,dc=foo,dc=bar'),
+            $this->entryDNsUnder('ou=dept,dc=foo,dc=bar'),
         );
 
         $this->deleteSubtree('ou=dept,dc=foo,dc=bar');
@@ -184,7 +184,7 @@ trait SubtreeMoveTestsTrait
                 'cn=lead,ou=division,dc=foo,dc=bar',
                 'ou=division,dc=foo,dc=bar',
             ],
-            $this->dnsUnder('ou=division,dc=foo,dc=bar'),
+            $this->entryDNsUnder('ou=division,dc=foo,dc=bar'),
         );
 
         $this->deleteSubtree('ou=division,dc=foo,dc=bar');
@@ -204,7 +204,7 @@ trait SubtreeMoveTestsTrait
                 'cn=renamed,ou=pinned,dc=foo,dc=bar',
                 'ou=pinned,dc=foo,dc=bar',
             ],
-            $this->dnsUnder(BackendSeedGrants::PINNED_CONTAINER_DN),
+            $this->entryDNsUnder(BackendSeedGrants::PINNED_CONTAINER_DN),
         );
 
         $this->cleanUpRelocationFixtures();
@@ -420,20 +420,20 @@ trait SubtreeMoveTestsTrait
     /**
      * @return list<string>
      */
-    private function dnsUnder(string $baseDn): array
+    private function entryDNsUnder(string $baseDn): array
     {
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($this->ldapClient()->search(
             Operations::search(Filters::present('objectClass'))
                 ->base($baseDn)
                 ->useSubtreeScope(),
         ) as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**
@@ -442,13 +442,13 @@ trait SubtreeMoveTestsTrait
     private function deleteSubtree(string $baseDn): void
     {
         $this->asAdmin(function (LdapClient $admin) use ($baseDn): void {
-            $dns = $this->dnsUnder($baseDn);
+            $entryDNs = $this->entryDNsUnder($baseDn);
             usort(
-                $dns,
+                $entryDNs,
                 static fn(string $a, string $b): int => substr_count($b, ',') <=> substr_count($a, ','),
             );
 
-            foreach ($dns as $dn) {
+            foreach ($entryDNs as $dn) {
                 $admin->delete($dn);
             }
         });

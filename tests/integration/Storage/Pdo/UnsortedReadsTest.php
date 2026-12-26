@@ -44,7 +44,7 @@ final class UnsortedReadsTest extends TestCase
 
         self::assertSame(
             ['cn=Alice,dc=example,dc=com'],
-            $this->dns(StorageListOptions::firstChild(new Dn(self::BASE))),
+            $this->listedDNs(StorageListOptions::firstChild(new Dn(self::BASE))),
         );
     }
 
@@ -71,7 +71,7 @@ final class UnsortedReadsTest extends TestCase
             );
         }
 
-        $dns = $this->dns(new StorageListOptions(
+        $entryDNs = $this->listedDNs(new StorageListOptions(
             scope: $this->subtreeScope(),
             filter: Filters::present('description'),
         ));
@@ -92,7 +92,7 @@ final class UnsortedReadsTest extends TestCase
                 1,
             ],
             [
-                $dns,
+                $entryDNs,
                 count($this->pdo->runsMatching('LIMIT 1 OFFSET ?')),
                 count($this->pdo->runsMatching('SELECT t.d FROM (')),
             ],
@@ -423,7 +423,7 @@ final class UnsortedReadsTest extends TestCase
         }
 
         foreach ([1, 2, 3] as $lookthroughLimit) {
-            $this->dns(new StorageListOptions(
+            $this->listedDNs(new StorageListOptions(
                 scope: $this->subtreeScope(),
                 filter: Filters::equal(
                     'sn',
@@ -451,7 +451,7 @@ final class UnsortedReadsTest extends TestCase
 
         self::assertCount(
             2,
-            $this->dns(StorageListOptions::matchAll(
+            $this->listedDNs(StorageListOptions::matchAll(
                 new Dn(''),
                 true,
             )),
@@ -493,9 +493,9 @@ final class UnsortedReadsTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dns(StorageListOptions $options): array
+    private function listedDNs(StorageListOptions $options): array
     {
-        return self::dnsOf($this->subject->stream($options));
+        return self::entryDNs($this->subject->stream($options));
     }
 
     /**

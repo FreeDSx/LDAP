@@ -28,9 +28,9 @@ final readonly class UnlockedRows implements RowLockableInterface
     /**
      * Holds every entry asked for, since nothing else may be writing concurrently.
      */
-    public function lockForWrite(array $dns): array
+    public function lockForWrite(array $targets): array
     {
-        return $dns;
+        return $targets;
     }
 
     /**

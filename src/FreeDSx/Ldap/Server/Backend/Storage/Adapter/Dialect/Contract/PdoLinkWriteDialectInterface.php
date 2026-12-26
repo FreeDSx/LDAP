@@ -32,7 +32,7 @@ interface PdoLinkWriteDialectInterface
      *
      * Parameters: [lc_dn, ...]
      */
-    public function queryResolveDns(int $count): string;
+    public function queryResolveDNs(int $count): string;
 
     /**
      * Which of $count resolved targets one owner links under an attribute.

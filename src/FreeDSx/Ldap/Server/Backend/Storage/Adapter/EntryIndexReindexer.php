@@ -82,8 +82,8 @@ final readonly class EntryIndexReindexer
 
             $after = null;
             do {
-                [$dns, $after] = $this->page($after);
-                $this->restore($dns);
+                [$listed, $after] = $this->page($after);
+                $this->restore($listed);
             } while ($after !== null);
 
             $this->contextKeys->dropUnused();
@@ -93,11 +93,11 @@ final readonly class EntryIndexReindexer
     }
 
     /**
-     * @param list<Dn> $dns
+     * @param list<Dn> $listed
      */
-    private function restore(array $dns): void
+    private function restore(array $listed): void
     {
-        foreach ($dns as $dn) {
+        foreach ($listed as $dn) {
             // re-indexing leaves links alone and never has to read them.
             $entry = $this->reader->find(
                 $dn,
@@ -127,14 +127,14 @@ final readonly class EntryIndexReindexer
             $after,
         ))->fetched();
 
-        $dns = [];
+        $listed = [];
         foreach ($fetched as $found) {
-            $dns[] = $found->entry->getDn();
+            $listed[] = $found->entry->getDn();
         }
         $batch = $fetched->getReturn();
 
         return [
-            $dns,
+            $listed,
             $batch === null || $batch->isExhausted()
                 ? null
                 : $batch->cursor,

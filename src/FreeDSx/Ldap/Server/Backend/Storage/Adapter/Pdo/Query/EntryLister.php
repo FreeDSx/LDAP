@@ -69,12 +69,12 @@ readonly class EntryLister implements ListEntryInterface
     /**
      * Read over the parent index in chunks, so the placeholder count stays inside driver limits.
      */
-    public function childDns(array $parents): array
+    public function childDNs(array $parents): array
     {
         $children = [];
 
         foreach (array_chunk($parents, self::DN_BATCH_SIZE) as $chunk) {
-            $query = $this->queries->childDns($chunk);
+            $query = $this->queries->childDNs($chunk);
             $statement = $this->connection->execute(
                 $query->sql,
                 $query->params,
@@ -89,12 +89,12 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     public function entriesAt(
-        array $dns,
+        array $targets,
         EntryProjection $projection = new EntryProjection(),
     ): array {
         $found = [];
 
-        foreach (array_chunk($dns, self::DN_BATCH_SIZE) as $chunk) {
+        foreach (array_chunk($targets, self::DN_BATCH_SIZE) as $chunk) {
             $fetched = $this->rows->read(
                 $this->queries->entriesAt(array_map(
                     static fn(Dn $dn): string => $dn->normalizedString(),
@@ -110,7 +110,7 @@ readonly class EntryLister implements ListEntryInterface
         }
 
         return self::inOrderOf(
-            $dns,
+            $targets,
             $found,
         );
     }
@@ -148,18 +148,18 @@ readonly class EntryLister implements ListEntryInterface
     }
 
     /**
-     * @param list<Dn> $dns
+     * @param list<Dn> $targets
      * @param array<string, Entry> $found keyed by canonical DN
      *
      * @return list<Entry> those found, in the order of the DNs
      */
     private static function inOrderOf(
-        array $dns,
+        array $targets,
         array $found,
     ): array {
         $entries = [];
 
-        foreach ($dns as $dn) {
+        foreach ($targets as $dn) {
             $entry = $found[$dn->normalizedString()] ?? null;
 
             if ($entry !== null) {

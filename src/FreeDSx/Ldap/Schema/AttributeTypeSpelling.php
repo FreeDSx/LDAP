@@ -58,17 +58,17 @@ readonly class AttributeTypeSpelling
     public function dn(Dn $dn): Dn
     {
         try {
-            $rdns = $dn->toArray();
+            $givenRDNs = $dn->toArray();
         } catch (InvalidDnSyntaxException|UnexpectedValueException) {
             return $dn;
         }
 
         $respelled = array_map(
             $this->rdn(...),
-            $rdns,
+            $givenRDNs,
         );
 
-        if ($respelled === $rdns) {
+        if ($respelled === $givenRDNs) {
             return $dn;
         }
 

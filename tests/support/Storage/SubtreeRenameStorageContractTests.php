@@ -56,7 +56,7 @@ trait SubtreeRenameStorageContractTests
                 'cn=Bob,ou=Staff,dc=foo,dc=bar',
                 'cn=dave,ou=staff,dc=foo,dc=bar',
             ],
-            $this->storedDnsUnder(
+            $this->storedDNsUnder(
                 $container,
                 'ou=staff,dc=foo,dc=bar',
             ),
@@ -118,7 +118,7 @@ trait SubtreeRenameStorageContractTests
         );
     }
 
-    public function test_renaming_a_subtree_slices_multibyte_dns_on_character_boundaries(): void
+    public function test_renaming_a_subtree_slices_multibyte_DNs_on_character_boundaries(): void
     {
         $container = $this->makeStorageContainer(
             new Entry(new Dn('dc=foo,dc=bar')),
@@ -406,11 +406,11 @@ trait SubtreeRenameStorageContractTests
      */
     private function presence(
         Container $container,
-        string ...$dns,
+        string ...$entryDNs,
     ): array {
         $presence = [];
 
-        foreach ($dns as $dn) {
+        foreach ($entryDNs as $dn) {
             $presence[$dn] = $this->storedEntry(
                 $container,
                 $dn,
@@ -423,19 +423,19 @@ trait SubtreeRenameStorageContractTests
     /**
      * @return list<string>
      */
-    private function storedDnsUnder(
+    private function storedDNsUnder(
         Container $container,
         string $baseDn,
     ): array {
-        $dns = [];
+        $entryDNs = [];
 
         $stream = $container->get(ListEntryInterface::class)
             ->list(StorageListOptions::matchAll(new Dn($baseDn), false));
         foreach ($stream->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 }

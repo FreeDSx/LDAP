@@ -424,7 +424,7 @@ final class AttributeTypeSpellingTest extends TestCase
         );
     }
 
-    public function test_rewrite_filter_gives_a_dn_canonically_only_where_its_equality_rule_matches_dns(): void
+    public function test_rewrite_filter_gives_a_dn_canonically_only_where_its_equality_rule_matches_DNs(): void
     {
         $subject = new AttributeTypeSpelling(SchemaResource::Core->load()->addAttributeType(new AttributeType(
             '1.400',

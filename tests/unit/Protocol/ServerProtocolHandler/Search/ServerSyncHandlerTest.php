@@ -151,7 +151,7 @@ final class ServerSyncHandlerTest extends TestCase
     /**
      * @var list<string> DNs the ACL hides from the consumer
      */
-    private array $hiddenDns = [];
+    private array $hiddenDNs = [];
 
     private bool $filterMatches = true;
 
@@ -199,7 +199,7 @@ final class ServerSyncHandlerTest extends TestCase
             ->method('isEntryVisible')
             ->willReturnCallback(fn(TokenInterface $token, Entry $entry): bool => !in_array(
                 $entry->getDn()->toString(),
-                $this->hiddenDns,
+                $this->hiddenDNs,
                 true,
             ));
         $this->filterEvaluator
@@ -389,7 +389,7 @@ final class ServerSyncHandlerTest extends TestCase
             $this->entry('cn=a,dc=example,dc=com', self::UUID_A),
             $this->entry('cn=b,dc=example,dc=com', self::UUID_B),
         ];
-        $this->hiddenDns = ['cn=b,dc=example,dc=com'];
+        $this->hiddenDNs = ['cn=b,dc=example,dc=com'];
 
         $this->handle(null);
 
@@ -503,7 +503,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
         self::assertSame(
             ['cn=renamed,dc=example,dc=com'],
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
     }
 
@@ -537,7 +537,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertSame(
             ['cn=c,dc=example,dc=com', 'cn=b,dc=example,dc=com'],
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
     }
 
@@ -554,7 +554,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
         self::assertSame(
             ['cn=a,dc=example,dc=com'],
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
     }
 
@@ -583,7 +583,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
         self::assertSame(
             ['cn=a,dc=example,dc=com'],
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
     }
 
@@ -595,7 +595,7 @@ final class ServerSyncHandlerTest extends TestCase
             self::UUID_B,
             $this->entry('cn=secret,dc=example,dc=com', self::UUID_B),
         );
-        $this->hiddenDns = ['cn=secret,dc=example,dc=com'];
+        $this->hiddenDNs = ['cn=secret,dc=example,dc=com'];
 
         $this->handle($this->cookieAt(0));
 
@@ -884,7 +884,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertCount(
             QueueWriterConfig::POLL_INTERVAL,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
         self::assertSame(
             [ResultCode::CANCELED, null, false, 9, ExtendedResponse::class],
@@ -909,7 +909,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertCount(
             1,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
         self::assertSame(
             [ResultCode::CANCELED, null, false, 9, ExtendedResponse::class],
@@ -945,7 +945,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertCount(
             QueueWriterConfig::POLL_INTERVAL,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
         self::assertSame(
             [ResultCode::CANCELED, null, true, 9, ExtendedResponse::class],
@@ -1065,7 +1065,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
         self::assertCount(
             2,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
         self::assertSame(
             [ResultCode::SIZE_LIMIT_EXCEEDED, 0],
@@ -1175,7 +1175,7 @@ final class ServerSyncHandlerTest extends TestCase
         );
         self::assertCount(
             1,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
     }
 
@@ -1280,7 +1280,7 @@ final class ServerSyncHandlerTest extends TestCase
 
         self::assertCount(
             3,
-            $this->sentEntryDns(),
+            $this->sentEntryDNs(),
         );
         self::assertSame(
             [ResultCode::SUCCESS, 1],
@@ -1390,7 +1390,7 @@ final class ServerSyncHandlerTest extends TestCase
 
     public function test_a_base_the_consumer_cannot_see_succeeds_alike_for_a_full_and_an_incremental_refresh(): void
     {
-        $this->hiddenDns = ['dc=example,dc=com'];
+        $this->hiddenDNs = ['dc=example,dc=com'];
         $this->appendEntryA(ChangeType::Delete);
 
         $this->handle(null);
@@ -1770,19 +1770,19 @@ final class ServerSyncHandlerTest extends TestCase
     /**
      * @return list<string>
      */
-    private function sentEntryDns(): array
+    private function sentEntryDNs(): array
     {
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($this->sent as $message) {
             $response = $message->getResponse();
 
             if ($response instanceof SearchResultEntry) {
-                $dns[] = $response->getEntry()->getDn()->toString();
+                $entryDNs[] = $response->getEntry()->getDn()->toString();
             }
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     private function lastSent(): LdapMessageResponse

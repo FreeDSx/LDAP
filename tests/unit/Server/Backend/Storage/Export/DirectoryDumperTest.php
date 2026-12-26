@@ -188,7 +188,7 @@ final class DirectoryDumperTest extends TestCase
 
         self::assertSame(
             ['cn=alice,dc=foo,dc=bar'],
-            $this->dnsIn($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
+            $this->dumpedDNs($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
                 'cn',
                 'alice',
             )))),
@@ -208,7 +208,7 @@ final class DirectoryDumperTest extends TestCase
                 'ou=later,dc=foo,dc=bar',
                 'cn=mover,ou=later,dc=foo,dc=bar',
             ],
-            $this->dnsIn($dumper->dump(new DumpOptions())),
+            $this->dumpedDNs($dumper->dump(new DumpOptions())),
         );
     }
 
@@ -221,7 +221,7 @@ final class DirectoryDumperTest extends TestCase
 
         self::assertSame(
             ['cn=mover,ou=later,dc=foo,dc=bar'],
-            $this->dnsIn($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
+            $this->dumpedDNs($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
                 'cn',
                 'mover',
             )))),
@@ -237,7 +237,7 @@ final class DirectoryDumperTest extends TestCase
 
         self::assertSame(
             ['cn=alice,dc=foo,dc=bar'],
-            $this->dnsIn($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
+            $this->dumpedDNs($dumper->dump((new DumpOptions())->setFilter(Filters::equal(
                 'memberOf',
                 'cn=staff,dc=foo,dc=bar',
             )))),
@@ -253,7 +253,7 @@ final class DirectoryDumperTest extends TestCase
                 'dc=foo,dc=bar',
                 'cn=alice,dc=foo,dc=bar',
             ],
-            $this->dnsIn($dumper->dump(new DumpOptions())),
+            $this->dumpedDNs($dumper->dump(new DumpOptions())),
         );
     }
 
@@ -266,7 +266,7 @@ final class DirectoryDumperTest extends TestCase
                 ConfigDn::Root->value,
                 'cn=server,cn=config',
             ],
-            $this->dnsIn($dumper->dump((new DumpOptions())->setBaseDn(new Dn(ConfigDn::Root->value)))),
+            $this->dumpedDNs($dumper->dump((new DumpOptions())->setBaseDn(new Dn(ConfigDn::Root->value)))),
         );
     }
 
@@ -289,7 +289,7 @@ final class DirectoryDumperTest extends TestCase
 
         self::assertContains(
             'o=acme',
-            $this->dnsIn($dumper->dump(new DumpOptions())),
+            $this->dumpedDNs($dumper->dump(new DumpOptions())),
         );
     }
 
@@ -397,7 +397,7 @@ final class DirectoryDumperTest extends TestCase
      *
      * @return list<string>
      */
-    private function dnsIn(iterable $chunks): array
+    private function dumpedDNs(iterable $chunks): array
     {
         preg_match_all(
             '/^dn: (.+)$/m',

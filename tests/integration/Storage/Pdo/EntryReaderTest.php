@@ -155,7 +155,7 @@ final class EntryReaderTest extends TestCase
         self::assertFalse($this->subject->hasChildren(new Dn('cn=alice,dc=example,dc=com')));
     }
 
-    public function test_root_dns_are_the_entries_whose_parent_is_not_stored(): void
+    public function test_root_DNs_are_the_entries_whose_parent_is_not_stored(): void
     {
         $this->store('dc=example,dc=com');
         $this->store('cn=Alice,dc=example,dc=com');

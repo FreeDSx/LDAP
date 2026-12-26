@@ -108,7 +108,7 @@ final class EventContext
 
     public const BACKOFF_SECONDS = 'backoff_seconds';
 
-    public const DNS = 'dns';
+    public const UNPLACED = 'unplaced';
 
     public const TASK = 'task';
 

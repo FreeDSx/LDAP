@@ -112,7 +112,7 @@ final class NamingContextChangeTest extends TestCase
                 ],
             ],
             [
-                $this->dnsUnder(
+                $this->entryDNsUnder(
                     $container,
                     'dc=example,dc=com',
                 ),
@@ -145,7 +145,7 @@ final class NamingContextChangeTest extends TestCase
                 ],
             ],
             [
-                $this->dnsUnder(
+                $this->entryDNsUnder(
                     $container,
                     'dc=example,dc=com',
                 ),
@@ -201,7 +201,7 @@ final class NamingContextChangeTest extends TestCase
      *
      * @return list<string>
      */
-    private function dnsUnder(
+    private function entryDNsUnder(
         Container $container,
         string $base,
     ): array {

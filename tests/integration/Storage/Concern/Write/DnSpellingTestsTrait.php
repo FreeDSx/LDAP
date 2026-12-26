@@ -30,7 +30,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 trait DnSpellingTestsTrait
 {
-    public function testDnsDifferingOnlyByAccentAreDistinctEntries(): void
+    public function testDNsDifferingOnlyByAccentAreDistinctEntries(): void
     {
         $this->asAdmin(function (LdapClient $admin): void {
             $admin->create(Entry::fromArray(

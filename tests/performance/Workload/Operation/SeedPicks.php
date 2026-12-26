@@ -30,14 +30,14 @@ final readonly class SeedPicks
     /**
      * @var list<string> DNs known to exist at startup, read when no seeded entry is picked.
      */
-    private array $fixedReadDns;
+    private array $fixedReadDNs;
 
     public function __construct(
         private Config $config,
         private SeedDn $seedDn,
     ) {
         $this->fixtureDn = 'cn=' . self::FIXTURE_CN . ',' . $this->seedDn->people;
-        $this->fixedReadDns = [
+        $this->fixedReadDNs = [
             $this->config->directory->baseDn,
             $this->seedDn->people,
             $this->fixtureDn,
@@ -68,7 +68,7 @@ final readonly class SeedPicks
             return $this->seedDn->person($this->seedIndex());
         }
 
-        return $this->fixedReadDns[array_rand($this->fixedReadDns)];
+        return $this->fixedReadDNs[array_rand($this->fixedReadDNs)];
     }
 
     public function equalityFilter(): FilterInterface

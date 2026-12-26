@@ -55,7 +55,7 @@ readonly class ReservedContextWriteGuard
             return;
         }
 
-        foreach ($this->targetDnsOf($request) as $dn) {
+        foreach ($this->targetDNsOf($request) as $dn) {
             if (!$this->registry->isWithinServerInternal($dn)) {
                 continue;
             }
@@ -72,7 +72,7 @@ readonly class ReservedContextWriteGuard
      *
      * @return list<Dn>
      */
-    private function targetDnsOf(RequestInterface $request): array
+    private function targetDNsOf(RequestInterface $request): array
     {
         $target = OperationTargetDn::of($request);
         if ($target === null) {

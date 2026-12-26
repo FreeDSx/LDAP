@@ -86,7 +86,7 @@ final class VerbatimStorageApplierSqliteTest extends TestCase
         );
     }
 
-    public function test_a_thousand_entries_trading_dns_in_one_window_are_all_placed_at_once(): void
+    public function test_a_thousand_entries_trading_DNs_in_one_window_are_all_placed_at_once(): void
     {
         for ($pair = 0; $pair <= 500; $pair++) {
             $this->writer->store($this->entry("cn=x{$pair},dc=example,dc=com", $this->uuidFor("x{$pair}")));

@@ -220,13 +220,13 @@ readonly class MemoryCandidateNarrower
         array $matched,
         array $keys,
     ): array {
-        $dns = array_keys($matched);
+        $sorted = array_keys($matched);
 
         usort(
-            $dns,
+            $sorted,
             static fn(string $a, string $b): int => ($keys[$a] ?? 0) <=> ($keys[$b] ?? 0),
         );
 
-        return $dns;
+        return $sorted;
     }
 }

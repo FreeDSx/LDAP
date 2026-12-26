@@ -25,9 +25,9 @@ use function sort;
 /**
  * @mixin \PHPUnit\Framework\TestCase
  */
-trait ChildDnsStorageContractTests
+trait ChildDNsStorageContractTests
 {
-    public function test_child_dns_are_the_canonical_dns_directly_beneath_each_parent(): void
+    public function test_child_DNs_are_the_canonical_DNs_directly_beneath_each_parent(): void
     {
         self::assertSame(
             [
@@ -35,8 +35,8 @@ trait ChildDnsStorageContractTests
                 'cn=bob,ou=people,dc=foo,dc=bar',
                 'cn=carol,ou=groups,dc=foo,dc=bar',
             ],
-            $this->childDnsOf(
-                $this->childDnsContainer(),
+            $this->childDNsOf(
+                $this->childDNsContainer(),
                 [
                     'ou=people,dc=foo,dc=bar',
                     'ou=groups,dc=foo,dc=bar',
@@ -45,18 +45,18 @@ trait ChildDnsStorageContractTests
         );
     }
 
-    public function test_a_leaf_has_no_child_dns(): void
+    public function test_a_leaf_has_no_child_DNs(): void
     {
         self::assertSame(
             [],
-            $this->childDnsOf(
-                $this->childDnsContainer(),
+            $this->childDNsOf(
+                $this->childDNsContainer(),
                 ['cn=bob,ou=people,dc=foo,dc=bar'],
             ),
         );
     }
 
-    public function test_child_dns_are_found_for_parents_beyond_the_first_batch(): void
+    public function test_child_DNs_are_found_for_parents_beyond_the_first_batch(): void
     {
         $parents = array_map(
             static fn(int $i): Entry => new Entry(new Dn("ou=p$i,dc=foo,dc=bar")),
@@ -73,7 +73,7 @@ trait ChildDnsStorageContractTests
 
         self::assertSame(
             ['cn=last,ou=p500,dc=foo,dc=bar'],
-            $this->childDnsOf(
+            $this->childDNsOf(
                 $container,
                 array_map(
                     static fn(Entry $parent): string => $parent->getDn()->normalizedString(),
@@ -92,7 +92,7 @@ trait ChildDnsStorageContractTests
 
         self::assertSame(
             ['cn=orphan,ou=missing,dc=foo,dc=bar'],
-            $this->childDnsOf(
+            $this->childDNsOf(
                 $container,
                 ['ou=missing,dc=foo,dc=bar'],
             ),
@@ -105,7 +105,7 @@ trait ChildDnsStorageContractTests
      */
     abstract protected function makeStorageContainer(Entry ...$entries): Container;
 
-    private function childDnsContainer(): Container
+    private function childDNsContainer(): Container
     {
         return $this->makeStorageContainer(
             new Entry(new Dn('dc=foo,dc=bar')),
@@ -123,13 +123,13 @@ trait ChildDnsStorageContractTests
      *
      * @return list<string> sorted, since no order is promised
      */
-    private function childDnsOf(
+    private function childDNsOf(
         Container $container,
         array $parents,
     ): array {
-        $dns = $container->get(ListEntryInterface::class)->childDns($parents);
-        sort($dns);
+        $children = $container->get(ListEntryInterface::class)->childDNs($parents);
+        sort($children);
 
-        return $dns;
+        return $children;
     }
 }

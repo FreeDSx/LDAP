@@ -68,7 +68,7 @@ final class MysqlTrailingSpaceKeyTest extends TestCase
 
         self::assertSame(
             [self::HOLDER],
-            self::dnsOf($this->subject->list($this->matching(Filters::and(
+            self::entryDNs($this->subject->list($this->matching(Filters::and(
                 Filters::equal(
                     'pwdHistory',
                     'x ',
@@ -96,7 +96,7 @@ final class MysqlTrailingSpaceKeyTest extends TestCase
 
         self::assertSame(
             [self::HOLDER],
-            self::dnsOf($this->subject->list($this->matching(Filters::and(
+            self::entryDNs($this->subject->list($this->matching(Filters::and(
                 Filters::equal(
                     'pwdHistory',
                     'x',

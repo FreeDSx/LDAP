@@ -48,7 +48,7 @@ final class ConfigContextInitializerTest extends TestCase
                 ConfigDn::Nodes->value,
                 ConfigDn::PasswordPolicies->value,
             ],
-            $this->journaledDns(),
+            $this->journaledDNs(),
         );
     }
 
@@ -75,7 +75,7 @@ final class ConfigContextInitializerTest extends TestCase
 
         self::assertSame(
             [ConfigDn::Nodes->value],
-            $this->journaledDns($latest),
+            $this->journaledDNs($latest),
         );
     }
 
@@ -139,7 +139,7 @@ final class ConfigContextInitializerTest extends TestCase
     /**
      * @return list<string>
      */
-    private function journaledDns(int $afterSeq = 0): array
+    private function journaledDNs(int $afterSeq = 0): array
     {
         return array_map(
             static fn(ChangeRecord $record): string => $record->change->dn->toString(),

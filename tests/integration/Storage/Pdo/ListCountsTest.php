@@ -73,7 +73,7 @@ final class ListCountsTest extends TestCase
         self::assertSame(
             [$expected, $expected],
             [
-                count(self::dnsOf($this->container->get(EntryLister::class)->list($options))),
+                count(self::entryDNs($this->container->get(EntryLister::class)->list($options))),
                 $this->subject->listed($options),
             ],
         );

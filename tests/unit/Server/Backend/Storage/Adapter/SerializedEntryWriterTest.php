@@ -220,17 +220,17 @@ final class SerializedEntryWriterTest extends TestCase
 
     public function test_remove_all_runs_through_the_queue(): void
     {
-        $dns = [new Dn('cn=carol,dc=example,dc=com')];
+        $targets = [new Dn('cn=carol,dc=example,dc=com')];
 
         $this->writes
             ->expects(self::once())
             ->method('removeAll')
-            ->with($dns)
+            ->with($targets)
             ->willReturn(1);
 
         self::assertSame(
             1,
-            $this->subject->removeAll($dns),
+            $this->subject->removeAll($targets),
         );
         self::assertSame(
             1,
@@ -326,7 +326,7 @@ final class SerializedEntryWriterTest extends TestCase
 
     public function test_lock_for_write_delegates_without_queueing(): void
     {
-        $dns = [
+        $targets = [
             new Dn('cn=alice,dc=example,dc=com'),
             new Dn('cn=bob,dc=example,dc=com'),
         ];
@@ -334,12 +334,12 @@ final class SerializedEntryWriterTest extends TestCase
         $this->writes
             ->expects(self::once())
             ->method('lockForWrite')
-            ->with($dns)
-            ->willReturn([$dns[1]]);
+            ->with($targets)
+            ->willReturn([$targets[1]]);
 
         self::assertSame(
-            [$dns[1]],
-            $this->subject->lockForWrite($dns),
+            [$targets[1]],
+            $this->subject->lockForWrite($targets),
         );
         self::assertSame(
             0,

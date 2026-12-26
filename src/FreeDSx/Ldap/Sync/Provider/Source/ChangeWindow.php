@@ -59,7 +59,7 @@ final class ChangeWindow
     /**
      * @var array<string, string> the normalized DN each holder is known by, by entryUUID
      */
-    private array $heldDns = [];
+    private array $heldDNs = [];
 
     /**
      * @var array<string, true>
@@ -81,7 +81,7 @@ final class ChangeWindow
     /**
      * @var array<string, string> the canonical form of each DN looked up, by the form it was written in
      */
-    private array $canonicalDns = [];
+    private array $canonicalDNs = [];
 
     /**
      * @param Closure(Dn): bool $isVisible
@@ -174,7 +174,7 @@ final class ChangeWindow
     public function unsentHolderOf(string $dn): ?string
     {
         // A DN named again, such as a parent shared by siblings, is canonicalized once.
-        $name = $this->canonicalDns[$dn] ??= Dn::normalized($dn);
+        $name = $this->canonicalDNs[$dn] ??= Dn::normalized($dn);
         $uuid = $this->holders[$name] ?? null;
 
         return $uuid === null || $this->wasSent($uuid) || $this->isHeldBack($name)
@@ -229,7 +229,7 @@ final class ChangeWindow
      */
     private function heldDnOf(string $entryUuid): ?string
     {
-        $dn = $this->heldDns[$entryUuid] ?? null;
+        $dn = $this->heldDNs[$entryUuid] ?? null;
 
         return $dn !== null && ($this->holders[$dn] ?? null) === $entryUuid
             ? $dn
@@ -278,12 +278,12 @@ final class ChangeWindow
         }
 
         $uuid = $change->entryUuid;
-        $previous = $this->heldDns[$uuid] ?? null;
+        $previous = $this->heldDNs[$uuid] ?? null;
 
         if ($previous !== null && ($this->holders[$previous] ?? null) === $uuid) {
             unset($this->holders[$previous]);
         }
-        unset($this->heldDns[$uuid]);
+        unset($this->heldDNs[$uuid]);
 
         if ($change->changeType === ChangeType::Delete) {
             return;
@@ -291,7 +291,7 @@ final class ChangeWindow
 
         $name = $change->dn->normalizedString();
         $this->holders[$name] = $uuid;
-        $this->heldDns[$uuid] = $name;
+        $this->heldDNs[$uuid] = $name;
     }
 
     private function see(

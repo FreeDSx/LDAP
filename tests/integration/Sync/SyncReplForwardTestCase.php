@@ -290,7 +290,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
     public function test_a_forward_naming_an_unknown_uuid_applies_nowhere(): void
     {
-        $before = $this->lockedDnsOnProvider();
+        $before = $this->lockedDNsOnProvider();
 
         $client = $this->providerClient();
 
@@ -312,7 +312,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
 
         self::assertSame(
             $before,
-            $this->lockedDnsOnProvider(),
+            $this->lockedDNsOnProvider(),
             'A forward for a UUID the primary does not hold must lock nothing.',
         );
     }
@@ -1232,7 +1232,7 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function lockedDnsOnProvider(): array
+    private function lockedDNsOnProvider(): array
     {
         return $this->asProviderManager(static function (LdapClient $manager): array {
             $entries = $manager->search(Operations::search(
@@ -1240,13 +1240,13 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
                 '1.1',
             )->base('ou=people,dc=foo,dc=bar'));
 
-            $dns = [];
+            $entryDNs = [];
             foreach ($entries as $entry) {
-                $dns[] = $entry->getDn()->toString();
+                $entryDNs[] = $entry->getDn()->toString();
             }
-            sort($dns);
+            sort($entryDNs);
 
-            return $dns;
+            return $entryDNs;
         });
     }
 

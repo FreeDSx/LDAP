@@ -398,13 +398,13 @@ final class ServerControlsTest extends ServerTestCase
                 ->base('dc=foo,dc=bar')
                 ->useSubtreeScope(),
         );
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => (string) $entry->getDn(),
             iterator_to_array($entries),
         );
-        self::assertNotContains('ou=del-tree,dc=foo,dc=bar', $dns);
-        self::assertNotContains('cn=c1,ou=del-tree,dc=foo,dc=bar', $dns);
-        self::assertNotContains('cn=c2,ou=del-tree,dc=foo,dc=bar', $dns);
+        self::assertNotContains('ou=del-tree,dc=foo,dc=bar', $entryDNs);
+        self::assertNotContains('cn=c1,ou=del-tree,dc=foo,dc=bar', $entryDNs);
+        self::assertNotContains('cn=c2,ou=del-tree,dc=foo,dc=bar', $entryDNs);
     }
 
     public function test_deleting_a_non_leaf_without_the_control_is_rejected(): void

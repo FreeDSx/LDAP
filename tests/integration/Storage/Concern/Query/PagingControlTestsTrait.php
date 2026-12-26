@@ -297,7 +297,7 @@ trait PagingControlTestsTrait
             )
             ->useControls(new SortingControl(SortKey::ascending('cn')));
 
-        $dns = [];
+        $entryDNs = [];
 
         // Cut off well past the three pages the walk needs, rather than hanging when it never ends.
         for ($page = 0; $page < 10 && $paging->hasEntries(); $page++) {
@@ -306,18 +306,18 @@ trait PagingControlTestsTrait
                     0,
                     $entry->getAttributes(),
                 );
-                $dns[] = $entry->getDn()->toString();
+                $entryDNs[] = $entry->getDn()->toString();
             }
         }
 
         self::assertSame(
-            array_values(array_unique($dns)),
-            $dns,
+            array_values(array_unique($entryDNs)),
+            $entryDNs,
             'A sorted walk must not repeat an entry it already delivered.',
         );
         self::assertCount(
             8,
-            $dns,
+            $entryDNs,
             'A sorted walk must hand over every entry.',
         );
         self::assertSame(
@@ -331,7 +331,7 @@ trait PagingControlTestsTrait
                     false,
                 ),
             ),
-            $dns,
+            $entryDNs,
             'A sorted walk must hand over the entries in the order the sort gives.',
         );
     }
@@ -348,12 +348,12 @@ trait PagingControlTestsTrait
             ->useSubtreeScope();
 
         $paging = $this->ldapClient()->paging($search, 2);
-        $dns = [];
+        $entryDNs = [];
         $wrote = false;
 
         while ($paging->hasEntries()) {
             foreach ($paging->getEntries() as $entry) {
-                $dns[] = $entry->getDn()->toString();
+                $entryDNs[] = $entry->getDn()->toString();
             }
 
             if (!$wrote) {
@@ -370,13 +370,13 @@ trait PagingControlTestsTrait
         $this->ldapClient()->delete('cn=mid-walk,dc=foo,dc=bar');
 
         self::assertSame(
-            array_values(array_unique($dns)),
-            $dns,
+            array_values(array_unique($entryDNs)),
+            $entryDNs,
             'A walk must not hand over an entry it already delivered.',
         );
         self::assertGreaterThanOrEqual(
             8,
-            count($dns),
+            count($entryDNs),
             'Entries present before the write must still be delivered.',
         );
     }

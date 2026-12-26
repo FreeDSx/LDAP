@@ -149,7 +149,7 @@ final readonly class LdifChanges implements Countable, IteratorAggregate
     /**
      * @return list<ModifyDnRequest>
      */
-    public function modifyDns(): array
+    public function modifyDNs(): array
     {
         return $this->requestsOfType(ModifyDnRequest::class);
     }

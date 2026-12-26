@@ -102,9 +102,9 @@ final readonly class SerializedEntryWriter implements
         $this->submit(fn() => $this->writes->remove($dn));
     }
 
-    public function removeAll(array $dns): int
+    public function removeAll(array $targets): int
     {
-        return $this->submit(fn(): int => $this->writes->removeAll($dns));
+        return $this->submit(fn(): int => $this->writes->removeAll($targets));
     }
 
     public function atomic(callable $operation): mixed
@@ -115,9 +115,9 @@ final readonly class SerializedEntryWriter implements
     /**
      * Only meaningful inside an atomic block, where the transaction holding the lock is open on the writer.
      */
-    public function lockForWrite(array $dns): array
+    public function lockForWrite(array $targets): array
     {
-        return $this->writes->lockForWrite($dns);
+        return $this->writes->lockForWrite($targets);
     }
 
     /**

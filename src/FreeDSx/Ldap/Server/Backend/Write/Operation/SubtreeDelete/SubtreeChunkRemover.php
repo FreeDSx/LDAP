@@ -131,15 +131,15 @@ readonly class SubtreeChunkRemover
     }
 
     /**
-     * @param list<string> $dns canonical DNs, each after its children
+     * @param list<string> $canonicalDNs each after its children
      */
     private function remove(
-        array $dns,
+        array $canonicalDNs,
         WriteContext $context,
     ): int {
         $dnList = array_map(
             Dn::fromCanonical(...),
-            $dns,
+            $canonicalDNs,
         );
         $preImages = $this->changeRecorder->records()
             ? $this->subtree->entriesAt($dnList)
@@ -177,19 +177,19 @@ readonly class SubtreeChunkRemover
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $canonicalDNs
      * @param list<string> $excluded
      *
      * @return list<string> in the order given
      */
     private static function without(
-        array $dns,
+        array $canonicalDNs,
         array $excluded,
     ): array {
         $isExcluded = array_flip($excluded);
 
         return array_values(array_filter(
-            $dns,
+            $canonicalDNs,
             static fn(string $dn): bool => !isset($isExcluded[$dn]),
         ));
     }

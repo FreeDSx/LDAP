@@ -459,7 +459,7 @@ trait LinkedUidStorageContractTests
         );
         self::assertEqualsCanonicalizing(
             ['cn=alice,dc=example,dc=com', 'cn=bob,dc=example,dc=com'],
-            $container->get(ListEntryInterface::class)->childDns(['dc=example,dc=com']),
+            $container->get(ListEntryInterface::class)->childDNs(['dc=example,dc=com']),
         );
     }
 

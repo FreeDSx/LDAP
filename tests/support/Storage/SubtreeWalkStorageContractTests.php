@@ -142,7 +142,7 @@ trait SubtreeWalkStorageContractTests
 
     public function test_the_parents_first_walk_yields_the_base_first_and_each_entry_after_its_parent(): void
     {
-        $walked = $this->dnsOf($this->walkParentsFirst(
+        $walked = $this->entryDNs($this->walkParentsFirst(
             $this->walkContainer(),
             'ou=people,dc=foo,dc=bar',
         ));
@@ -165,7 +165,7 @@ trait SubtreeWalkStorageContractTests
 
     public function test_the_parents_first_walk_yields_each_entry_beneath_the_base_once(): void
     {
-        $walked = $this->dnsOf($this->walkParentsFirst(
+        $walked = $this->entryDNs($this->walkParentsFirst(
             $this->walkContainer(),
             'ou=people,dc=foo,dc=bar',
         ));
@@ -199,7 +199,7 @@ trait SubtreeWalkStorageContractTests
             ...$children,
             new Entry(new Dn('cn=Below,cn=c0,ou=wide,dc=foo,dc=bar')),
         ]);
-        $walked = $this->dnsOf($this->walkParentsFirst(
+        $walked = $this->entryDNs($this->walkParentsFirst(
             $container,
             'ou=wide,dc=foo,dc=bar',
         ));
@@ -229,7 +229,7 @@ trait SubtreeWalkStorageContractTests
 
         self::assertSame(
             ['dc=foo,dc=bar'],
-            $this->dnsOf($this->walkParentsFirst(
+            $this->entryDNs($this->walkParentsFirst(
                 $container,
                 'dc=foo,dc=bar',
             )),
@@ -357,7 +357,7 @@ trait SubtreeWalkStorageContractTests
      *
      * @return list<string>
      */
-    private function dnsOf(array $entries): array
+    private function entryDNs(array $entries): array
     {
         return array_map(
             static fn(Entry $entry): string => $entry->getDn()->normalizedString(),

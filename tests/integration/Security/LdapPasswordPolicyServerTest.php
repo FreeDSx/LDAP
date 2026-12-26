@@ -77,7 +77,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     private const LOCKING_FAILURES = 2;
 
-    private const OUTSIDE_THE_WINDOW_DNS = [
+    private const USERS_OUTSIDE_THE_WINDOW = [
         'cn=not-yet-valid-user,dc=foo,dc=bar',
         'cn=no-longer-valid-user,dc=foo,dc=bar',
     ];
@@ -1360,7 +1360,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
             ['--report-account-lock'],
         );
 
-        foreach (self::OUTSIDE_THE_WINDOW_DNS as $dn) {
+        foreach (self::USERS_OUTSIDE_THE_WINDOW as $dn) {
             foreach ([self::PASSWORD, self::WRONG_PASSWORD] as $password) {
                 self::assertSame(
                     [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', PwdPolicyError::ACCOUNT_LOCKED],
@@ -1376,7 +1376,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
 
     public function testABindOutsideTheValidityWindowCarriesNoReasonUnlessLocksAreReported(): void
     {
-        foreach (self::OUTSIDE_THE_WINDOW_DNS as $dn) {
+        foreach (self::USERS_OUTSIDE_THE_WINDOW as $dn) {
             self::assertSame(
                 [ResultCode::INVALID_CREDENTIALS, 'Invalid credentials.', null],
                 $this->policyBind(

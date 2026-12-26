@@ -43,20 +43,20 @@ final readonly class SyncResultBatcher
         int $messageId,
     ): Generator {
         $deletes = [];
-        $deletedDns = [];
+        $deletedDNs = [];
 
         foreach ($results as $result) {
             $dn = $result->entry->getEntry()->getDn()->normalizedString();
             $isDelete = $result->control->isDelete();
 
             // An entry reusing a held delete's DN follows that delete, as it did in the journal.
-            if (!$isDelete && isset($deletedDns[$dn])) {
+            if (!$isDelete && isset($deletedDNs[$dn])) {
                 yield from $this->flush(
                     $messageId,
                     $deletes,
                 );
                 $deletes = [];
-                $deletedDns = [];
+                $deletedDNs = [];
             }
 
             if (!$isDelete) {
@@ -68,7 +68,7 @@ final readonly class SyncResultBatcher
                 continue;
             }
             $deletes[] = $result;
-            $deletedDns[$dn] = true;
+            $deletedDNs[$dn] = true;
             if (count($deletes) < $this->maxSetSize) {
                 continue;
             }
@@ -78,7 +78,7 @@ final readonly class SyncResultBatcher
                 $deletes,
             );
             $deletes = [];
-            $deletedDns = [];
+            $deletedDNs = [];
         }
 
         yield from $this->flush(

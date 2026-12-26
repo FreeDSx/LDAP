@@ -58,9 +58,9 @@ final class EntryIndexReindexerTest extends TestCase
     {
         $storage = $this->fromContainer(WriteEntryInterface::class);
 
-        foreach (['ou=people', 'cn=alice,ou=people', 'cn=bob,ou=people', 'cn=carol'] as $rdns) {
+        foreach (['ou=people', 'cn=alice,ou=people', 'cn=bob,ou=people', 'cn=carol'] as $relative) {
             $storage->store(EntryFixture::withUuid(Entry::fromArray(
-                $rdns . ',dc=foo,dc=bar',
+                $relative . ',dc=foo,dc=bar',
                 ['objectClass' => ['top', 'extensibleObject']],
             )));
         }
@@ -77,7 +77,7 @@ final class EntryIndexReindexerTest extends TestCase
         $this->subject->reindex();
 
         self::assertSame(
-            $this->storedDns(),
+            $this->storedDNs(),
             $this->sorted($this->restored),
         );
     }
@@ -163,7 +163,7 @@ final class EntryIndexReindexerTest extends TestCase
     /**
      * @return list<string>
      */
-    private function storedDns(): array
+    private function storedDNs(): array
     {
         return $this->sorted(array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
@@ -178,13 +178,13 @@ final class EntryIndexReindexerTest extends TestCase
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $entryDNs
      * @return list<string>
      */
-    private function sorted(array $dns): array
+    private function sorted(array $entryDNs): array
     {
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 }

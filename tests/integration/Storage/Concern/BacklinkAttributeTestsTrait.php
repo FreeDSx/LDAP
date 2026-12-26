@@ -155,7 +155,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(Filters::equal('memberOf', $group)),
+            $this->searchDNs(Filters::equal('memberOf', $group)),
         );
     }
 
@@ -165,7 +165,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(Filters::equal('memberOf', strtoupper($group))),
+            $this->searchDNs(Filters::equal('memberOf', strtoupper($group))),
         );
     }
 
@@ -191,7 +191,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$shared],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal(
                     'memberOf',
                     $first,
@@ -262,7 +262,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(Filters::equal(
+            $this->searchDNs(Filters::equal(
                 'memberOf',
                 $renamed,
             )),
@@ -291,7 +291,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(Filters::approximate(
+            $this->searchDNs(Filters::approximate(
                 'memberOf',
                 $group,
             )),
@@ -312,12 +312,12 @@ trait BacklinkAttributeTestsTrait
                 [$member],
             ],
             [
-                $this->searchDns(Filters::extensible(
+                $this->searchDNs(Filters::extensible(
                     'memberOf',
                     $group,
                     null,
                 )),
-                $this->searchDns(Filters::extensible(
+                $this->searchDNs(Filters::extensible(
                     'memberOf',
                     $second,
                     null,
@@ -340,12 +340,12 @@ trait BacklinkAttributeTestsTrait
                 [$member],
             ],
             [
-                $this->searchDns(Filters::extensible(
+                $this->searchDNs(Filters::extensible(
                     'memberOf',
                     $group,
                     'distinguishedNameMatch',
                 )),
-                $this->searchDns(Filters::extensible(
+                $this->searchDNs(Filters::extensible(
                     'memberOf',
                     $second,
                     'distinguishedNameMatch',
@@ -386,7 +386,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(
+            $this->searchDNs(
                 Filters::equal(
                     'memberOf',
                     $group,
@@ -402,7 +402,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$group],
-            $this->searchDns(
+            $this->searchDNs(
                 Filters::equal(
                     'member',
                     $member,
@@ -462,7 +462,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [$member],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal('cn', 'backlink-and'),
                 Filters::equal('memberOf', $group),
             )),
@@ -475,7 +475,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal('cn', 'backlink-and-miss'),
                 Filters::equal('memberOf', 'cn=nobody,dc=foo,dc=bar'),
             )),
@@ -488,7 +488,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal('cn', 'someone-else'),
                 Filters::equal('memberOf', $group),
             )),
@@ -502,7 +502,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertEqualsCanonicalizing(
             [$member, $other],
-            $this->searchDns(Filters::or(
+            $this->searchDNs(Filters::or(
                 Filters::equal('cn', 'backlink-or-other'),
                 Filters::equal('memberOf', $group),
             )),
@@ -514,7 +514,7 @@ trait BacklinkAttributeTestsTrait
         [$member, $group] = $this->seedBacklinkPair('backlink-not');
         $other = $this->seedBacklinkMember('backlink-not-other');
 
-        $found = $this->searchDns(Filters::and(
+        $found = $this->searchDNs(Filters::and(
             Filters::or(
                 Filters::equal('cn', 'backlink-not'),
                 Filters::equal('cn', 'backlink-not-other'),
@@ -532,7 +532,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [],
-            $this->searchDns(Filters::equal('memberOf', 'cn=nobody,dc=foo,dc=bar')),
+            $this->searchDNs(Filters::equal('memberOf', 'cn=nobody,dc=foo,dc=bar')),
         );
     }
 
@@ -542,7 +542,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             [],
-            $this->searchDns(Filters::equal('memberOf', 'not a dn')),
+            $this->searchDNs(Filters::equal('memberOf', 'not a dn')),
         );
     }
 
@@ -552,7 +552,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertContains(
             $member,
-            $this->searchDns(Filters::present('memberOf')),
+            $this->searchDNs(Filters::present('memberOf')),
         );
     }
 
@@ -562,7 +562,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertNotContains(
             $member,
-            $this->searchDns(Filters::present('memberOf')),
+            $this->searchDNs(Filters::present('memberOf')),
         );
     }
 
@@ -598,13 +598,13 @@ trait BacklinkAttributeTestsTrait
                     'memberOf',
                     $holder,
                 ),
-                $this->searchDns(Filters::equal(
+                $this->searchDNs(Filters::equal(
                     'memberOf',
                     $holder,
                 )),
                 in_array(
                     $loner,
-                    $this->searchDns(Filters::present('memberOf')),
+                    $this->searchDNs(Filters::present('memberOf')),
                     true,
                 ),
             ],
@@ -714,7 +714,7 @@ trait BacklinkAttributeTestsTrait
     /**
      * @return list<string>
      */
-    private function searchDns(
+    private function searchDNs(
         FilterInterface $filter,
         int $scope = SearchRequest::SCOPE_WHOLE_SUBTREE,
     ): array {

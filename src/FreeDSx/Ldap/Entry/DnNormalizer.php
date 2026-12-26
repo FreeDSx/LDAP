@@ -64,14 +64,14 @@ final class DnNormalizer
         }
 
         try {
-            $rdns = (new Dn($dn))->toArray();
+            $parsedRDNs = (new Dn($dn))->toArray();
         } catch (UnexpectedValueException|InvalidArgumentException) {
             return null;
         }
 
         $ascii = Text::isAscii($dn);
         $parts = [];
-        foreach ($rdns as $rdn) {
+        foreach ($parsedRDNs as $rdn) {
             $parts[] = $this->canonicalizeRdn(
                 $rdn,
                 $ascii,

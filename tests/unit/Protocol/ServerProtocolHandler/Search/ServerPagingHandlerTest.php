@@ -172,7 +172,7 @@ class ServerPagingHandlerTest extends TestCase
         $this->subject = $this->makeHandler();
     }
 
-    public function test_a_page_can_read_only_dns_for_matches_when_no_attributes_are_requested(): void
+    public function test_a_page_can_read_only_DNs_for_matches_when_no_attributes_are_requested(): void
     {
         $this->mockBackend
             ->expects(self::once())
@@ -575,7 +575,7 @@ class ServerPagingHandlerTest extends TestCase
 
         self::assertSame(
             ['cn=2,dc=foo,dc=bar'],
-            $this->entryDns(),
+            $this->entryDNs(),
         );
     }
 
@@ -1573,7 +1573,7 @@ class ServerPagingHandlerTest extends TestCase
         );
         self::assertSame(
             [['cn=1,dc=foo,dc=bar', 'cn=2,dc=foo,dc=bar', 'cn=3,dc=foo,dc=bar'], ResultCode::SUCCESS],
-            [$this->entryDns(), $done->getResultCode()],
+            [$this->entryDNs(), $done->getResultCode()],
         );
         self::assertNotSame(
             '',
@@ -1730,7 +1730,7 @@ class ServerPagingHandlerTest extends TestCase
 
         self::assertSame(
             ['cn=4,dc=foo,dc=bar', 'cn=5,dc=foo,dc=bar', 'cn=6,dc=foo,dc=bar'],
-            $this->entryDns(),
+            $this->entryDNs(),
         );
     }
 
@@ -1768,7 +1768,7 @@ class ServerPagingHandlerTest extends TestCase
             [ResultCode::BUSY, [], true, 'foo'],
             [
                 $done->getResultCode(),
-                $this->entryDns(),
+                $this->entryDNs(),
                 $this->pagingSessions->has('foo'),
                 $this->donePagingControl()->getCookie(),
             ],
@@ -1878,7 +1878,7 @@ class ServerPagingHandlerTest extends TestCase
             [ResultCode::UNAVAILABLE, [], 0, ''],
             [
                 $done->getResultCode(),
-                $this->entryDns(),
+                $this->entryDNs(),
                 $this->pagingSessions->count(),
                 $this->donePagingControl()->getCookie(),
             ],
@@ -1968,7 +1968,7 @@ class ServerPagingHandlerTest extends TestCase
             [ResultCode::SUCCESS, ['cn=2,dc=foo,dc=bar', 'cn=3,dc=foo,dc=bar']],
             [
                 $done->getResultCode(),
-                $this->entryDns(),
+                $this->entryDNs(),
             ],
         );
     }
@@ -2350,7 +2350,7 @@ class ServerPagingHandlerTest extends TestCase
     /**
      * @return list<string>
      */
-    private function entryDns(): array
+    private function entryDNs(): array
     {
         return array_map(
             static fn(LdapMessageResponse $message): string => $message->getResponse() instanceof SearchResultEntry

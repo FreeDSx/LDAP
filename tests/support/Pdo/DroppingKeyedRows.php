@@ -35,12 +35,12 @@ final readonly class DroppingKeyedRows extends KeyedRows
     private ArrayObject $requested;
 
     /**
-     * @param list<string> $droppedDns
+     * @param list<string> $droppedDNs
      */
     public function __construct(
         PdoConnection $connection,
         KeyedQueries $queries,
-        private array $droppedDns,
+        private array $droppedDNs,
     ) {
         parent::__construct(
             $connection,
@@ -75,7 +75,7 @@ final readonly class DroppingKeyedRows extends KeyedRows
         foreach ($rows as $row) {
             $isDropped = in_array(
                 $row['lc_dn'] ?? null,
-                $this->droppedDns,
+                $this->droppedDNs,
                 true,
             );
 

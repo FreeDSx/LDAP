@@ -819,7 +819,7 @@ $changes->count();     // total changes
 $changes->adds();      // AddRequest[]
 $changes->modifies();  // ModifyRequest[]
 $changes->deletes();   // DeleteRequest[]
-$changes->modifyDns(); // ModifyDnRequest[]
+$changes->modifyDNs(); // ModifyDnRequest[]
 ```
 
 `LdifChanges::fromString($ldif)` is the same flow for an in-memory string. The collection materializes every request,

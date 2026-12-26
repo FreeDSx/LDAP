@@ -59,7 +59,7 @@ final class MoveEntryHandlerTest extends TestCase
     /**
      * @var list<string> Normalized DNs the pinned locator was asked to read.
      */
-    private array $locatedDns = [];
+    private array $locatedDNs = [];
 
     protected function setUp(): void
     {
@@ -335,11 +335,11 @@ final class MoveEntryHandlerTest extends TestCase
 
         self::assertContains(
             'cn=alice,dc=example,dc=com',
-            $this->locatedDns,
+            $this->locatedDNs,
         );
         self::assertNotContains(
             'cn=alicia,dc=example,dc=com',
-            $this->locatedDns,
+            $this->locatedDNs,
         );
         self::assertNull($context->controlEvaluator()?->postReadEntry());
     }
@@ -710,7 +710,7 @@ final class MoveEntryHandlerTest extends TestCase
                 'ou=New,dc=example,dc=com' => 'ou=Old,dc=example,dc=com',
                 'cn=Kid,ou=New,dc=example,dc=com' => 'cn=kid,ou=old,dc=example,dc=com',
             ],
-            $this->previousDnsJournaled($journal),
+            $this->previousDNsJournaled($journal),
         );
     }
 
@@ -815,7 +815,7 @@ final class MoveEntryHandlerTest extends TestCase
         $reader
             ->method('find')
             ->willReturnCallback(function (Dn $dn, EntryProjection $projection) use ($stored): ?Entry {
-                $this->locatedDns[] = $dn->normalizedString();
+                $this->locatedDNs[] = $dn->normalizedString();
 
                 return $dn->normalizedString() === $stored->getDn()->normalizedString()
                     ? $stored
@@ -925,18 +925,18 @@ final class MoveEntryHandlerTest extends TestCase
     /**
      * @return array<string, ?string> the previous DN of each ModRdn record, keyed by the DN it moved to
      */
-    private function previousDnsJournaled(InMemoryChangeJournal $journal): array
+    private function previousDNsJournaled(InMemoryChangeJournal $journal): array
     {
-        $previousDns = [];
+        $previousDNs = [];
 
         foreach ($journal->read() as $record) {
             if ($record->change->changeType !== ChangeType::ModRdn) {
                 continue;
             }
 
-            $previousDns[$record->change->dn->toString()] = $record->change->previousDn?->toString();
+            $previousDNs[$record->change->dn->toString()] = $record->change->previousDn?->toString();
         }
 
-        return $previousDns;
+        return $previousDNs;
     }
 }

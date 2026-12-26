@@ -32,22 +32,22 @@ readonly class EntryLookupQueries
     /**
      * @param list<string> $parents canonical DNs of the entries whose children are read
      */
-    public function childDns(array $parents): SqlQuery
+    public function childDNs(array $parents): SqlQuery
     {
         return new SqlQuery(
-            $this->dialect->queryChildDns(count($parents)),
+            $this->dialect->queryChildDNs(count($parents)),
             $parents,
         );
     }
 
     /**
-     * @param list<string> $dns canonical DNs of the entries read
+     * @param list<string> $targets canonical DNs of the entries read
      */
-    public function entriesAt(array $dns): SqlQuery
+    public function entriesAt(array $targets): SqlQuery
     {
         return new SqlQuery(
-            $this->dialect->queryEntriesAt(count($dns)),
-            $dns,
+            $this->dialect->queryEntriesAt(count($targets)),
+            $targets,
         );
     }
 }

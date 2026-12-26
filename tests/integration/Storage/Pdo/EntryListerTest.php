@@ -69,9 +69,9 @@ final class EntryListerTest extends TestCase
             ),
         );
 
-        $unsorted = $this->dns($this->allWithCn());
+        $unsorted = $this->listedDNs($this->allWithCn());
         $sortsUnsorted = count($this->pdo->runsMatching('LIMIT ? OFFSET ?'));
-        $sorted = $this->dns($this->sortedByCn());
+        $sorted = $this->listedDNs($this->sortedByCn());
 
         self::assertSame(
             [
@@ -125,7 +125,7 @@ final class EntryListerTest extends TestCase
         );
     }
 
-    public function test_a_projection_that_materializes_nothing_still_yields_the_dns(): void
+    public function test_a_projection_that_materializes_nothing_still_yields_the_DNs(): void
     {
         $this->store(
             'cn=bob,dc=example,dc=com',
@@ -172,7 +172,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=late,dc=example,dc=com'],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $subject,
                 Filters::contains('sn', 'needle'),
             ),
@@ -195,7 +195,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=hit,dc=example,dc=com'],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $subject,
                 Filters::contains('sn', 'needle'),
             ),
@@ -226,7 +226,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=prepared,dc=example,dc=com'],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $subject,
                 Filters::contains(
                     'sn',
@@ -431,7 +431,7 @@ final class EntryListerTest extends TestCase
         );
         $this->pdo->prepared = [];
 
-        $this->dns($this->allWithCn(attributes: []));
+        $this->listedDNs($this->allWithCn(attributes: []));
 
         self::assertSame(
             [],
@@ -447,7 +447,7 @@ final class EntryListerTest extends TestCase
         );
         $this->pdo->prepared = [];
 
-        $this->dns($this->allWithCn(attributes: ['cn']));
+        $this->listedDNs($this->allWithCn(attributes: ['cn']));
 
         self::assertSame(
             [],
@@ -461,7 +461,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=Admins,dc=example,dc=com'],
-            $this->dns($this->matching(Filters::equal('member', 'CN=Admins0, DC=Example, DC=Com'))),
+            $this->listedDNs($this->matching(Filters::equal('member', 'CN=Admins0, DC=Example, DC=Com'))),
         );
     }
 
@@ -474,7 +474,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=Admins,dc=example,dc=com'],
-            $this->dns($this->matching(
+            $this->listedDNs($this->matching(
                 Filters::equal(
                     'member',
                     'cn=Admins0,dc=example,dc=com',
@@ -493,7 +493,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=Admins0,dc=example,dc=com'],
-            $this->dns($this->matching(
+            $this->listedDNs($this->matching(
                 Filters::equal(
                     'memberOf',
                     'cn=Admins,dc=example,dc=com',
@@ -509,7 +509,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             [],
-            $this->dns($this->matching(Filters::equal('member', 'not a dn'))),
+            $this->listedDNs($this->matching(Filters::equal('member', 'not a dn'))),
         );
     }
 
@@ -519,7 +519,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['cn=Admins,dc=example,dc=com'],
-            $this->dns($this->matching(Filters::present('member'))),
+            $this->listedDNs($this->matching(Filters::present('member'))),
         );
     }
 
@@ -533,7 +533,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             [],
-            $this->dns($this->matching(Filters::present('member'))),
+            $this->listedDNs($this->matching(Filters::present('member'))),
         );
     }
 
@@ -556,7 +556,7 @@ final class EntryListerTest extends TestCase
 
         self::assertSame(
             ['ou=people,dc=example,dc=com'],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $this->subject,
                 Filters::extensible(
                     'cn',
@@ -583,7 +583,7 @@ final class EntryListerTest extends TestCase
                 self::BASE,
                 'cn=Orphan,ou=Missing,dc=example,dc=com',
             ],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $this->subject,
                 Filters::extensible(
                     'cn',
@@ -609,7 +609,7 @@ final class EntryListerTest extends TestCase
                 self::BASE,
                 'cn=Orphan,ou=Missing,dc=example,dc=com',
             ],
-            $this->dnsFrom(
+            $this->listedDNsFrom(
                 $this->replicaLister(),
                 Filters::extensible(
                     'cn',
@@ -623,20 +623,20 @@ final class EntryListerTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dns(StorageListOptions $options): array
+    private function listedDNs(StorageListOptions $options): array
     {
-        return self::dnsOf($this->subject->list($options));
+        return self::entryDNs($this->subject->list($options));
     }
 
     /**
      * @return list<string>
      */
-    private function dnsFrom(
+    private function listedDNsFrom(
         EntryLister $lister,
         FilterInterface $filter,
         string $base = self::BASE,
     ): array {
-        return self::dnsOf($lister->list(new StorageListOptions(
+        return self::entryDNs($lister->list(new StorageListOptions(
             scope: new ListScope(
                 baseDn: new Dn($base),
                 subtree: true,

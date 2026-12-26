@@ -31,7 +31,7 @@ trait PdoLinkWriteDialectTrait
         SQL;
     }
 
-    public function queryResolveDns(int $count): string
+    public function queryResolveDNs(int $count): string
     {
         $markers = SqlFilterUtility::markers($count);
 

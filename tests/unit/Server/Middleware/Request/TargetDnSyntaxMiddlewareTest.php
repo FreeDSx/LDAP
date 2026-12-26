@@ -212,7 +212,7 @@ final class TargetDnSyntaxMiddlewareTest extends TestCase
     }
 
     #[DataProvider('wellFormedDnProvider')]
-    public function test_a_request_naming_only_well_formed_dns_passes_through(RequestInterface $request): void
+    public function test_a_request_naming_only_well_formed_DNs_passes_through(RequestInterface $request): void
     {
         $this->subject->process(
             $this->contextFor($request),

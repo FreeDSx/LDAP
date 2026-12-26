@@ -288,14 +288,14 @@ final class Fts5SubstringIndexTest extends TestCase
             filter: Filters::contains('cn', 'smith'),
         ));
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($stream->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
         self::assertSame(
             ['cn=blacksmith,dc=example,dc=com'],
-            $dns,
+            $entryDNs,
         );
     }
 

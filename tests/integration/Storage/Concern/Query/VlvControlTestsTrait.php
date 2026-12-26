@@ -40,7 +40,7 @@ trait VlvControlTestsTrait
     public function testEveryVlvOffsetNamesTheEntryAtThatPositionOfThePlainSortedSearch(): void
     {
         $this->authenticateUser();
-        $sorted = $this->sortedDns();
+        $sorted = $this->sortedDNs();
 
         foreach ($sorted as $index => $dn) {
             $response = $this->ldapClient()->sendAndReceive(
@@ -57,7 +57,7 @@ trait VlvControlTestsTrait
             self::assertSame(
                 [[$dn], $index + 1, count($sorted)],
                 [
-                    $this->dnsOf($this->entriesOf($response)),
+                    $this->entryDNs($this->entriesOf($response)),
                     $this->vlvResponseOf($response->controls())?->getOffset(),
                     $this->vlvResponseOf($response->controls())?->getCount(),
                 ],
@@ -68,7 +68,7 @@ trait VlvControlTestsTrait
     public function testTheClientHelperScrollsAVlvListByPercentage(): void
     {
         $this->authenticateUser();
-        $sorted = $this->sortedDns();
+        $sorted = $this->sortedDNs();
         $vlv = $this->ldapClient()->vlv(
             self::vlvSearch(),
             'cn',
@@ -92,8 +92,8 @@ trait VlvControlTestsTrait
                 ),
             ],
             [
-                $this->dnsOf($middle),
-                $this->dnsOf($later),
+                $this->entryDNs($middle),
+                $this->entryDNs($later),
             ],
         );
     }
@@ -103,7 +103,7 @@ trait VlvControlTestsTrait
     {
         $this->authenticateUser();
         $alice = 'cn=alice,ou=people,dc=foo,dc=bar';
-        $sorted = $this->dnsOf($this->ldapClient()->search(
+        $sorted = $this->entryDNs($this->ldapClient()->search(
             self::vlvSearch(),
             $sort,
         ));
@@ -129,7 +129,7 @@ trait VlvControlTestsTrait
                 count($sorted),
             ],
             [
-                $this->dnsOf($this->entriesOf($response)),
+                $this->entryDNs($this->entriesOf($response)),
                 $this->vlvResponseOf($response->controls())?->getOffset(),
                 $this->vlvResponseOf($response->controls())?->getCount(),
             ],
@@ -172,11 +172,11 @@ trait VlvControlTestsTrait
                 2,
             ],
             [
-                $this->dnsOf($this->ldapClient()->search(
+                $this->entryDNs($this->ldapClient()->search(
                     $search,
                     $sort,
                 )),
-                $this->dnsOf($this->entriesOf($response)),
+                $this->entryDNs($this->entriesOf($response)),
                 $this->vlvResponseOf($response->controls())?->getOffset(),
             ],
         );
@@ -186,7 +186,7 @@ trait VlvControlTestsTrait
     public function testAVlvTypedownPastEveryValueTargetsPastTheEndOfTheList(SearchRequest $search): void
     {
         $this->authenticateUser();
-        $sorted = $this->dnsOf($this->ldapClient()->search(
+        $sorted = $this->entryDNs($this->ldapClient()->search(
             $search,
             self::sortByCn(),
         ));
@@ -211,7 +211,7 @@ trait VlvControlTestsTrait
                 count($sorted),
             ],
             [
-                $this->dnsOf($this->entriesOf($response)),
+                $this->entryDNs($this->entriesOf($response)),
                 $this->vlvResponseOf($response->controls())?->getOffset(),
                 $this->vlvResponseOf($response->controls())?->getCount(),
             ],
@@ -241,7 +241,7 @@ trait VlvControlTestsTrait
     {
         $this->authenticateUser();
         $alice = 'cn=alice,ou=people,dc=foo,dc=bar';
-        $sorted = $this->sortedDns();
+        $sorted = $this->sortedDNs();
         $position = (int) array_search(
             $alice,
             $sorted,
@@ -265,7 +265,7 @@ trait VlvControlTestsTrait
                 $position,
             ],
             [
-                $this->dnsOf($entries),
+                $this->entryDNs($entries),
                 $vlv->listOffset(),
             ],
         );
@@ -640,7 +640,7 @@ trait VlvControlTestsTrait
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
-        $this->sortedDns();
+        $this->sortedDNs();
     }
 
     public function testAVlvSearchTheServerWalksStaysUnderTheRegularLookthrough(): void
@@ -699,9 +699,9 @@ trait VlvControlTestsTrait
     /**
      * @return list<string>
      */
-    private function sortedDns(): array
+    private function sortedDNs(): array
     {
-        return $this->dnsOf($this->ldapClient()->search(
+        return $this->entryDNs($this->ldapClient()->search(
             self::vlvSearch(),
             self::sortByCn(),
         ));
@@ -721,7 +721,7 @@ trait VlvControlTestsTrait
     /**
      * @return list<string>
      */
-    private function dnsOf(Entries $entries): array
+    private function entryDNs(Entries $entries): array
     {
         return array_values(array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),

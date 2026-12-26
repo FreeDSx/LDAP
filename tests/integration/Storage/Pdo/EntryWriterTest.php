@@ -53,7 +53,7 @@ use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteSidecarTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\BacklinkHolderStorageContractTests;
-use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\ChildDNsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
@@ -66,7 +66,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 final class EntryWriterTest extends TestCase
 {
     use BacklinkHolderStorageContractTests;
-    use ChildDnsStorageContractTests;
+    use ChildDNsStorageContractTests;
     use EntriesAtStorageContractTests;
     use EntryIdentityStorageContractTests;
     use EntryLinkFixtureTrait;
@@ -484,7 +484,7 @@ final class EntryWriterTest extends TestCase
         );
         self::assertSame(
             ['cn=orphan,ou=missing,ou=crew,dc=example,dc=com'],
-            $this->lister->childDns(['ou=missing,ou=crew,dc=example,dc=com']),
+            $this->lister->childDNs(['ou=missing,ou=crew,dc=example,dc=com']),
         );
     }
 
@@ -552,14 +552,14 @@ final class EntryWriterTest extends TestCase
 
     public function test_remove_all_spans_more_entries_than_one_batch(): void
     {
-        $dns = [];
+        $entryDNs = [];
         foreach (range(1, 1200) as $i) {
-            $dns[] = $this->storeNamed("b{$i}");
+            $entryDNs[] = $this->storeNamed("b{$i}");
         }
 
         self::assertSame(
             1200,
-            $this->subject->removeAll($dns),
+            $this->subject->removeAll($entryDNs),
         );
         self::assertFalse($this->reader->exists(new Dn('cn=b1,dc=example,dc=com')));
         self::assertFalse($this->reader->exists(new Dn('cn=b600,dc=example,dc=com')));
@@ -615,7 +615,7 @@ final class EntryWriterTest extends TestCase
         );
         self::assertSame(
             ['cn=wide,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('description', 'wide value 999')),
+            $this->matchingDNs(Filters::equal('description', 'wide value 999')),
         );
     }
 
@@ -681,7 +681,7 @@ final class EntryWriterTest extends TestCase
         );
         self::assertSame(
             ['cn=stable,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('description', 'stable value 300')),
+            $this->matchingDNs(Filters::equal('description', 'stable value 300')),
         );
     }
 
@@ -693,15 +693,15 @@ final class EntryWriterTest extends TestCase
 
         self::assertSame(
             ['cn=swapped,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('description', 'kept value')),
+            $this->matchingDNs(Filters::equal('description', 'kept value')),
         );
         self::assertSame(
             ['cn=swapped,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('description', 'new value')),
+            $this->matchingDNs(Filters::equal('description', 'new value')),
         );
         self::assertSame(
             [],
-            $this->dnsMatching(Filters::equal('description', 'old value')),
+            $this->matchingDNs(Filters::equal('description', 'old value')),
         );
     }
 
@@ -724,16 +724,16 @@ final class EntryWriterTest extends TestCase
 
         self::assertSame(
             [],
-            $this->dnsMatching(Filters::equal('sn', 'before')),
+            $this->matchingDNs(Filters::equal('sn', 'before')),
         );
         self::assertSame(
             ['cn=drift,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('sn', 'after')),
+            $this->matchingDNs(Filters::equal('sn', 'after')),
         );
         // An attribute nobody touched must survive the partial rewrite.
         self::assertSame(
             ['cn=drift,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('description', 'untouched')),
+            $this->matchingDNs(Filters::equal('description', 'untouched')),
         );
     }
 
@@ -753,11 +753,11 @@ final class EntryWriterTest extends TestCase
 
         self::assertSame(
             [],
-            $this->dnsMatching(Filters::equal('sn', 'gone')),
+            $this->matchingDNs(Filters::equal('sn', 'gone')),
         );
         self::assertSame(
             [],
-            $this->dnsMatching(Filters::present('sn')),
+            $this->matchingDNs(Filters::present('sn')),
         );
     }
 
@@ -780,15 +780,15 @@ final class EntryWriterTest extends TestCase
 
         self::assertSame(
             ['cn=subtyped,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('mail', 'replaced@example.com')),
+            $this->matchingDNs(Filters::equal('mail', 'replaced@example.com')),
         );
         self::assertSame(
             [],
-            $this->dnsMatching(Filters::equal('mail', 'base@example.com')),
+            $this->matchingDNs(Filters::equal('mail', 'base@example.com')),
         );
         self::assertSame(
             ['cn=subtyped,dc=example,dc=com'],
-            $this->dnsMatching(Filters::equal('mail', 'tagged@example.com')),
+            $this->matchingDNs(Filters::equal('mail', 'tagged@example.com')),
         );
     }
 
@@ -912,7 +912,7 @@ final class EntryWriterTest extends TestCase
         self::assertSame(
             [[self::ALICE], 0, 1],
             [
-                $this->dnsMatchingWith(
+                $this->matchingDNsWith(
                     $lister,
                     Filters::contains(
                         'cn',
@@ -947,7 +947,7 @@ final class EntryWriterTest extends TestCase
         self::assertSame(
             [[self::ALICE], [$prefix . ' beta'], 0, 1],
             [
-                $this->dnsMatchingWith(
+                $this->matchingDNsWith(
                     $lister,
                     Filters::contains(
                         'cn',
@@ -986,14 +986,14 @@ final class EntryWriterTest extends TestCase
         self::assertSame(
             [[self::ALICE], [self::ALICE]],
             [
-                $this->dnsMatchingWith(
+                $this->matchingDNsWith(
                     $lister,
                     Filters::contains(
                         'cn',
                         'alpha',
                     ),
                 ),
-                $this->dnsMatchingWith(
+                $this->matchingDNsWith(
                     $lister,
                     Filters::contains(
                         'cn',
@@ -1046,7 +1046,7 @@ final class EntryWriterTest extends TestCase
 
         self::assertContains(
             'cn=spelling,dc=example,dc=com',
-            $this->dnsMatching(Filters::equal($attribute, $asserted)),
+            $this->matchingDNs(Filters::equal($attribute, $asserted)),
         );
     }
 
@@ -1107,7 +1107,7 @@ final class EntryWriterTest extends TestCase
 
         self::assertSame(
             ['cn=stamped,dc=example,dc=com'],
-            $this->dnsMatchingWith(
+            $this->matchingDNsWith(
                 $container->get(EntryLister::class),
                 Filters::equal(
                     'pwdChangedTime',
@@ -1418,9 +1418,9 @@ final class EntryWriterTest extends TestCase
 
     private function storeAll(
         EntryWriter $writer,
-        string ...$dns,
+        string ...$entryDNs,
     ): void {
-        foreach ($dns as $dn) {
+        foreach ($entryDNs as $dn) {
             $writer->store(EntryFixture::withUuid(new Entry(new Dn($dn))));
         }
     }
@@ -1463,9 +1463,9 @@ final class EntryWriterTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dnsMatching(FilterInterface $filter): array
+    private function matchingDNs(FilterInterface $filter): array
     {
-        return $this->dnsMatchingWith(
+        return $this->matchingDNsWith(
             $this->lister,
             $filter,
         );
@@ -1474,7 +1474,7 @@ final class EntryWriterTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dnsMatchingWith(
+    private function matchingDNsWith(
         EntryLister $lister,
         FilterInterface $filter,
     ): array {
@@ -1485,12 +1485,12 @@ final class EntryWriterTest extends TestCase
             ),
             filter: $filter,
         );
-        $dns = [];
+        $entryDNs = [];
         foreach ($lister->list($options)->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**

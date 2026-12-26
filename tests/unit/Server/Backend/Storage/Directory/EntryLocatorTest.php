@@ -140,7 +140,7 @@ final class EntryLocatorTest extends TestCase
         );
     }
 
-    public function test_it_preserves_escaped_and_multivalued_rdns_in_matched_dn(): void
+    public function test_it_preserves_escaped_and_multivalued_RDNs_in_matched_dn(): void
     {
         $checked = [];
         $subject = $this->subjectWith(

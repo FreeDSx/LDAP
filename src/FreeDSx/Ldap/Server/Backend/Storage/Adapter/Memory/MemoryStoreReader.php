@@ -124,18 +124,18 @@ class MemoryStoreReader implements
         return null;
     }
 
-    public function childDns(array $parents): array
+    public function childDNs(array $parents): array
     {
-        return $this->store->childDns($parents);
+        return $this->store->childDNs($parents);
     }
 
     public function entriesAt(
-        array $dns,
+        array $targets,
         EntryProjection $projection = new EntryProjection(),
     ): array {
         $entries = [];
 
-        foreach ($dns as $dn) {
+        foreach ($targets as $dn) {
             $entry = $this->find(
                 $dn,
                 $projection,

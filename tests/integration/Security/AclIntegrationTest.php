@@ -748,7 +748,7 @@ final class AclIntegrationTest extends ServerTestCase
                 'cn=alice,ou=people,dc=foo,dc=bar',
                 'uid=bob,ou=people,dc=foo,dc=bar',
             ],
-            $this->dnsMatching(
+            $this->matchingDNs(
                 Filters::equal(
                     'memberOf',
                     LdapAclCommand::QUIET_GROUP_DN,
@@ -783,7 +783,7 @@ final class AclIntegrationTest extends ServerTestCase
     {
         $this->authenticateUser();
 
-        $found = $this->dnsMatching(
+        $found = $this->matchingDNs(
             Filters::present('memberOf'),
             SearchRequest::ATTRIBUTES_NONE,
         );
@@ -1044,7 +1044,7 @@ final class AclIntegrationTest extends ServerTestCase
         ));
     }
 
-    public function testAnOperationDenyAppliesWhenItsConfiguredDnsNameTypesByAnAliasAndOid(): void
+    public function testAnOperationDenyAppliesWhenItsConfiguredDNsNameTypesByAnAliasAndOid(): void
     {
         $this->ldapClient()->bind(
             'cn=user,dc=foo,dc=bar',
@@ -1139,15 +1139,15 @@ final class AclIntegrationTest extends ServerTestCase
                 ->base('dc=foo,dc=bar')
                 ->useSubtreeScope(),
         );
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $groups->toArray(),
         );
-        sort($dns);
+        sort($entryDNs);
 
         self::assertSame(
             [LdapAclCommand::ALIAS_MEMBER_GROUP_DN, LdapAclCommand::OID_MEMBER_GROUP_DN],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -1330,7 +1330,7 @@ final class AclIntegrationTest extends ServerTestCase
             ->base('ou=people,dc=foo,dc=bar')
             ->useSubtreeScope();
         $sort = new SortingControl(SortKey::ascending('cn'));
-        $visible = $this->dnsOf($this->ldapClient()->search(
+        $visible = $this->entryDNs($this->ldapClient()->search(
             $search,
             $sort,
         ));
@@ -1369,7 +1369,7 @@ final class AclIntegrationTest extends ServerTestCase
                 ),
                 count($visible),
             ],
-            [$this->dnsOf($window->getEntries()), $vlv->getCount()],
+            [$this->entryDNs($window->getEntries()), $vlv->getCount()],
         );
     }
 
@@ -1471,7 +1471,7 @@ final class AclIntegrationTest extends ServerTestCase
         );
         self::assertSame(
             [LdapAclCommand::DELEGATE_DN],
-            $this->dnsOf($window->getEntries()),
+            $this->entryDNs($window->getEntries()),
         );
     }
 
@@ -2052,7 +2052,7 @@ final class AclIntegrationTest extends ServerTestCase
 
             self::assertNotContains(
                 $groupDn,
-                $this->dnsMatching(
+                $this->matchingDNs(
                     Filters::equal(
                         'distinguishedName',
                         $memberDn,
@@ -2293,7 +2293,7 @@ final class AclIntegrationTest extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function dnsOf(Entries $entries): array
+    private function entryDNs(Entries $entries): array
     {
         return array_values(array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
@@ -2304,11 +2304,11 @@ final class AclIntegrationTest extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function dnsMatching(
+    private function matchingDNs(
         FilterInterface $filter,
         string ...$attributes,
     ): array {
-        $dns = [];
+        $entryDNs = [];
         $entries = $this->ldapClient()->search(
             Operations::search(
                 $filter,
@@ -2319,10 +2319,10 @@ final class AclIntegrationTest extends ServerTestCase
         );
 
         foreach ($entries as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**

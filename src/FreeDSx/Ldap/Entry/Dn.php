@@ -383,11 +383,11 @@ class Dn implements IteratorAggregate, Countable, Stringable
             ));
         }
 
-        $rdns = [];
+        $parsedRDNs = [];
         foreach ($pieces as $i => $piece) {
-            $rdns[$i] = Rdn::create($piece);
+            $parsedRDNs[$i] = Rdn::create($piece);
         }
 
-        $this->pieces = $rdns;
+        $this->pieces = $parsedRDNs;
     }
 }

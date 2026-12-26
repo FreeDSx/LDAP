@@ -25,11 +25,11 @@ interface RowLockableInterface
     /**
      * Exclusively lock the entries, in one global order, until the atomic block ends.
      *
-     * @param list<Dn> $dns
+     * @param list<Dn> $targets
      *
      * @return list<Dn> the entries now held, which leaves out any that were not there to lock
      */
-    public function lockForWrite(array $dns): array;
+    public function lockForWrite(array $targets): array;
 
     /**
      * Hold the entry against deletion for the rest of the atomic block.

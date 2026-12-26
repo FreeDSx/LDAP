@@ -58,7 +58,7 @@ trait PdoEntryListDialectTrait
         SQL;
     }
 
-    public function queryChildDns(int $count): string
+    public function queryChildDNs(int $count): string
     {
         $markers = SqlFilterUtility::markers($count);
 

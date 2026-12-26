@@ -49,7 +49,7 @@ trait PasswordPolicyServerTrait
      */
     private function shareUid(
         string $uid,
-        string ...$dns,
+        string ...$entryDNs,
     ): void {
         $administrator = $this->buildClient('tcp');
         $administrator->bind(
@@ -57,7 +57,7 @@ trait PasswordPolicyServerTrait
             '12345',
         );
 
-        foreach ($dns as $dn) {
+        foreach ($entryDNs as $dn) {
             $administrator->sendAndReceive(Operations::modify(
                 $dn,
                 Change::add(

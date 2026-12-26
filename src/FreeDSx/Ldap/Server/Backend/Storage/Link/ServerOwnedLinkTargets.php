@@ -126,8 +126,8 @@ readonly class ServerOwnedLinkTargets
 
     private static function topValueOf(Dn $suffix): string
     {
-        $rdns = $suffix->normalize()->toArray();
-        $top = $rdns[count($rdns) - 1];
+        $suffixRDNs = $suffix->normalize()->toArray();
+        $top = $suffixRDNs[count($suffixRDNs) - 1];
 
         return strtolower($top->getValue());
     }
