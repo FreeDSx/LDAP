@@ -22,11 +22,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Throwable;
 
 use function count;
 use function extension_loaded;
-use function file_put_contents;
 use function fwrite;
 use function microtime;
 use function posix_kill;
@@ -34,10 +34,7 @@ use function shell_exec;
 use function str_contains;
 use function str_starts_with;
 use function substr_count;
-use function sys_get_temp_dir;
 use function trim;
-use function uniqid;
-use function unlink;
 use function usleep;
 
 use const SIGTERM;
@@ -138,17 +135,14 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     public function testASignalToOneWorkerReloadsEveryWorker(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
 
         try {
-            file_put_contents(
-                $flagFile,
-                'reloaded',
-            );
+            $flagFile->write('reloaded');
             posix_kill(
                 $this->serverChildPids()[0],
                 SIGHUP,
@@ -165,24 +159,21 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 ),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testSignalsReachingEachWorkerAMomentApartReloadEachWorkerOnce(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
 
         try {
-            file_put_contents(
-                $flagFile,
-                'reloaded',
-            );
+            $flagFile->write('reloaded');
             foreach ($this->serverChildPids() as $pid) {
                 posix_kill(
                     $pid,
@@ -207,7 +198,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 ),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
@@ -228,18 +219,15 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     public function testAWorkerThatCannotApplyAReloadAnotherAppliedServesNothingUntilItCan(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
         [$first, $second] = $this->serverChildPids();
 
         try {
-            file_put_contents(
-                $flagFile,
-                'reloaded-except:' . $second,
-            );
+            $flagFile->write('reloaded-except:' . $second);
             posix_kill(
                 $first,
                 SIGHUP,
@@ -252,10 +240,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 self::assertTrue($this->servesTheReloadedConfiguration());
             }
 
-            file_put_contents(
-                $flagFile,
-                'reloaded',
-            );
+            $flagFile->write('reloaded');
             posix_kill(
                 $first,
                 SIGHUP,
@@ -264,24 +249,21 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
 
             self::assertTrue($this->servesTheReloadedConfiguration());
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAReloadThatFailsInEveryWorkerLeavesThemAllServing(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
 
         try {
-            file_put_contents(
-                $flagFile,
-                'invalid',
-            );
+            $flagFile->write('invalid');
             posix_kill(
                 $this->serverChildPids()[0],
                 SIGHUP,
@@ -298,34 +280,24 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             self::assertTrue($this->bindsUser($this->buildClient('tcp')));
             self::assertFalse($this->servesTheReloadedConfiguration());
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAWorkerRespawnedAfterAReloadServesNothingUntilItCanAdoptOne(): void
     {
         $this->requirePosix();
-        $flagFile = sys_get_temp_dir() . '/freedsx_pool_reload_' . uniqid('', true);
-        file_put_contents(
-            $flagFile,
-            '',
-        );
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
 
         try {
-            file_put_contents(
-                $flagFile,
-                'reloaded',
-            );
+            $flagFile->write('reloaded');
             $this->reloadPool('Server configuration reloaded');
 
-            file_put_contents(
-                $flagFile,
-                'invalid',
-            );
+            $flagFile->write('invalid');
             $this->signalEachWorker(
                 SIGKILL,
                 ServerEvent::ReloadNotAdopted->messageTemplate(),
@@ -333,10 +305,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
 
             self::assertFalse($this->bindsUser($this->buildClient('tcp')));
 
-            file_put_contents(
-                $flagFile,
-                'reloaded',
-            );
+            $flagFile->write('reloaded');
             $this->reloadPool(ServerLauncher::READY_MARKER);
 
             self::assertSame(
@@ -344,19 +313,19 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $this->advertisedAltServer(),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAPoolWaitsLongerBeforeEachRestartOfAWorkerThatCannotStart(): void
     {
         $this->requirePosix();
-        $faultFile = $this->bindFaultFile();
+        $faultFile = FlagFile::absent();
         $startupOutput = $this->createServerProcess(
             'tcp',
             [
                 '--log',
-                '--fail-bind-when=' . $faultFile,
+                '--fail-bind-when=' . $faultFile->path,
             ],
         );
 
@@ -373,7 +342,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $this->workerPidsSeenWithin(3.0),
             );
         } finally {
-            @unlink($faultFile);
+            $faultFile->remove();
         }
     }
 
@@ -381,13 +350,13 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
     public function testAPoolStoppedWhileAWorkerWaitsToRestartStopsAtOnceWithoutForcingIt(bool $signalsEveryProcess): void
     {
         $this->requirePosix();
-        $faultFile = $this->bindFaultFile();
+        $faultFile = FlagFile::absent();
         $startupOutput = $this->createServerProcess(
             'tcp',
             [
                 '--log',
                 '--shutdown-timeout=2',
-                '--fail-bind-when=' . $faultFile,
+                '--fail-bind-when=' . $faultFile->path,
             ],
         );
 
@@ -419,29 +388,23 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 ],
             );
         } finally {
-            @unlink($faultFile);
+            $faultFile->remove();
         }
     }
 
     public function testATaskThatEndsItsProcessIsStartedAgainWhileTheWorkersKeepServing(): void
     {
-        $faultFile = sys_get_temp_dir() . '/freedsx_task_process_' . uniqid(
-            '',
-            true,
-        );
+        $faultFile = FlagFile::absent();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--kill-task-process-when=' . $faultFile],
+            ['--log', '--kill-task-process-when=' . $faultFile->path],
         );
         $client = $this->buildClient('tcp');
         self::assertTrue($this->bindsUser($client));
         $lost = $this->settledTaskProcessPids();
 
         try {
-            file_put_contents(
-                $faultFile,
-                '',
-            );
+            $faultFile->write('');
             $output = $this->waitForServerOutput(ServerEvent::TaskFailed->messageTemplate());
             $replacement = $this->settledTaskProcessPids();
             $servesAfterTheLoss = $this->bindsUser($client);
@@ -449,7 +412,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             $this->sendServerSignal(SIGTERM);
             $output .= $this->waitForServerExit(10.0);
         } finally {
-            @unlink($faultFile);
+            $faultFile->remove();
         }
 
         self::assertSame(
@@ -612,14 +575,6 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
         return $clients;
     }
 
-    private function bindFaultFile(): string
-    {
-        return sys_get_temp_dir() . '/freedsx_pool_bind_' . uniqid(
-            '',
-            true,
-        );
-    }
-
     /**
      * Sends the signal to the master, and to each worker as well when asked.
      */
@@ -644,7 +599,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
      * Creates the fault file and kills a worker, leaving each of its replacements to end abruptly as it binds.
      */
     private function keepAWorkerFromStarting(
-        string $faultFile,
+        FlagFile $faultFile,
         string $startupOutput,
     ): void {
         // The startup wait ends once any worker serves, and a worker still binding when the fault file appears ends too.
@@ -659,10 +614,7 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                 $unready,
             );
         }
-        file_put_contents(
-            $faultFile,
-            '',
-        );
+        $faultFile->write('');
         posix_kill(
             $this->serverChildPids()[0],
             SIGKILL,

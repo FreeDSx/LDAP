@@ -29,6 +29,7 @@ use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 
 final class PdoConnectorTest extends TestCase
 {
@@ -36,26 +37,22 @@ final class PdoConnectorTest extends TestCase
 
     private PdoConfig $config;
 
-    private string $databasePath;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
         $this->config = PdoConfig::forSqlite(':memory:')->setSubstringIndexMode(SubstringIndexMode::Trigram);
-        $this->databasePath = sys_get_temp_dir() . '/freedsx-connector-' . uniqid() . '.sqlite';
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (is_file($this->databasePath . $suffix)) {
-                unlink($this->databasePath . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_an_opened_connection_applies_the_default_sqlite_settings(): void
     {
-        $this->config = PdoConfig::forSqlite($this->databasePath);
+        $this->config = $this->database->config();
 
         self::assertSame(
             [
@@ -72,7 +69,7 @@ final class PdoConnectorTest extends TestCase
 
     public function test_an_opened_connection_applies_the_configured_sqlite_tuning(): void
     {
-        $this->config = PdoConfig::forSqlite($this->databasePath)
+        $this->config = $this->database->config()
             ->setSqliteBusyTimeout(1234)
             ->setSqliteMmapSize(1_048_576)
             ->setSqliteDurableCommits(false);

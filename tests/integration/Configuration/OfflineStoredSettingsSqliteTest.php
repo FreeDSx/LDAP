@@ -29,19 +29,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Seeds and replays offline against a database a server has served, holding the writes to the settings it stores.
@@ -71,25 +66,16 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         -
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_offline_settings_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_an_offline_seed_holds_to_a_password_maximum_the_directory_raised(): void
@@ -266,7 +252,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
      */
     private function options(int $maxPasswordValues): ServerOptions
     {
-        $options = new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+        $options = new ServerOptions(TestServerOptions::database($this->database->config()));
         $options->getSchemaConfig()
             ->setValidationMode(SchemaValidationMode::Off)
             ->addSource(FixedSchemaSource::withAttributeTypes(new AttributeType(

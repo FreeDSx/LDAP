@@ -29,17 +29,14 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_filter;
 use function array_map;
 use function array_values;
-use function file_exists;
 use function is_string;
 use function iterator_to_array;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 final class NamingContextChangeTest extends TestCase
 {
@@ -54,25 +51,16 @@ final class NamingContextChangeTest extends TestCase
 
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_nc_change_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_writing_after_a_context_is_widened_is_refused_until_a_reindex(): void
@@ -191,7 +179,7 @@ final class NamingContextChangeTest extends TestCase
     private function options(array $contexts): ServerOptions
     {
         return new ServerOptions(DatabaseConfig::forSqlite(
-            $this->path,
+            $this->database->path,
             $contexts,
         ));
     }
@@ -230,7 +218,7 @@ final class NamingContextChangeTest extends TestCase
      */
     private function recordedSuffixes(): array
     {
-        $statement = (new PDO('sqlite:' . $this->path))
+        $statement = $this->database->connect()
             ->query('SELECT lc_suffix FROM naming_contexts ORDER BY lc_suffix');
         self::assertNotFalse($statement);
 

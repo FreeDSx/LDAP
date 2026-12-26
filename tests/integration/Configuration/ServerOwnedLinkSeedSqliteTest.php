@@ -17,15 +17,10 @@ use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Seeds a fresh database the way a restored dump would, before the server has ever built cn=config.
@@ -58,25 +53,16 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
         -
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_server_owned_link_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_seeding_an_entry_linking_into_the_configuration_tree_is_refused_naming_the_attribute(): void
@@ -112,6 +98,6 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
 
     private function options(): ServerOptions
     {
-        return new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+        return new ServerOptions(TestServerOptions::database($this->database->config()));
     }
 }

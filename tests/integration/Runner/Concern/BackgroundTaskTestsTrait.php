@@ -14,12 +14,12 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function microtime;
 use function str_contains;
 use function strrpos;
 use function substr;
-use function unlink;
 
 use const SIGTERM;
 
@@ -28,10 +28,10 @@ trait BackgroundTaskTestsTrait
     public function testALongLivedTaskThatKeepsFailingIsStartedAgainAfterLongerWaitsUntilItRuns(): void
     {
         $restarted = ServerEvent::TaskRestarted->messageTemplate();
-        $faultFile = $this->makeFlagFile();
+        $faultFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--crash-task-when=' . $faultFile],
+            ['--log', '--crash-task-when=' . $faultFile->path],
         );
         $started = microtime(true);
 
@@ -42,12 +42,12 @@ trait BackgroundTaskTestsTrait
                 3,
             );
             $secondRestartAfter = microtime(true) - $started;
-            unlink($faultFile);
+            $faultFile->remove();
             $output = $this->waitForServerOutput($restarted);
             $this->sendServerSignal(SIGTERM);
             $output .= $this->waitForServerExit(10.0);
         } finally {
-            @unlink($faultFile);
+            $faultFile->remove();
         }
 
         $afterLastRestart = substr(

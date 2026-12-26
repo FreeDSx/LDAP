@@ -27,17 +27,17 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class PdoResourceExhaustionTest extends TestCase
 {
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     private PdoConnection $connection;
 
@@ -49,14 +49,9 @@ final class PdoResourceExhaustionTest extends TestCase
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'ldap-memory-test-',
-        );
-        self::assertNotFalse($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
         $container = KeyedNamingContexts::in(Container::forServer(
-            TestServerOptions::forStorage(PdoConfig::forSqlite($path))
+            TestServerOptions::forStorage($this->database->config())
                 ->setChangeJournalConfig(new ChangeJournalConfig()),
         ));
         $this->connection = $container->get(PdoConnection::class);
@@ -70,14 +65,7 @@ final class PdoResourceExhaustionTest extends TestCase
         if (isset($this->connection)) {
             $this->connection->reset();
         }
-        if (!isset($this->path)) {
-            return;
-        }
-        foreach ([$this->path, $this->path . '-wal', $this->path . '-shm'] as $path) {
-            if (file_exists($path)) {
-                unlink($path);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_a_swallowed_memory_failure_that_rolled_back_the_transaction_cannot_autocommit_later_writes(): void

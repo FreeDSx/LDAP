@@ -16,34 +16,20 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 
 final class SubstringIndexChangeTest extends SubstringIndexChangeTestCase
 {
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_substring_change_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
-        unlink($path);
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public static function switchProvider(): iterable
@@ -67,17 +53,11 @@ final class SubstringIndexChangeTest extends SubstringIndexChangeTestCase
 
     protected function storage(): PdoConfig
     {
-        return PdoConfig::forSqlite($this->path);
+        return $this->database->config();
     }
 
     protected function connection(): PDO
     {
-        $pdo = new PDO('sqlite:' . $this->path);
-        $pdo->setAttribute(
-            PDO::ATTR_ERRMODE,
-            PDO::ERRMODE_EXCEPTION,
-        );
-
-        return $pdo;
+        return $this->database->connect();
     }
 }

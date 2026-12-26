@@ -28,30 +28,23 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoJournalGeneration;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use PDO;
 use Tests\Support\FreeDSx\Ldap\Journal\JournalConcurrencyTestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 
 final class PdoChangeJournalConcurrencyTest extends JournalConcurrencyTestCase
 {
-    private string $dbPath = '';
+    private ThrowawaySqliteDatabase $database;
 
     protected function tearDown(): void
     {
-        // setUp() may skip (no pcntl) before $dbPath is assigned, so there is nothing to clean.
-        if ($this->dbPath === '') {
-            return;
-        }
-
-        foreach ([$this->dbPath, $this->dbPath . '-wal', $this->dbPath . '-shm'] as $path) {
-            if (is_file($path)) {
-                @unlink($path);
-            }
+        // Teardown still runs when setUp skipped before making a database.
+        if (isset($this->database)) {
+            $this->database->drop();
         }
     }
 
     protected function prepareJournalStore(): void
     {
-        $path = tempnam(sys_get_temp_dir(), 'journal-concurrency-');
-        self::assertIsString($path);
-        $this->dbPath = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
 
         // Create the schema once, up front, then drop the connection before forking so no handle is inherited.
         $pdo = $this->connect();
@@ -100,11 +93,7 @@ final class PdoChangeJournalConcurrencyTest extends JournalConcurrencyTestCase
 
     private function connect(): PDO
     {
-        $pdo = new PDO('sqlite:' . $this->dbPath);
-        $pdo->setAttribute(
-            PDO::ATTR_ERRMODE,
-            PDO::ERRMODE_EXCEPTION,
-        );
+        $pdo = $this->database->connect();
         // WAL + a generous busy timeout: concurrent BEGIN IMMEDIATE writers wait for the lock instead of erroring.
         $pdo->exec('PRAGMA journal_mode=WAL');
         $pdo->exec('PRAGMA busy_timeout=10000');

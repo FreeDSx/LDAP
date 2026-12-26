@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
@@ -28,17 +27,12 @@ final class LdapReindexSqliteSwooleTest extends LdapReindexTestCase
 {
     use SqliteReindexTestsTrait;
 
-    protected function databaseName(): string
-    {
-        return 'reindex-sqlite-swoole.sqlite';
-    }
-
     /**
      * Pinned rather than auto-resolved, so the substring index under test is the same on every build.
      */
     protected function storageConfig(): StorageConfigInterface
     {
-        return PdoConfig::forSqlite($this->path)
+        return $this->database->config()
             ->setSubstringIndexMode(SubstringIndexMode::Trigram);
     }
 

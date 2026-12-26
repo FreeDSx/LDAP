@@ -30,12 +30,11 @@ use FreeDSx\Socket\Exception\IdleTimeoutException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
 use function microtime;
 use function substr_count;
-use function touch;
-use function unlink;
 use function usleep;
 
 trait ConnectionTestsTrait
@@ -138,14 +137,13 @@ trait ConnectionTestsTrait
 
     public function testAWriteInFlightAtShutdownIsAnsweredBeforeTheNoticeOfDisconnection(): void
     {
-        $cueFile = $this->makeFlagFile();
-        unlink($cueFile);
+        $cueFile = FlagFile::absent();
         $this->createServerProcess(
             'tcp',
             [
                 '--log',
                 '--shutdown-timeout=10',
-                '--hold-writes-while=' . $cueFile,
+                '--hold-writes-while=' . $cueFile->path,
             ],
         );
 
@@ -159,7 +157,7 @@ trait ConnectionTestsTrait
                 ),
             ));
             $queue->getMessage(1);
-            touch($cueFile);
+            $cueFile->write('');
             $queue->sendMessage(new LdapMessageRequest(
                 2,
                 Operations::add(Entry::fromArray(
@@ -176,7 +174,7 @@ trait ConnectionTestsTrait
             $this->waitForServerOutput(ServerEvent::ShutdownDraining->messageTemplate());
             // A pcntl child acts on the signal its parent forwards at its own pace, which this wait leaves room for.
             usleep(200_000);
-            unlink($cueFile);
+            $cueFile->remove();
 
             $response = $queue->getMessage(2)->getResponse();
             self::assertInstanceOf(
@@ -189,7 +187,7 @@ trait ConnectionTestsTrait
             );
             $this->expectNoticeOfShutdown($queue);
         } finally {
-            @unlink($cueFile);
+            $cueFile->remove();
             $queue->close();
         }
     }

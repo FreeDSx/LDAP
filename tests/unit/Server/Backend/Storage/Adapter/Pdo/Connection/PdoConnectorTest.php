@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 
 final class PdoConnectorTest extends TestCase
 {
@@ -38,7 +39,7 @@ final class PdoConnectorTest extends TestCase
 
     private PdoErrorFactory $errors;
 
-    private string $databasePath;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
@@ -58,14 +59,12 @@ final class PdoConnectorTest extends TestCase
             $this->errors,
             true,
         );
-        $this->databasePath = sys_get_temp_dir() . '/freedsx-schema-' . uniqid() . '.sqlite';
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        if (is_file($this->databasePath)) {
-            unlink($this->databasePath);
-        }
+        $this->database->drop();
     }
 
     public function test_it_opens_a_connection_that_throws_and_fetches_associative_rows(): void
@@ -84,9 +83,9 @@ final class PdoConnectorTest extends TestCase
 
     public function test_bootstrap_refuses_a_database_newer_than_this_build(): void
     {
-        $subject = $this->connector(PdoConfig::forSqlite($this->databasePath));
+        $subject = $this->connector($this->database->config());
         $subject->bootstrap();
-        (new PDO('sqlite:' . $this->databasePath))->exec(sprintf(
+        $this->database->connect()->exec(sprintf(
             'UPDATE ldap_schema_version SET version = %d WHERE id = 1',
             PdoSchema::VERSION + 1,
         ));

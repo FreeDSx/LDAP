@@ -187,17 +187,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         $this->waitForServerOutput('Server configuration reloaded');
     }
 
-    protected function makeFlagFile(): string
-    {
-        $flagFile = sys_get_temp_dir() . '/freedsx_runner_reload_' . uniqid('', true);
-        file_put_contents(
-            $flagFile,
-            '',
-        );
-
-        return $flagFile;
-    }
-
     /**
      * Hook for subclasses to name the runner the server runs under.
      *

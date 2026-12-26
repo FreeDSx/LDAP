@@ -17,10 +17,10 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SharedRequestBudgetTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function extension_loaded;
 use function fclose;
-use function unlink;
 
 /**
  * Runs the shared runner suite against the Swoole ServerRunner.
@@ -40,12 +40,12 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
     public function testConnectionsOpenedAcrossAReloadShareOneRequestBudget(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
             [
                 '--log',
-                '--reload-flag-file=' . $flagFile,
+                '--reload-flag-file=' . $flagFile->path,
                 '--max-held-request-size=550000',
             ],
         );
@@ -70,29 +70,26 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
         } finally {
             $queue?->close();
             fclose($stalled);
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAReloadChangingTheBindNameAttributeIsRefusedWithInMemoryStorage(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
             [
                 '--log',
-                '--reload-flag-file=' . $flagFile,
+                '--reload-flag-file=' . $flagFile->path,
                 ...static::untranslatedStorageArgs(),
             ],
         );
 
         try {
             $before = $this->advertisedAltServer();
-            file_put_contents(
-                $flagFile,
-                'bind-by-mail',
-            );
+            $flagFile->write('bind-by-mail');
             $this->sendServerSignal(SIGHUP);
             $this->waitForServerOutput('configuration reloaded...');
 
@@ -101,7 +98,7 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
                 [$before, $this->advertisedAltServer()],
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 

@@ -20,16 +20,12 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
-use function file_exists;
 use function is_string;
-use function unlink;
 
 final class EntryUuidRdnTest extends TestCase
 {
@@ -37,7 +33,7 @@ final class EntryUuidRdnTest extends TestCase
 
     private const NAMED_DN = 'cn=named,dc=foo,dc=bar';
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     private LdapServer $server;
 
@@ -49,11 +45,10 @@ final class EntryUuidRdnTest extends TestCase
     {
         $this->requireUnix('Windows cannot delete the SQLite files the in-process server still holds open.');
 
-        $this->path = TestWorker::path('entry-uuid-rdn.sqlite');
-        $this->removeDatabase();
+        $this->database = ThrowawaySqliteDatabase::create();
 
         $options = TestServerOptions::defaults()
-            ->setDatabaseConfig(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+            ->setDatabaseConfig(TestServerOptions::database($this->database->config()));
         $this->container = Container::forServer($options);
         $this->server = new LdapServer(
             $options,
@@ -76,7 +71,10 @@ final class EntryUuidRdnTest extends TestCase
 
     protected function tearDown(): void
     {
-        $this->removeDatabase();
+        // Teardown still runs when setUp skipped before making a database.
+        if (isset($this->database)) {
+            $this->database->drop();
+        }
     }
 
     public function test_renaming_away_from_an_entry_uuid_rdn_while_deleting_the_old_rdn_is_refused(): void
@@ -117,7 +115,7 @@ final class EntryUuidRdnTest extends TestCase
      */
     private function nameByItsEntryUuid(): string
     {
-        $pdo = new PDO('sqlite:' . $this->path);
+        $pdo = $this->database->connect();
         $select = $pdo->prepare('SELECT entry_uuid FROM entries WHERE lc_dn = ?');
         $select->execute([self::NAMED_DN]);
         $uuid = $select->fetchColumn();
@@ -147,19 +145,5 @@ final class EntryUuidRdnTest extends TestCase
             deleteoldrdn: {$deleteOld}
 
             LDIF));
-    }
-
-    private function removeDatabase(): void
-    {
-        // Teardown still runs when setUp skipped before naming a database.
-        if (!isset($this->path)) {
-            return;
-        }
-
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
     }
 }

@@ -15,44 +15,30 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync\Consumer\Readiness;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncScope;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Keeps the completed data sync in a SQLite database a later start reads.
  */
 final class DataSyncMarkerSqliteTest extends TestCase
 {
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_data_sync_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     #[DataProvider('baseProvider')]
@@ -111,6 +97,6 @@ final class DataSyncMarkerSqliteTest extends TestCase
 
     private function options(): ServerOptions
     {
-        return new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+        return new ServerOptions(TestServerOptions::database($this->database->config()));
     }
 }

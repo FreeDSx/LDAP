@@ -17,16 +17,17 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 trait ReloadTestsTrait
 {
     public function testAReloadedAccessPolicyReachesASessionAlreadyOpen(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
         $session = $this->buildClient('tcp');
         $session->bind(
@@ -36,27 +37,24 @@ trait ReloadTestsTrait
 
         try {
             $before = $session->read('cn=user,dc=foo,dc=bar');
-            file_put_contents(
-                $flagFile,
-                'deny-sn',
-            );
+            $flagFile->write('deny-sn');
             $this->reloadServer();
             $after = $session->read('cn=user,dc=foo,dc=bar');
 
             self::assertTrue($before?->has('sn'));
             self::assertFalse($after?->has('sn'));
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAPagedSearchContinuesUnderTheReloadedAccessPolicy(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile, '--entries=10'],
+            ['--log', '--reload-flag-file=' . $flagFile->path, '--entries=10'],
         );
         $session = $this->buildClient('tcp');
         $session->bind(
@@ -70,10 +68,7 @@ trait ReloadTestsTrait
 
         try {
             $before = $paging->getEntries()->toArray();
-            file_put_contents(
-                $flagFile,
-                'deny-sn',
-            );
+            $flagFile->write('deny-sn');
             $this->reloadServer();
             $after = $paging->getEntries()->toArray();
 
@@ -86,17 +81,17 @@ trait ReloadTestsTrait
                 [count($after), count($this->withSn($after))],
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
     public function testAnAttributeTypeAReloadAddsIsStoredAndFoundBySearch(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
         $session = $this->buildClient('tcp');
         $session->bind(
@@ -105,10 +100,7 @@ trait ReloadTestsTrait
         );
 
         try {
-            file_put_contents(
-                $flagFile,
-                'add-attribute',
-            );
+            $flagFile->write('add-attribute');
             $this->reloadServer();
             $admin = $this->buildClient('tcp');
             $admin->bind(
@@ -136,7 +128,7 @@ trait ReloadTestsTrait
                 ),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 

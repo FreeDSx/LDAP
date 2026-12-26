@@ -28,13 +28,9 @@ use PDO;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * SQLite only lets a process lower its heap limit; each test needs a process of its own.
@@ -43,25 +39,16 @@ final class SqliteHeapLimitTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'sqlite-heap-',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     #[RunInSeparateProcess]
@@ -89,7 +76,7 @@ final class SqliteHeapLimitTest extends TestCase
 
         Container::forServer(
             (new ServerOptions(TestServerOptions::database(
-                PdoConfig::forSqlite($this->path)->setSqliteHeapLimit(3_000_000),
+                $this->database->config()->setSqliteHeapLimit(3_000_000),
             )))->setLogger($logger),
         )->get(ServerInitialization::class)->start();
 
@@ -111,13 +98,13 @@ final class SqliteHeapLimitTest extends TestCase
         $this->requirePcntl();
         $this->requirePosix();
         $container = Container::forServer(new ServerOptions(TestServerOptions::database(
-            PdoConfig::forSqlite($this->path)->setSqliteHeapLimit(100_000_000),
+            $this->database->config()->setSqliteHeapLimit(100_000_000),
         )));
         $container->get(ServerInitialization::class)->start();
 
         $container->get(ContainerReloadFactory::class)->rebuild(
             new ServerOptions(TestServerOptions::database(
-                PdoConfig::forSqlite($this->path)->setSqliteHeapLimit(30_000_000),
+                $this->database->config()->setSqliteHeapLimit(30_000_000),
             )),
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         )->get(ServerInitialization::class)->reload();

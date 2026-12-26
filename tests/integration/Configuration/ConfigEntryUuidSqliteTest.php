@@ -19,21 +19,17 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_filter;
 use function array_map;
 use function array_values;
-use function file_exists;
 use function in_array;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Restarts a server on one database, as each start rewrites or reconciles the configuration entries it holds.
@@ -45,25 +41,16 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         ConfigDn::Limits->value => 'f5ddc0f1-0000-4000-8000-000000000003',
     ];
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_config_uuid_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_every_configuration_entry_keeps_its_uuid_across_restarts(): void
@@ -145,6 +132,6 @@ final class ConfigEntryUuidSqliteTest extends TestCase
 
     private function options(): ServerOptions
     {
-        return new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($this->path)));
+        return new ServerOptions(TestServerOptions::database($this->database->config()));
     }
 }
