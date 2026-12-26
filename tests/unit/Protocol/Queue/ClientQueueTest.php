@@ -23,8 +23,11 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
+use FreeDSx\Ldap\Operation\LdapResult;
+use FreeDSx\Ldap\Operation\Response\DeleteResponse;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapEncoder;
@@ -33,10 +36,13 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Socket\Exception\ConnectionException;
+use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Throwable;
 
 final class ClientQueueTest extends TestCase
 {
@@ -215,6 +221,84 @@ final class ClientQueueTest extends TestCase
         }
     }
 
+    public function test_a_failed_send_reports_the_notice_of_disconnection_the_server_sent_before_it(): void
+    {
+        $queue = $this->queueFailingToSend(
+            new ConnectionException('Broken pipe'),
+            self::encodeLateAnswer() . self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
+        );
+
+        $this->expectExceptionObject(new UnsolicitedNotificationException(
+            'The request is too large.',
+            ResultCode::PROTOCOL_ERROR,
+        ));
+
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::whoami(),
+        ));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function pendingWithoutANoticeProvider(): array
+    {
+        return [
+            'nothing' => [''],
+            'a late answer' => [self::encodeLateAnswer()],
+            'another notification' => [self::encodeNotification('1.3.6.1.1.21.4')],
+            'the start of a notice' => [
+                substr(
+                    self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
+                    0,
+                    10,
+                ),
+            ],
+            'no LDAP message' => ["\x02\x01\x05"],
+        ];
+    }
+
+    #[DataProvider('pendingWithoutANoticeProvider')]
+    public function test_a_failed_send_reports_its_own_failure_without_a_notice_of_disconnection(string $pending): void
+    {
+        $failure = new ConnectionException('Broken pipe');
+        $queue = $this->queueFailingToSend(
+            $failure,
+            $pending,
+        );
+        $caught = null;
+
+        try {
+            $queue->sendMessage(new LdapMessageRequest(
+                2,
+                Operations::whoami(),
+            ));
+        } catch (Throwable $e) {
+            $caught = $e;
+        }
+
+        self::assertSame(
+            $failure,
+            $caught,
+        );
+    }
+
+    public function test_a_send_that_times_out_does_not_look_for_a_notice_of_disconnection(): void
+    {
+        $queue = $this->queueFailingToSend(
+            new WriteTimeoutException('The peer did not take the data.'),
+            self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
+        );
+
+        $this->expectException(WriteTimeoutException::class);
+
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::whoami(),
+        ));
+    }
+
     public function test_it_should_decode_a_search_result_entry_identically_to_the_type_graph(): void
     {
         $bytes = $this->encodeSearchResultEntry(7);
@@ -355,6 +439,61 @@ final class ClientQueueTest extends TestCase
             new SearchResultEntry($entry),
             ...$controls,
         ))->toAsn1());
+    }
+
+    private static function encodeLateAnswer(): string
+    {
+        return (new LdapEncoder())->encode((new LdapMessageResponse(
+            1,
+            new DeleteResponse(ResultCode::SUCCESS),
+        ))->toAsn1());
+    }
+
+    private static function encodeNotification(string $oid): string
+    {
+        return (new LdapEncoder())->encode((new LdapMessageResponse(
+            0,
+            new ExtendedResponse(
+                new LdapResult(
+                    ResultCode::PROTOCOL_ERROR,
+                    '',
+                    'The request is too large.',
+                ),
+                $oid,
+            ),
+        ))->toAsn1());
+    }
+
+    /**
+     * A queue whose sends fail, with the given bytes already received from a server that then closed the connection.
+     */
+    private function queueFailingToSend(
+        ConnectionException $failure,
+        string $pending,
+    ): ClientQueue {
+        $socket = $this->createMock(Socket::class);
+        $socket
+            ->method('write')
+            ->willThrowException($failure);
+        $socket
+            ->method('readAvailable')
+            ->willReturnOnConsecutiveCalls(
+                $pending,
+                '',
+            );
+        $socket
+            ->method('read')
+            ->willReturn(false);
+
+        $pool = $this->createMock(SocketPool::class);
+        $pool
+            ->method('connect')
+            ->willReturn($socket);
+
+        return new ClientQueue(
+            $pool,
+            $this->messageDecoder,
+        );
     }
 
     private function queueCountingConnects(int &$connects): ClientQueue
