@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -165,6 +166,40 @@ final class ClientBasicHandlerTest extends TestCase
         $this->subject->handleResponse(
             $messageRequest,
             $messageFrom,
+        );
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function nonErrorCodeOtherThanSuccessProvider(): array
+    {
+        return [
+            'compareFalse' => [ResultCode::COMPARE_FALSE],
+            'compareTrue' => [ResultCode::COMPARE_TRUE],
+            'saslBindInProgress' => [ResultCode::SASL_BIND_IN_PROGRESS],
+            'canceled' => [ResultCode::CANCELED],
+        ];
+    }
+
+    #[DataProvider('nonErrorCodeOtherThanSuccessProvider')]
+    public function test_a_bind_answered_with_anything_but_success_fails(int $resultCode): void
+    {
+        $this->expectException(BindException::class);
+        $this->expectExceptionCode($resultCode);
+
+        $this->subject->handleResponse(
+            new LdapMessageRequest(
+                1,
+                new SimpleBindRequest(
+                    'foo',
+                    'bar',
+                ),
+            ),
+            new LdapMessageResponse(
+                1,
+                new BindResponse(new LdapResult($resultCode)),
+            ),
         );
     }
 

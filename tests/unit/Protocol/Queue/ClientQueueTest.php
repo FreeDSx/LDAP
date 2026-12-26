@@ -165,6 +165,94 @@ final class ClientQueueTest extends TestCase
         $this->subject->getMessage(2);
     }
 
+    public function test_it_should_skip_late_answers_to_the_requests_before_the_one_in_progress(): void
+    {
+        $queue = $this->queueReceiving(
+            self::encodeAnswer(1) . self::encodeAnswer(2),
+            self::encodeAnswer(3),
+        );
+        $queue->skipAnswersBefore(3);
+
+        self::assertSame(
+            3,
+            $queue->getMessage(3)->getMessageId(),
+        );
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function unexpectedMessageIdProvider(): array
+    {
+        return [
+            'no request' => [0],
+            'a request still in progress' => [2],
+            'a request never sent' => [4],
+        ];
+    }
+
+    #[DataProvider('unexpectedMessageIdProvider')]
+    public function test_it_should_not_skip_an_answer_that_is_not_late(int $messageId): void
+    {
+        $queue = $this->queueReceiving(
+            self::encodeAnswer($messageId),
+            self::encodeAnswer(3),
+        );
+        $queue->skipAnswersBefore(2);
+
+        $this->expectException(ProtocolException::class);
+        $this->expectExceptionMessage("Expected message ID 3, but received {$messageId}");
+
+        $queue->getMessage(3);
+    }
+
+    public function test_an_answer_taken_from_a_request_in_progress_closes_the_connection(): void
+    {
+        $queue = $this->queueReceiving(
+            self::encodeAnswer(2),
+            self::encodeAnswer(2),
+        );
+        $queue->skipAnswersBefore(2);
+
+        try {
+            $queue->getMessage(3);
+        } catch (ProtocolException) {
+        }
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('The connection was closed while waiting for a response.');
+
+        $queue->getMessage(2);
+    }
+
+    public function test_a_request_of_a_closed_connection_is_not_answered_from_the_next_one(): void
+    {
+        $queue = $this->queueReceiving(self::encodeAnswer(1));
+        $closedId = $queue->generateId();
+        $queue->close();
+        $queue->sendMessage(new LdapMessageRequest(
+            $queue->generateId(),
+            Operations::whoami(),
+        ));
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('The connection was closed while waiting for a response.');
+
+        $queue->getMessage($closedId);
+    }
+
+    public function test_a_message_id_is_not_used_again_on_the_next_connection(): void
+    {
+        $queue = $this->queueReceiving();
+        $closedId = $queue->generateId();
+        $queue->close();
+
+        self::assertGreaterThan(
+            $closedId,
+            $queue->generateId(),
+        );
+    }
+
     public function test_a_lost_connection_that_was_never_upgraded_is_reopened_on_the_next_request(): void
     {
         $connects = 0;
@@ -225,7 +313,7 @@ final class ClientQueueTest extends TestCase
     {
         $queue = $this->queueFailingToSend(
             new ConnectionException('Broken pipe'),
-            self::encodeLateAnswer() . self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
+            self::encodeAnswer(1) . self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
         );
 
         $this->expectExceptionObject(new UnsolicitedNotificationException(
@@ -246,7 +334,7 @@ final class ClientQueueTest extends TestCase
     {
         return [
             'nothing' => [''],
-            'a late answer' => [self::encodeLateAnswer()],
+            'a late answer' => [self::encodeAnswer(1)],
             'another notification' => [self::encodeNotification('1.3.6.1.1.21.4')],
             'the start of a notice' => [
                 substr(
@@ -441,10 +529,10 @@ final class ClientQueueTest extends TestCase
         ))->toAsn1());
     }
 
-    private static function encodeLateAnswer(): string
+    private static function encodeAnswer(int $messageId): string
     {
         return (new LdapEncoder())->encode((new LdapMessageResponse(
-            1,
+            $messageId,
             new DeleteResponse(ResultCode::SUCCESS),
         ))->toAsn1());
     }

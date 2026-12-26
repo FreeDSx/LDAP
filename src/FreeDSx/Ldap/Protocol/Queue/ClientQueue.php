@@ -59,6 +59,16 @@ class ClientQueue extends LdapQueue
     private bool $isClosedForGood = false;
 
     /**
+     * The first message ID that an answer is still awaited for.
+     */
+    private int $firstAwaitedId = 0;
+
+    /**
+     * The first message ID that can be answered on the current connection.
+     */
+    private int $firstIdOnConnection = 0;
+
+    /**
      * @throws ConnectionException
      */
     public function __construct(
@@ -81,11 +91,19 @@ class ClientQueue extends LdapQueue
     public function getMessage(?int $id = null): LdapMessageResponse
     {
         // A response only arrives on the connection its request went out on, which closing it ended.
-        if ($this->shouldReconnect) {
+        if ($this->shouldReconnect || ($id !== null && $id < $this->firstIdOnConnection)) {
             throw new ConnectionException('The connection was closed while waiting for a response.');
         }
 
-        $message = $this->getAndValidateMessage($id);
+        $message = $this->getAndValidateMessage(null);
+        while ($id !== null && $message->getMessageId() !== $id) {
+            $this->closeUnlessLate(
+                $message,
+                $id,
+            );
+            $message = $this->getAndValidateMessage(null);
+        }
+
         if (!$message instanceof LdapMessageResponse) {
             throw new ProtocolException(sprintf(
                 'Expected an instance of LdapMessageResponse but got: %s',
@@ -94,6 +112,14 @@ class ClientQueue extends LdapQueue
         }
 
         return $message;
+    }
+
+    /**
+     * Skips the answers to every request before this message ID, as nothing waits for them anymore.
+     */
+    public function skipAnswersBefore(int $messageId): void
+    {
+        $this->firstAwaitedId = $messageId;
     }
 
     /**
@@ -136,6 +162,7 @@ class ClientQueue extends LdapQueue
         $this->shouldReconnect = true;
         $this->isUpgraded = false;
         $this->isUpgradedConnectionLost = false;
+        $this->firstIdOnConnection = $this->currentId() + 1;
     }
 
     /**
@@ -253,6 +280,28 @@ class ClientQueue extends LdapQueue
         } catch (ConnectionException|ProtocolException) {
             // Without a notice to read, the failure of the send is the one to report.
         }
+    }
+
+    /**
+     * Passes over a late answer, and closes the connection on any other than the one asked for.
+     *
+     * @throws ProtocolException
+     */
+    private function closeUnlessLate(
+        LdapMessage $message,
+        int $id,
+    ): void {
+        $messageId = $message->getMessageId();
+        if ($messageId > 0 && $messageId < $this->firstAwaitedId) {
+            return;
+        }
+        $this->closeAfterFailure();
+
+        throw new ProtocolException(sprintf(
+            'Expected message ID %s, but received %s',
+            $id,
+            $messageId,
+        ));
     }
 
     private function isEntryMessageIdInvalid(AttributeEntryMessage $entry): bool

@@ -27,6 +27,7 @@ use Closure;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
@@ -43,6 +44,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Protocol\EncodedFieldsControl;
 use Tests\Support\FreeDSx\Ldap\Protocol\ResponseSentAsRequest;
 use Tests\Support\FreeDSx\Ldap\Protocol\TrailingComponentRequest;
@@ -777,6 +779,136 @@ final class LdapServerTest extends ServerTestCase
                 $client->isEncrypted(),
                 $client->whoami(),
             ],
+        );
+    }
+
+    public function testARequestAfterASearchThatItsHandlerCutShortGetsItsOwnAnswer(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(static fn(): never => throw new RuntimeException('Enough.'));
+
+        try {
+            $this->ldapClient()->sendAndReceive($search);
+            self::fail('The search should have ended with the exception of its handler.');
+        } catch (RuntimeException $e) {
+            self::assertSame(
+                'Enough.',
+                $e->getMessage(),
+            );
+        }
+
+        self::assertSame(
+            'dn:cn=user,dc=foo,dc=bar',
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function testARequestSentWithinASearchHandlerFailsInsteadOfLosingTheOtherResults(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(fn(): mixed => $this->ldapClient()->whoami());
+
+        $this->expectException(ProtocolException::class);
+
+        $this->ldapClient()->sendAndReceive($search);
+    }
+
+    public function testASearchThatLostAResultToARequestOfItsHandlerFailsEvenIfTheHandlerCarriesOn(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(function (): void {
+                try {
+                    $this->ldapClient()->whoami();
+                } catch (ProtocolException) {
+                }
+            });
+
+        $this->expectException(ConnectionException::class);
+
+        $this->ldapClient()->sendAndReceive($search);
+    }
+
+    public function testABindThatFailsWithinASearchHandlerDoesNotTakeEffect(): void
+    {
+        $this->authenticateUser();
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(fn(): mixed => $this->ldapClient()->bind(
+                'cn=admin,dc=foo,dc=bar',
+                '12345',
+            ));
+
+        try {
+            $this->ldapClient()->sendAndReceive($search);
+            self::fail('The search should have ended with the failure of the bind.');
+        } catch (ProtocolException) {
+        }
+
+        self::assertSame(
+            '',
+            $this->ldapClient()->whoami(),
+        );
+    }
+
+    public function testASearchDoesNotReturnTheResultsOfAnotherOnAConnectionThatItsHandlerOpened(): void
+    {
+        $this->authenticateUser();
+        $hasReconnected = false;
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(function () use (&$hasReconnected): void {
+                if ($hasReconnected) {
+                    return;
+                }
+                $hasReconnected = true;
+                $this->ldapClient()->disconnect();
+                $this->authenticateUser();
+
+                try {
+                    $this->ldapClient()->sendAndReceive(
+                        Operations::search(Filters::present('objectClass'))
+                            ->base('dc=foo,dc=bar')
+                            ->useEntryHandler(static fn(): never => throw new RuntimeException('Enough.')),
+                    );
+                } catch (RuntimeException) {
+                }
+            });
+
+        $this->expectException(ConnectionException::class);
+        $this->expectExceptionMessage('The connection was closed while waiting for a response.');
+
+        $this->ldapClient()->sendAndReceive($search);
+    }
+
+    public function testASearchHandlerCanReconnectToSendItsOwnRequests(): void
+    {
+        $this->ldapClient()->whoami();
+        $this->authenticateUser();
+        $identity = null;
+        $search = Operations::search(Filters::present('objectClass'))
+            ->base('dc=foo,dc=bar')
+            ->useEntryHandler(function () use (&$identity): never {
+                $this->ldapClient()->disconnect();
+                $this->authenticateAdmin();
+                $identity = $this->ldapClient()->whoami();
+
+                throw new RuntimeException('Enough.');
+            });
+
+        try {
+            $this->ldapClient()->sendAndReceive($search);
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            'dn:cn=admin,dc=foo,dc=bar',
+            $identity,
         );
     }
 

@@ -77,18 +77,19 @@ class ClientBasicHandler implements RequestHandlerInterface, ResponseHandlerInte
             return $messageFrom;
         }
 
-        # The success code above should satisfy the majority of cases. This checks if the result code is really a non
-        # error condition defined in RFC 4511, A.1
-        if (in_array($result->getResultCode(), self::NON_ERROR_CODES, true)) {
-            return $messageFrom;
-        }
-
+        // Only success means a bind took effect, even among the codes that are not errors.
         if ($messageTo->getRequest() instanceof BindRequest) {
             throw BindException::answered(
                 sprintf('Unable to bind to LDAP. %s', $result->getDiagnosticMessage()),
                 $result->getResultCode(),
                 $result->getDiagnosticMessage(),
             );
+        }
+
+        # The success code above should satisfy the majority of cases. This checks if the result code is really a non
+        # error condition defined in RFC 4511, A.1
+        if (in_array($result->getResultCode(), self::NON_ERROR_CODES, true)) {
+            return $messageFrom;
         }
         // RFC 4511 §4.1.9 fills matchedDN only when the target could not be named, so an empty one carries nothing.
         $matchedDn = $result->getDn();

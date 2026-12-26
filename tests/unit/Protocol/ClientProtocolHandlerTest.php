@@ -14,13 +14,18 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
+use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\Response\DeleteResponse;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler\RequestHandlerInterface;
 use FreeDSx\Ldap\Protocol\ClientProtocolHandler\ResponseHandlerInterface;
@@ -30,6 +35,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\FreeDSx\Ldap\TestFactoryTrait;
@@ -157,7 +163,19 @@ final class ClientProtocolHandlerTest extends TestCase
         $this->subject->send(new DeleteRequest('foo'));
     }
 
-    public function test_it_should_keep_the_queue_open_when_only_the_read_timed_out(): void
+    /**
+     * @return array<string, array{RequestInterface}>
+     */
+    public static function requestThatOthersMayFollowProvider(): array
+    {
+        return [
+            'an operation' => [new DeleteRequest('foo')],
+            'an extended operation' => [Operations::whoami()],
+        ];
+    }
+
+    #[DataProvider('requestThatOthersMayFollowProvider')]
+    public function test_it_should_keep_the_queue_open_when_only_the_read_timed_out(RequestInterface $request): void
     {
         $this->expectException(ConnectionException::class);
 
@@ -169,6 +187,132 @@ final class ClientProtocolHandlerTest extends TestCase
         $this->mockQueue
             ->expects($this->never())
             ->method('closeAfterFailure');
+
+        $this->subject->send($request);
+    }
+
+    /**
+     * @return array<string, array{RequestInterface}>
+     */
+    public static function requestThatMustBeAnsweredBeforeAnotherProvider(): array
+    {
+        return [
+            'a simple bind' => [Operations::bind(
+                'foo',
+                'bar',
+            )],
+            'an anonymous bind' => [Operations::bindAnonymously()],
+            'a SASL bind' => [Operations::bindSasl()],
+            'a StartTLS' => [Operations::extended(ExtendedRequest::OID_START_TLS)],
+        ];
+    }
+
+    #[DataProvider('requestThatMustBeAnsweredBeforeAnotherProvider')]
+    public function test_it_should_close_the_queue_when_a_request_that_must_be_answered_before_another_timed_out(
+        RequestInterface $request,
+    ): void {
+        $this->expectException(ConnectionException::class);
+
+        $this->mockRequestHandler
+            ->expects($this->any())
+            ->method('handleRequest')
+            ->willThrowException(new IdleTimeoutException('foo'));
+
+        $this->mockQueue
+            ->expects($this->once())
+            ->method('closeAfterFailure');
+
+        $this->subject->send($request);
+    }
+
+    /**
+     * @return array<string, array{ProtocolException}>
+     */
+    public static function missingAnswerProvider(): array
+    {
+        return [
+            'an answer that is not valid' => [new ProtocolException('foo')],
+            'a notification' => [new UnsolicitedNotificationException(
+                message: 'foo',
+                oid: '1.3.6.1.1.21.4',
+            )],
+        ];
+    }
+
+    #[DataProvider('missingAnswerProvider')]
+    public function test_it_should_close_the_queue_when_something_else_arrives_for_a_bind(
+        ProtocolException $failure,
+    ): void {
+        $this->mockRequestHandler
+            ->expects($this->any())
+            ->method('handleRequest')
+            ->willThrowException($failure);
+
+        $this->mockQueue
+            ->expects($this->once())
+            ->method('closeAfterFailure');
+
+        $this->expectExceptionObject($failure);
+
+        $this->subject->send(Operations::bindAnonymously());
+    }
+
+    public function test_it_should_keep_the_queue_open_when_a_bind_is_refused(): void
+    {
+        $this->mockRequestHandler
+            ->expects($this->any())
+            ->method('handleRequest')
+            ->willThrowException(new BindException('foo'));
+
+        $this->mockQueue
+            ->expects($this->never())
+            ->method('closeAfterFailure');
+
+        $this->expectException(BindException::class);
+
+        $this->subject->send(Operations::bindAnonymously());
+    }
+
+    public function test_it_should_skip_the_answers_to_earlier_requests_even_after_one_failed(): void
+    {
+        $this->mockRequestHandler
+            ->expects($this->exactly(2))
+            ->method('handleRequest')
+            ->willReturnOnConsecutiveCalls(
+                $this->throwException(new IdleTimeoutException('foo')),
+                null,
+            );
+
+        $this->mockQueue
+            ->expects($this->exactly(2))
+            ->method('skipAnswersBefore')
+            ->with(1);
+
+        try {
+            $this->subject->send(new DeleteRequest('foo'));
+        } catch (ConnectionException) {
+        }
+        $this->subject->send(new DeleteRequest('foo'));
+    }
+
+    public function test_it_should_not_skip_the_answers_to_a_request_that_another_is_sent_within(): void
+    {
+        $isNestedSent = false;
+        $this->mockRequestHandler
+            ->expects($this->exactly(2))
+            ->method('handleRequest')
+            ->willReturnCallback(function () use (&$isNestedSent): null {
+                if (!$isNestedSent) {
+                    $isNestedSent = true;
+                    $this->subject->send(new DeleteRequest('bar'));
+                }
+
+                return null;
+            });
+
+        $this->mockQueue
+            ->expects($this->once())
+            ->method('skipAnswersBefore');
 
         $this->subject->send(new DeleteRequest('foo'));
     }
