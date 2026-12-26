@@ -333,7 +333,7 @@ A replica applies the [credential policy](Configuration.md#credential-policy) on
 Proxied Authorization and SASL authorization identity. The provider does not send it the password hashes of accounts
 the policy refuses. A refused account is answered as an unknown name and logs
 `server.config.credential_policy_refused`. The manager is always admitted; the
-[administrators](Access-Control.md#administrators) named through `RulePresets::credentialProtection()` never are. Changes apply
+[administrators](Access-Control.md#administrators) never are. Changes apply
 to the next request, while sessions already bound keep their identity. A change to who is in one of these groups,
 directly or through a nested group, is sent to each replica; one that was away refreshes in full.
 
@@ -341,8 +341,6 @@ The policy's groups and subtrees, and the administrators group, must lie within 
 value the replica cannot resolve, including a group that is not a group class, refuses rather than admits, and a
 missing administrators group or node entry refuses every account but the manager. A custom password authenticator's
 own errors reach the client unchanged.
-
-After changing the administrators, remove each replica's checkpoint to have it reload.
 
 ### Rotating a Replica's Password
 

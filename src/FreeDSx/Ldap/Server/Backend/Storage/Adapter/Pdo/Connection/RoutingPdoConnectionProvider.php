@@ -59,6 +59,11 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
         $this->route()->discard();
     }
 
+    public function apart(Closure $read): mixed
+    {
+        return $this->route()->apart($read);
+    }
+
     /**
      * The writer's connection holds its open transaction, which a reads connection cannot see.
      */

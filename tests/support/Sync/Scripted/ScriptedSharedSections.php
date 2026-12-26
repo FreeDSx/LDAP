@@ -39,6 +39,7 @@ final class ScriptedSharedSections
         ConfigDn::Auth->value => '00000000-0000-4000-8000-0000000000b2',
         ConfigDn::Password->value => '00000000-0000-4000-8000-0000000000b3',
         ConfigDn::Replication->value => '00000000-0000-4000-8000-0000000000b4',
+        ConfigDn::Access->value => '00000000-0000-4000-8000-0000000000b6',
     ];
 
     private function __construct() {}

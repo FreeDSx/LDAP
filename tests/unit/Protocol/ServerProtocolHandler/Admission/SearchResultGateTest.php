@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGate;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -33,7 +34,6 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
-use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -421,7 +421,7 @@ final class SearchResultGateTest extends TestCase
         );
         $returned = $gate->admit($this->person('cn=a,dc=foo,dc=bar'));
 
-        self::assertTrue($gate->canReadDNsOnly());
+        self::assertTrue($gate->readsDNsOnly());
         self::assertSame(
             [],
             $this->descriptions($returned),
@@ -439,7 +439,7 @@ final class SearchResultGateTest extends TestCase
             selected: [new Attribute('1.1'), new Attribute('mail')],
         );
 
-        self::assertFalse($gate->canReadDNsOnly());
+        self::assertFalse($gate->readsDNsOnly());
     }
 
     public function test_a_dn_only_request_keeps_filter_values_when_some_entries_withhold_them(): void
@@ -453,7 +453,7 @@ final class SearchResultGateTest extends TestCase
             selected: [new Attribute('1.1')],
         );
 
-        self::assertFalse($gate->canReadDNsOnly());
+        self::assertFalse($gate->readsDNsOnly());
     }
 
     public function test_a_dn_only_request_keeps_a_confidential_type_readable_through_a_group(): void
@@ -482,19 +482,43 @@ final class SearchResultGateTest extends TestCase
         );
 
         self::assertTrue($gate->admitsEveryMatch());
-        self::assertFalse($gate->canReadDNsOnly());
+        self::assertFalse($gate->readsDNsOnly());
     }
 
-    public function test_a_dn_only_request_keeps_filter_values_when_the_policy_can_change(): void
+    public function test_a_search_read_without_values_ends_once_a_changed_policy_needs_them(): void
     {
-        $this->serverOptions()->setConfigReloader($this->createStub(ConfigReloaderInterface::class));
+        $accessControl = new ReloadableAccessControl($this->allowing());
         $gate = $this->gate(
-            new ReloadableAccessControl($this->allowing()),
+            $accessControl,
             selected: [new Attribute('1.1')],
         );
+        $gate->readsDNsOnly();
+        $accessControl->replace($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::any(),
+            'cn',
+        )->forRead()));
 
-        self::assertTrue($gate->admitsEveryMatch());
-        self::assertFalse($gate->canReadDNsOnly());
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $gate->admit(new Entry('cn=a,dc=foo,dc=bar'));
+    }
+
+    public function test_a_search_read_without_values_continues_under_a_changed_policy_that_needs_none(): void
+    {
+        $accessControl = new ReloadableAccessControl($this->allowing());
+        $gate = $this->gate(
+            $accessControl,
+            selected: [new Attribute('1.1')],
+        );
+        $gate->readsDNsOnly();
+        $accessControl->replace($this->allowing(AttributeRule::deny(
+            Subject::anyone(),
+            Target::any(),
+            'mail',
+        )->forRead()));
+
+        self::assertNotNull($gate->admit(new Entry('cn=a,dc=foo,dc=bar')));
     }
 
     public function test_a_reload_decides_the_entries_still_to_come(): void

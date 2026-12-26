@@ -335,21 +335,22 @@ class PcntlServerRunner implements ServerRunnerInterface
                 // A reload may read storage, and the children forked after it must not inherit that connection.
                 $this->resettable->reset();
 
-                if (!$reloaded) {
-                    return;
+                if ($this->configuration->isFollowed()) {
+                    $this->signalChildProcesses($reloaded ? SIGUSR1 : SIGUSR2);
                 }
 
-                if ($this->configuration->canFollow()) {
-                    $this->signalChildProcessesToReload();
+                if ($reloaded) {
+                    $this->metrics->serverReloaded();
                 }
-                $this->metrics->serverReloaded();
             },
         );
-        // A handler rather than ignoring it keeps a reload sent to a child forked before it installs its own pending.
-        pcntl_signal(
-            SIGUSR1,
-            static fn(): null => null,
-        );
+        // A handler rather than ignoring them keeps one sent to a child forked before it installs its own pending.
+        foreach ([SIGUSR1, SIGUSR2] as $signal) {
+            pcntl_signal(
+                $signal,
+                static fn(): null => null,
+            );
+        }
     }
 
     /**
@@ -375,7 +376,7 @@ class PcntlServerRunner implements ServerRunnerInterface
 
         // Ask nicely first...
         $this->backgroundTasks->stop();
-        $this->endChildProcesses(SIGTERM);
+        $this->signalChildProcesses(SIGTERM);
         $this->events()->record(ServerEvent::ShutdownDraining);
 
         $waitTime = 0;
@@ -400,17 +401,10 @@ class PcntlServerRunner implements ServerRunnerInterface
         $this->events()->record(ServerEvent::ShutdownCompleted);
     }
 
-    private function signalChildProcessesToReload(): void
-    {
-        foreach ($this->childProcesses->all() as $childProcess) {
-            $childProcess->signal(SIGUSR1);
-        }
-    }
-
     /**
      * Iterates through each child process and sends the specified signal.
      */
-    private function endChildProcesses(int $signal): void
+    private function signalChildProcesses(int $signal): void
     {
         foreach ($this->childProcesses->all() as $childProcess) {
             $childProcess->signal($signal);
@@ -510,7 +504,7 @@ class PcntlServerRunner implements ServerRunnerInterface
             ServerEvent::ShutdownForced,
             ['active_connections' => count($this->childProcesses)],
         );
-        $this->endChildProcesses(SIGKILL);
+        $this->signalChildProcesses(SIGKILL);
         $this->cleanUpChildProcesses();
     }
 

@@ -409,7 +409,7 @@ use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 
-AclRules::default($administrators)
+AclRules::default()
     ->with(RulePresets::accountUnlock(
         Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),

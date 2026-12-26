@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -48,11 +49,7 @@ final class AclRuleNamesTest extends TestCase
 
     protected function setUp(): void
     {
-        $schema = SchemaResource::Core->load();
-        $this->subject = new AclRuleNames(
-            $schema,
-            new AttributeTypeSpelling($schema),
-        );
+        $this->subject = $this->names();
         $this->rules = AclRules::fromEmpty(
             operations: [
                 OperationRule::allow(new AnySubjectMatcher()),
@@ -303,18 +300,74 @@ final class AclRuleNamesTest extends TestCase
         );
     }
 
-    public function test_a_recorded_administrator_is_spelled_to_the_matcher_its_rules_share(): void
+    #[DataProvider('effectProvider')]
+    public function test_a_rule_for_the_administrators_applies_to_every_stored_one(Effect $effect): void
     {
-        $admins = Subject::group('commonName=admins,dc=foo,dc=bar');
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(RulePresets::credentialProtection($admins)));
+        $rules = $this->names(new AccessSettings(
+            ['commonName=admin,dc=foo,dc=bar'],
+            ['commonName=admins,dc=foo,dc=bar'],
+        ))->canonicalize(AclRules::fromEmpty(extendedOps: [new ExtendedOperationRule(
+            $effect,
+            Subject::administrators(),
+            [],
+        )]));
+        $administrators = $rules->getAdministrators();
+
+        self::assertEquals(
+            [
+                Subject::dn('cn=admin,dc=foo,dc=bar'),
+                Subject::group('cn=admins,dc=foo,dc=bar'),
+            ],
+            $administrators,
+        );
+        self::assertSame(
+            [
+                [$effect, $administrators[0]],
+                [$effect, $administrators[1]],
+            ],
+            array_map(
+                static fn(ExtendedOperationRule $rule): array => [$rule->getEffect(), $rule->getSubject()],
+                $rules->getExtendedOperationRules(),
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{Effect}>
+     */
+    public static function effectProvider(): array
+    {
+        return [
+            'an allow' => [Effect::Allow],
+            'a deny' => [Effect::Deny],
+        ];
+    }
+
+    public function test_a_rule_naming_an_account_itself_is_kept_beside_those_for_the_administrators(): void
+    {
+        $denied = Subject::dn('cn=other,dc=foo,dc=bar');
+        $rules = $this->names(new AccessSettings(['cn=admin,dc=foo,dc=bar']))->canonicalize(
+            AclRules::default()->prepend(ExtendedOperationRule::deny($denied)),
+        );
+
+        self::assertEquals(
+            [Effect::Deny, $denied],
+            [
+                $rules->getExtendedOperationRules()[0]->getEffect(),
+                $rules->getExtendedOperationRules()[0]->getSubject(),
+            ],
+        );
+    }
+
+    public function test_rules_for_the_administrators_are_dropped_while_none_are_stored(): void
+    {
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(
+            RulePresets::fullAccess(Subject::administrators()),
+        ));
 
         self::assertSame(
-            [$this->subject->subject($admins)],
-            $rules->getAdministrators(),
-        );
-        self::assertNotSame(
-            $admins,
-            $rules->getAdministrators()[0],
+            [[], []],
+            [$rules->getOperationRules(), $rules->getRelocationRules()],
         );
     }
 
@@ -339,6 +392,17 @@ final class AclRuleNamesTest extends TestCase
         self::assertSame(
             $rules->getOperationRules(),
             $this->subject->canonicalize($rules)->getOperationRules(),
+        );
+    }
+
+    private function names(AccessSettings $access = new AccessSettings()): AclRuleNames
+    {
+        $schema = SchemaResource::Core->load();
+
+        return new AclRuleNames(
+            $schema,
+            new AttributeTypeSpelling($schema),
+            $access,
         );
     }
 }

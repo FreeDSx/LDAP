@@ -23,11 +23,9 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -358,19 +356,16 @@ final class PasswordPolicyAccountWriteEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::defaults()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::default()->with(
-                RulePresets::fullAccess(Subject::dn(self::ADMIN_DN)),
-                RulePresets::accountUnlock(Subject::dn(self::ADMIN_DN)),
-                RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN)),
-            ))
-            ->setInitialSettings((new InitialSettings())->setPasswordPolicy(new PasswordPolicy(
-                quality: new PasswordQualityRules(inHistory: 3),
-                lockout: new PasswordLockoutRules(
-                    enabled: true,
-                    duration: 3600,
-                    maxFailure: 3,
-                ),
-            )));
+            ->setInitialSettings((new InitialSettings())
+                ->setAccess(new AccessSettings([self::ADMIN_DN]))
+                ->setPasswordPolicy(new PasswordPolicy(
+                    quality: new PasswordQualityRules(inHistory: 3),
+                    lockout: new PasswordLockoutRules(
+                        enabled: true,
+                        duration: 3600,
+                        maxFailure: 3,
+                    ),
+                )));
         $handlers = $this->containerFor(
             EntryFixture::inMemoryStorage(
                 Entry::fromArray(

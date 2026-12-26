@@ -39,6 +39,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\EntryLinkReach;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
@@ -112,6 +114,9 @@ final class StorageContainerProvider implements ContainerProviderInterface
             LinkReachInterface::class => fn(Container $container): LinkReachInterface => $this->isPdo($container)
                 ? $container->get(EntryLinkReach::class)
                 : new NoLinkReach(),
+            CommittedReadsInterface::class => fn(Container $container): CommittedReadsInterface => $this->isPdo($container)
+                ? $container->get(PdoConnection::class)
+                : new DirectReads(),
             DeferredLinksInterface::class => $this->makeDeferredLinks(...),
             LinkedLeafWitness::class => $this->makeLinkedLeafWitness(...),
             LinkedChanges::class => $this->makeLinkedChanges(...),

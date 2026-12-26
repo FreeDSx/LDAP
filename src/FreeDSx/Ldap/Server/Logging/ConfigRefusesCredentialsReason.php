@@ -34,9 +34,4 @@ enum ConfigRefusesCredentialsReason: string
      * The configured scheme hashes below the manager and node minimum cost.
      */
     case HashBelowFloor = 'hash_below_floor';
-
-    /**
-     * A node's administrators include every account, and its credential policy refuses administrators.
-     */
-    case AdministratorsMatchEveryone = 'administrators_match_everyone';
 }

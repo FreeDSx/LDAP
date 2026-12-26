@@ -16,11 +16,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 
@@ -39,9 +41,7 @@ final class ReloadableAccessControlTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ReloadableAccessControl(new RuleBasedAccessControl(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(Subject::anyone(), self::OID)],
-        )));
+        $this->subject = new ReloadableAccessControl(self::allowing());
     }
 
     public function test_decisions_come_from_the_installed_policy(): void
@@ -90,7 +90,7 @@ final class ReloadableAccessControlTest extends TestCase
         $administrators = Subject::dn('cn=admin,dc=foo,dc=bar');
 
         $this->subject->replace(new RuleBasedAccessControl(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
+            AclRules::fromEmpty()->replaceAdministrators($administrators),
         ));
 
         self::assertSame(
@@ -106,6 +106,178 @@ final class ReloadableAccessControlTest extends TestCase
         $this->expectException(SubjectEvaluationException::class);
 
         $this->subject->administrators();
+    }
+
+    public function test_a_followed_policy_is_read_by_the_next_decision_and_kept_for_the_ones_after_it(): void
+    {
+        $source = $this->createMock(AccessPolicySourceInterface::class);
+        $source
+            ->expects(self::once())
+            ->method('policy')
+            ->willReturn(new RuleBasedAccessControl(AclRules::fromEmpty()));
+
+        $this->subject->follow($source);
+
+        self::assertSame(
+            [ResultCode::INSUFFICIENT_ACCESS_RIGHTS, ResultCode::INSUFFICIENT_ACCESS_RIGHTS],
+            [$this->decide(), $this->decide()],
+        );
+    }
+
+    public function test_following_reads_nothing_before_a_decision_needs_it(): void
+    {
+        $source = $this->createMock(AccessPolicySourceInterface::class);
+        $source
+            ->expects(self::never())
+            ->method('policy');
+
+        $this->subject->follow($source);
+    }
+
+    public function test_a_followed_policy_that_cannot_be_read_refuses_until_it_can(): void
+    {
+        $source = $this->createStub(AccessPolicySourceInterface::class);
+        $source
+            ->method('policy')
+            ->willReturnOnConsecutiveCalls(
+                self::throwException(new OperationException(
+                    'unread',
+                    ResultCode::UNAVAILABLE,
+                )),
+                self::allowing(),
+            );
+        $this->subject->follow($source);
+
+        self::assertSame(
+            [ResultCode::UNAVAILABLE, ResultCode::SUCCESS],
+            [$this->decide(), $this->decide()],
+        );
+    }
+
+    public function test_a_policy_installed_while_an_older_one_is_read_is_kept(): void
+    {
+        $source = $this->createStub(AccessPolicySourceInterface::class);
+        $source
+            ->method('policy')
+            ->willReturnCallback(function (): AccessControlInterface {
+                $this->subject->replace(new RuleBasedAccessControl(AclRules::fromEmpty()));
+
+                return self::allowing();
+            });
+        $this->subject->follow($source);
+
+        self::assertSame(
+            [ResultCode::INSUFFICIENT_ACCESS_RIGHTS, ResultCode::INSUFFICIENT_ACCESS_RIGHTS],
+            [$this->decide(), $this->decide()],
+        );
+    }
+
+    public function test_a_reread_policy_comes_from_the_source_of_the_one_in_force(): void
+    {
+        $source = $this->createStub(AccessPolicySourceInterface::class);
+        $source
+            ->method('policy')
+            ->willReturn(new RuleBasedAccessControl(AclRules::fromEmpty()));
+        $this->subject->replace(
+            self::allowing(),
+            new AccessSettings(),
+            $source,
+        );
+        $before = $this->decide();
+        $this->subject->reread();
+
+        self::assertSame(
+            [ResultCode::SUCCESS, ResultCode::INSUFFICIENT_ACCESS_RIGHTS],
+            [$before, $this->decide()],
+        );
+    }
+
+    public function test_a_reread_without_a_source_keeps_the_policy(): void
+    {
+        $generation = $this->subject->generation();
+
+        $this->subject->reread();
+
+        self::assertSame(
+            [$generation, 0, ResultCode::SUCCESS],
+            [
+                $this->subject->generation(),
+                $this->subject->settingsRevision(),
+                $this->decide(),
+            ],
+        );
+    }
+
+    public function test_the_settings_revision_changes_with_a_reread_and_with_the_policy_installed_after_it(): void
+    {
+        $settings = new AccessSettings(['cn=admin,dc=foo,dc=bar']);
+        $subject = new ReloadableAccessControl(
+            self::allowing(),
+            $settings,
+            $this->createStub(AccessPolicySourceInterface::class),
+        );
+        $revisions = [];
+        $subject->reread();
+        $revisions[] = $subject->settingsRevision();
+        $subject->replace(
+            self::allowing(),
+            $settings,
+        );
+        $revisions[] = $subject->settingsRevision();
+
+        self::assertSame(
+            [1, 2],
+            $revisions,
+        );
+    }
+
+    public function test_a_change_that_arrives_while_the_policy_is_read_is_read_too(): void
+    {
+        $source = $this->createStub(AccessPolicySourceInterface::class);
+        $reads = 0;
+        $source
+            ->method('policy')
+            ->willReturnCallback(function () use ($source, &$reads): AccessControlInterface {
+                if (++$reads > 1) {
+                    return new RuleBasedAccessControl(AclRules::fromEmpty());
+                }
+                $this->subject->follow($source);
+
+                return self::allowing();
+            });
+        $this->subject->follow($source);
+
+        self::assertSame(
+            [ResultCode::INSUFFICIENT_ACCESS_RIGHTS, ResultCode::INSUFFICIENT_ACCESS_RIGHTS],
+            [$this->decide(), $this->decide()],
+        );
+    }
+
+    public function test_a_read_scope_stops_being_current_once_a_policy_is_followed(): void
+    {
+        $scope = $this->subject->readScope(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+
+        $this->subject->follow($this->createStub(AccessPolicySourceInterface::class));
+
+        self::assertFalse($scope->isCurrent());
+    }
+
+    public function test_the_settings_revision_changes_only_with_the_settings_a_policy_was_built_from(): void
+    {
+        $revisions = [];
+
+        foreach ([[], ['cn=admin,dc=foo,dc=bar'], ['cn=admin,dc=foo,dc=bar'], []] as $administrators) {
+            $this->subject->replace(
+                self::allowing(),
+                new AccessSettings($administrators),
+            );
+            $revisions[] = $this->subject->settingsRevision();
+        }
+
+        self::assertSame(
+            [0, 1, 1, 2],
+            $revisions,
+        );
     }
 
     public function test_a_read_scope_stops_being_current_once_the_policy_is_replaced(): void
@@ -165,5 +337,31 @@ final class ReloadableAccessControlTest extends TestCase
         $subject = new ReloadableAccessControl($installed);
 
         $subject->setBackend($backend);
+    }
+
+    private static function allowing(): RuleBasedAccessControl
+    {
+        return new RuleBasedAccessControl(AclRules::fromEmpty(
+            extendedOps: [
+                ExtendedOperationRule::allow(
+                    Subject::anyone(),
+                    self::OID,
+                ),
+            ],
+        ));
+    }
+
+    private function decide(): int
+    {
+        try {
+            $this->subject->authorizeExtendedOperation(
+                BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+                self::OID,
+            );
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
     }
 }

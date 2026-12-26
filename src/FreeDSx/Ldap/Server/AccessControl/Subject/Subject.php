@@ -55,6 +55,14 @@ final class Subject
     }
 
     /**
+     * Matches the administrators the directory stores in cn=access,cn=shared.
+     */
+    public static function administrators(): SubjectMatcherInterface
+    {
+        return new AdministratorsSubjectMatcher();
+    }
+
+    /**
      * Matches when the bound DN equals the target entry DN (case-insensitive).
      */
     public static function self(): SubjectMatcherInterface

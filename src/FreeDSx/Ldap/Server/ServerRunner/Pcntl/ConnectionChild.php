@@ -202,6 +202,11 @@ class ConnectionChild
                 ),
             ),
         );
+        // Sent when the parent's reload failed, which leaves only what the directory stores to read again.
+        pcntl_signal(
+            SIGUSR2,
+            fn() => $this->configuration->reread(),
+        );
     }
 
     /**

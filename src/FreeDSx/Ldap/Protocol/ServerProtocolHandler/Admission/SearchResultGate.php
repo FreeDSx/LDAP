@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -63,13 +65,17 @@ final class SearchResultGate
      */
     private array $readVerdicts = [];
 
+    /**
+     * Whether the entries may arrive without the values the filter matched on, which nothing later can check again.
+     */
+    private bool $isReadingDNsOnly = false;
+
     public function __construct(
         private readonly AccessControlInterface $accessControl,
         private readonly StrippedEntryMatcher $strippedMatcher,
         private readonly AttributeProjection $projection,
         private readonly TokenInterface $token,
         private readonly FilterInterface $filter,
-        private readonly bool $fixedAccess = false,
     ) {
         $this->scope = $this->accessControl->readScope($this->token);
         $this->linkedReads = $this->linkedReadsOf($this->scope);
@@ -81,6 +87,8 @@ final class SearchResultGate
 
     /**
      * The entry as the request returns it, or null when the identity may not see it or it stops matching once stripped.
+     *
+     * @throws OperationException when access changed in a way the values already left unread are needed to apply
      */
     public function admit(Entry $entry): ?Entry
     {
@@ -173,14 +181,15 @@ final class SearchResultGate
     }
 
     /**
-     * Group membership can change a confidential grant even when the policy never reloads.
+     * Whether to read no values, unless the filter names a confidential attribute whose grant can change midway.
      */
-    public function canReadDNsOnly(): bool
+    public function readsDNsOnly(): bool
     {
-        return $this->projection->returnsNoAttributes()
-            && $this->fixedAccess
+        $this->isReadingDNsOnly = $this->projection->returnsNoAttributes()
             && !$this->strippedMatcher->readsConfidentialType($this->filter)
             && $this->admitsEveryMatch();
+
+        return $this->isReadingDNsOnly;
     }
 
     /**
@@ -206,6 +215,8 @@ final class SearchResultGate
 
     /**
      * A reload replaces the policy for the entries still to come, as it does for every other decision.
+     *
+     * @throws OperationException
      */
     private function followReload(): void
     {
@@ -220,6 +231,13 @@ final class SearchResultGate
             self::MAX_REMEMBERED_DESCRIPTIONS,
             MemoScope::Request,
         );
+
+        if ($this->isReadingDNsOnly && !$this->admitsEveryMatch()) {
+            throw new OperationException(
+                'Access changed while the search was in progress.',
+                ResultCode::UNAVAILABLE,
+            );
+        }
     }
 
     /**

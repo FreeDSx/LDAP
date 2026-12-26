@@ -310,7 +310,7 @@ trait ServerSearchTrait
             return SearchAttributes::Requested;
         }
 
-        return $gate->canReadDNsOnly()
+        return $gate->readsDNsOnly()
             ? SearchAttributes::DNsOnly
             : SearchAttributes::Requested;
     }

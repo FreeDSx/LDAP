@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerConfiguration;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -399,7 +398,6 @@ final class WorkerConfigurationTest extends TestCase
                 $options,
                 $factory,
                 static fn(): ServerProtocolFactoryInterface => $factory,
-                static function (ServerListenerOptionsInterface $options): void {},
             ),
             $this->reloadState,
         );

@@ -70,25 +70,19 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $original = $options->getAclRules();
         $rules = $this->grantControls(
             $input,
-            $original,
+            $options->getAclRules(),
         );
         $rules = $this->adjustEntryAccess(
-            $input,
-            $options,
-            $rules,
-        );
-        $rules = $this->withholdSlowly(
             $input,
             $rules,
         );
 
-        // Unchanged rules are left unset to keep the defaults following the administrators a later option sets.
-        if ($rules !== $original) {
-            $options->setAclRules($rules);
-        }
+        $options->setAclRules($this->withholdSlowly(
+            $input,
+            $rules,
+        ));
     }
 
     /**
@@ -163,11 +157,10 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
 
     private function adjustEntryAccess(
         InputInterface $input,
-        ServerOptions $options,
         AclRules $rules,
     ): AclRules {
         if ($input->getOption('admin-only-subschema') === true) {
-            $rules = $rules->with(RulePresets::subschemaAccess($options->getAdministrators()));
+            $rules = $rules->with(RulePresets::subschemaAccess(Subject::administrators()));
         }
         if ($input->getOption('open-monitor') === true) {
             $rules = $rules->with(RulePresets::monitorAccess(Subject::authenticated()));

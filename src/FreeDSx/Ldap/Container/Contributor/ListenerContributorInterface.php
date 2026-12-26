@@ -15,8 +15,8 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
  * Server-type-specific pieces the shared listener provider cannot derive itself: a per-fork resettable and the live
@@ -49,9 +49,14 @@ interface ListenerContributorInterface
     public function reloadInstances(): array;
 
     /**
-     * Applies the parts of a reloaded configuration that connections already open must follow too.
+     * Applies what open connections follow of this configuration to them, once it is the one served.
      */
-    public function applyReload(ServerListenerOptionsInterface $reloaded): void;
+    public function adopt(): void;
+
+    /**
+     * What connections already open follow of the configuration.
+     */
+    public function followed(): FollowedConfigurationInterface;
 
     /**
      * The settings this server type's directory owns, served over the configured options at startup and on a reload.

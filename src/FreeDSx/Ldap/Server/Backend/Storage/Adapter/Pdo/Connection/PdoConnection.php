@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
+use Closure;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -31,7 +33,11 @@ use PDO;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class PdoConnection implements TransactionalWriteInterface, TransactionListenersInterface, ResettableInterface
+readonly class PdoConnection implements
+    TransactionalWriteInterface,
+    TransactionListenersInterface,
+    CommittedReadsInterface,
+    ResettableInterface
 {
     /**
      * @param PdoStatementPool $statements Must draw from $provider.
@@ -112,6 +118,11 @@ readonly class PdoConnection implements TransactionalWriteInterface, Transaction
     public function usingPdo(callable $operation): mixed
     {
         return $this->statements->usingPdo($operation);
+    }
+
+    public function committed(Closure $read): mixed
+    {
+        return $this->provider->apart($read);
     }
 
     /**

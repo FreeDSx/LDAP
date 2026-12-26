@@ -134,14 +134,14 @@ final class ReloadCoordinator
      */
     public function canReload(ServerListenerOptionsInterface $current): bool
     {
-        return $this->canFollow($current)
+        return $this->hasReloader($current)
             || ($current instanceof ServerOptions && $this->directorySettings->ownsAny());
     }
 
     /**
-     * Whether open connections have a reload to follow: only a config reloader gives them one.
+     * Whether the options carry a reloader, whose outcome open connections follow too.
      */
-    public function canFollow(ServerListenerOptionsInterface $current): bool
+    public function hasReloader(ServerListenerOptionsInterface $current): bool
     {
         return $current instanceof ServerOptions
             && $current->getConfigReloader() !== null;

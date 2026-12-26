@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -43,7 +44,8 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
      */
     public function servedOver(ServerOptions $options): ServedSettings
     {
-        $served = ServedSettings::ofOptions($options);
+        // Without the provider's administrators it admits none, rather than those it was configured with itself.
+        $served = ServedSettings::ofOptions($options)->with(access: new AccessSettings());
         $unadopted = [];
 
         foreach ($this->sections->all() as $section) {

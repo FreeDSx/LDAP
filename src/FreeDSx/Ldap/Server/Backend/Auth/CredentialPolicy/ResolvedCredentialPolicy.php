@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\AccessControl\Subject\DnSubjectMatcher;
 
 use function hash;
 use function implode;
@@ -34,6 +35,8 @@ readonly class ResolvedCredentialPolicy
     private const ALLOW_SUBTREE = 'as:';
 
     private const DENY_GROUP = 'dg:';
+
+    private const ADMINISTRATOR = 'ad:';
 
     private const ADMINISTRATORS_GROUP = 'ag:';
 
@@ -70,7 +73,7 @@ readonly class ResolvedCredentialPolicy
     }
 
     /**
-     * A digest of which named groups and subtrees resolve.
+     * A digest of which named groups and subtrees resolve, and of who the administrators are.
      */
     public function shape(): string
     {
@@ -90,6 +93,8 @@ readonly class ResolvedCredentialPolicy
         foreach ($this->administrators->subjects as $subject) {
             if ($subject instanceof ResolvedAdministratorGroup) {
                 $resolved[self::ADMINISTRATORS_GROUP . $subject->dn->normalizedString()] = $subject->group !== null;
+            } elseif ($subject instanceof DnSubjectMatcher) {
+                $resolved[self::ADMINISTRATOR . $subject->normalizedDn()] = true;
             }
         }
         $resolved[self::ADMINISTRATORS] = !$this->administrators->isUndecided;

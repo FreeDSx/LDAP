@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\EveryIdentitySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 
 /**
@@ -39,20 +38,12 @@ use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
  */
 final readonly class CredentialProtection implements AclPresetInterface
 {
-    public function __construct(private ?SubjectMatcherInterface $administrators = null) {}
-
     public function applyTo(AclRules $rules): AclRules
     {
-        $recorded = $rules->getAdministrators();
-
-        if ($this->administrators !== null) {
-            $recorded[] = $this->administrators;
-        }
-
         return $rules
             ->prepend(
-                ...$this->selfRules(),
-                ...$this->administratorRules(),
+                ...self::selfRules(),
+                ...self::administratorRules(),
                 ...self::denials(),
             )
             // Appended rather than prepended, letting an earlier Modify deny still hold.
@@ -60,15 +51,13 @@ final readonly class CredentialProtection implements AclPresetInterface
                 Subject::self(),
                 new AnyTargetMatcher(),
                 'userPassword',
-            ))
-            // Recorded, as a read-only node never admits an administrator.
-            ->replaceAdministrators(...$recorded);
+            ));
     }
 
     /**
      * @return list<AclRuleInterface>
      */
-    private function selfRules(): array
+    private static function selfRules(): array
     {
         return [
             OperationRule::allow(
@@ -87,13 +76,9 @@ final readonly class CredentialProtection implements AclPresetInterface
     /**
      * @return list<AclRuleInterface>
      */
-    private function administratorRules(): array
+    private static function administratorRules(): array
     {
-        $administrators = $this->administrators;
-
-        if ($administrators === null) {
-            return [];
-        }
+        $administrators = Subject::administrators();
 
         return [
             OperationRule::allow(

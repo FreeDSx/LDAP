@@ -24,7 +24,7 @@ description: 9
 pwdChangedTime: 20260101000000Z
 pwdLastSuccess: 20260104000000Z
 
-# Administrator, a member of the group the harness configures via setAdministrators()
+# Administrator, a member of the group the harness stores as the administrators
 dn: cn=admin,dc=foo,dc=bar
 objectClass: inetOrgPerson
 cn: admin

@@ -96,4 +96,25 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
     {
         $this->txState->lost = true;
     }
+
+    public function apart(Closure $read): mixed
+    {
+        $pdo = $this->pdo;
+        $txState = $this->txState;
+
+        if ($pdo === null) {
+            return $read();
+        }
+
+        $this->pdo = null;
+        $this->txState = new PdoTxState();
+
+        try {
+            return $read();
+        } finally {
+            $this->reset();
+            $this->pdo = $pdo;
+            $this->txState = $txState;
+        }
+    }
 }

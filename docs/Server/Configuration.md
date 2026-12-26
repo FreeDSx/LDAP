@@ -72,6 +72,7 @@ LDAP Server Configuration
     * [Initial Settings](#initial-settings)
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Entry Limits](#stored-entry-limits)
+    * [Stored Access Settings](#stored-access-settings)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
     * [Stored Replication Settings](#stored-replication-settings)
@@ -1194,6 +1195,7 @@ A search limit rule can set it per identity. The Pre-Read and Post-Read controls
 
 Per-identity search limits: an ordered list of `(subject, limits)` rules, evaluated first-match-wins. The first rule whose
 subject matches the bound identity supplies that request's limits; identities matching no rule get the global limits above.
+A rule for a group that cannot be read is skipped.
 
 A rule overrides only the limits it names. Anything it leaves unset keeps the global value. Naming a limit as `0` is an
 explicit "no limit" for that identity, which is how a rule lifts a global cap rather than inheriting it. The paged and
@@ -1326,6 +1328,7 @@ $options = new ServerOptions(
 |----------------------|------------------------------------------------------------------------------------------|----------------------------|
 | `setManagerPassword` | The hashed password of the [manager](Access-Control.md#manager)                          | none                       |
 | `setPasswordPolicy`  | The [default password policy](Password-Policy.md#the-default-policy), or `null` for none | the standard policy        |
+| `setAccess`          | `AccessSettings`, the [access settings](#stored-access-settings)                         | no administrators          |
 | `setAuth`            | `AuthSettings`, the [auth settings](#stored-auth-settings)                               | the default of each value  |
 | `setPasswords`       | `PasswordSettings`, the [password settings](#stored-password-settings)                   | the default of each value  |
 | `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits)                        | the default of each value  |
@@ -1375,6 +1378,29 @@ and the lowest accepted is refused with `constraintViolation`.
 | `freeDSxLimitAttributeValues` | [maxAttributeValues](#maxattributevalues) |
 | `freeDSxLimitValueBytes`      | [maxValueBytes](#maxvaluebytes)           |
 | `freeDSxLimitEntryBytes`      | [maxEntryBytes](#maxentrybytes)           |
+
+### Stored Access Settings
+
+Who [administers](Access-Control.md#administrators) the directory is stored in `cn=access,cn=shared`.
+
+```ldif
+dn: cn=access,cn=shared
+changetype: modify
+add: freeDSxAccessAdministratorGroup
+freeDSxAccessAdministratorGroup: cn=admins,ou=groups,dc=example,dc=com
+-
+```
+
+| Attribute                         | Holds                                                |
+|-----------------------------------|------------------------------------------------------|
+| `freeDSxAccessAdministrator`      | The DN of an entry that is an administrator          |
+| `freeDSxAccessAdministratorGroup` | The DN of a group whose members are administrators   |
+
+Each takes any number of values. A DN within `cn=config` or `cn=shared` is refused with `constraintViolation`. A value
+does not follow a rename of the entry it names. A change applies to open connections too, from their next request.
+
+**Note**: A replica that does not hold a group named here
+[refuses every account but the manager](Replication.md#credential-policy). Name only groups that every replica syncs.
 
 ### Stored Auth Settings
 

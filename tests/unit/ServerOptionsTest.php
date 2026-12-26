@@ -538,18 +538,4 @@ final class ServerOptionsTest extends TestCase
             $this->subject->getSchema(),
         );
     }
-
-    public function test_setting_administrators_after_reading_acl_rules_rebuilds_the_secure_default(): void
-    {
-        $before = $this->subject->getAclRules();
-
-        $this->subject->setAdministrators(
-            Subject::dn('uid=admin,dc=foo,dc=bar'),
-        );
-
-        self::assertNotSame(
-            $before,
-            $this->subject->getAclRules(),
-        );
-    }
 }

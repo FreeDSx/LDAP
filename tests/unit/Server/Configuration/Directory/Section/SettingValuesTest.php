@@ -140,6 +140,31 @@ final class SettingValuesTest extends TestCase
         );
     }
 
+    public function test_every_dn_is_read_as_it_is_stored(): void
+    {
+        self::assertSame(
+            ['cn=Admin,dc=foo,dc=bar', 'cn=other,dc=foo,dc=bar'],
+            $this->valuesOf(['freeDSxName' => ['cn=Admin,dc=foo,dc=bar', 'cn=other,dc=foo,dc=bar']])
+                ->dnValues('freeDSxName'),
+        );
+    }
+
+    public function test_a_setting_the_entry_does_not_hold_has_no_dn_values(): void
+    {
+        self::assertSame(
+            [],
+            $this->valuesOf([])->dnValues('freeDSxName'),
+        );
+    }
+
+    public function test_a_value_that_is_no_dn_among_several_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The attribute "freeDSxName" must hold only DNs.');
+
+        $this->valuesOf(['freeDSxName' => ['cn=admin,dc=foo,dc=bar', 'admin']])->dnValues('freeDSxName');
+    }
+
     public function test_a_dn_is_read_as_it_is_stored(): void
     {
         self::assertSame(

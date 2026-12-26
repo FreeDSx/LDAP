@@ -32,7 +32,6 @@ readonly class SearchResultGateFactory
         private AccessControlInterface $accessControl,
         private StrippedEntryMatcher $strippedMatcher,
         private Schema $schema,
-        private bool $fixedAccess = false,
     ) {}
 
     public function forRequest(
@@ -49,7 +48,6 @@ readonly class SearchResultGateFactory
             ),
             $token,
             $request->getFilter(),
-            $this->fixedAccess,
         );
     }
 }

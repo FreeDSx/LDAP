@@ -17,8 +17,9 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -31,11 +32,13 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     /**
      * @param ResettableInterface $resettable Dropped per fork, so no child keeps a connection opened before it.
      * @param array<class-string, object> $reloadInstances
+     * @param ServedSettings $settings The stored settings served along with the options.
      */
     public function __construct(
         private ResettableInterface $resettable,
         private array $reloadInstances,
-        private StorageConfigInterface $storageConfig,
+        private ServerOptions $options,
+        private ServedSettings $settings,
         private AccessControlReloader $accessControlReloader,
         private ConfigurationChecks $checks,
         private DirectorySettingsInterface $directorySettings,
@@ -48,12 +51,12 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
 
     public function supportsMultipleWorkers(): bool
     {
-        return $this->storageConfig->isMultiProcessSafe();
+        return $this->storageConfig()->isMultiProcessSafe();
     }
 
     public function descriptorsPerClient(): int
     {
-        return 1 + $this->storageConfig->descriptorsPerConnection();
+        return 1 + $this->storageConfig()->descriptorsPerConnection();
     }
 
     public function reloadInstances(): array
@@ -61,13 +64,17 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         return $this->reloadInstances;
     }
 
-    public function applyReload(ServerListenerOptionsInterface $reloaded): void
+    public function adopt(): void
     {
-        if (!$reloaded instanceof ServerOptions) {
-            return;
-        }
+        $this->accessControlReloader->install(
+            $this->options,
+            $this->settings->access,
+        );
+    }
 
-        $this->accessControlReloader->apply($reloaded);
+    public function followed(): FollowedConfigurationInterface
+    {
+        return $this->accessControlReloader;
     }
 
     public function directorySettings(): DirectorySettingsInterface
@@ -78,5 +85,10 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     public function checks(): ConfigurationChecks
     {
         return $this->checks;
+    }
+
+    private function storageConfig(): StorageConfigInterface
+    {
+        return $this->options->getDatabaseConfig()->getStorageConfig();
     }
 }

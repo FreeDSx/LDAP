@@ -368,15 +368,15 @@ final class ReloadCoordinatorTest extends TestCase
         self::assertTrue($this->coordinatorOwningSettings()->canReload(TestServerOptions::defaults()));
     }
 
-    public function test_open_connections_have_a_reload_to_follow_only_with_a_config_reloader(): void
+    public function test_settings_the_directory_owns_are_no_config_reloader(): void
     {
         $coordinator = $this->coordinatorOwningSettings();
 
         self::assertSame(
             [false, true],
             [
-                $coordinator->canFollow(TestServerOptions::defaults()),
-                $coordinator->canFollow(
+                $coordinator->hasReloader(TestServerOptions::defaults()),
+                $coordinator->hasReloader(
                     TestServerOptions::defaults()->setConfigReloader($this->createStub(ConfigReloaderInterface::class)),
                 ),
             ],

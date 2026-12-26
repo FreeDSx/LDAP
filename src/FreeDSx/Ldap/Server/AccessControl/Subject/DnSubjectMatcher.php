@@ -47,6 +47,11 @@ final readonly class DnSubjectMatcher implements TokenDecidedSubjectInterface, D
         return $token->getResolvedDn()->normalizedString() === $this->normalizedDn;
     }
 
+    public function normalizedDn(): string
+    {
+        return $this->normalizedDn;
+    }
+
     private function spellableDn(): Dn
     {
         return Dn::fromCanonical($this->normalizedDn);

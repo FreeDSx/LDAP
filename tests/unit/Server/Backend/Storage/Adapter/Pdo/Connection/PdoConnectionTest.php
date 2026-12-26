@@ -25,6 +25,8 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 
+use function count;
+
 final class PdoConnectionTest extends TestCase
 {
     private RecordingPdo $first;
@@ -90,6 +92,31 @@ final class PdoConnectionTest extends TestCase
         self::assertSame(
             [],
             $this->first->executedMatching('SAVEPOINT'),
+        );
+    }
+
+    public function test_a_committed_read_inside_a_transaction_leaves_its_connection(): void
+    {
+        $this->subject->atomic(function (): void {
+            $this->subject->committed(fn() => $this->subject->execute('SELECT 1'));
+            $this->subject->execute('SELECT 2');
+        });
+
+        self::assertSame(
+            [
+                [0, 1],
+                [1, 0],
+            ],
+            [
+                [
+                    count($this->first->preparedMatching('SELECT 1')),
+                    count($this->first->preparedMatching('SELECT 2')),
+                ],
+                [
+                    count($this->second->preparedMatching('SELECT 1')),
+                    count($this->second->preparedMatching('SELECT 2')),
+                ],
+            ],
         );
     }
 

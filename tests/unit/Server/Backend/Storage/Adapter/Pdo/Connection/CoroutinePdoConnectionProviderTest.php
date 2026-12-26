@@ -122,6 +122,37 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
         );
     }
 
+    public function test_a_read_apart_uses_a_connection_released_after_it(): void
+    {
+        $released = [];
+        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
+            $released[] = $pdo;
+        });
+        $result = [];
+
+        run(function () use (&$result, &$released): void {
+            $held = $this->subject->get();
+            $this->subject->txState()->depth = 1;
+            [$apart, $depth] = $this->subject->apart(fn(): array => [
+                $this->subject->get(),
+                $this->subject->txState()->depth,
+            ]);
+            $result = [
+                $apart === $held,
+                $depth,
+                $released === [$apart],
+                $this->subject->get() === $held,
+                $this->subject->txState()->depth,
+            ];
+            $this->subject->txState()->depth = 0;
+        });
+
+        self::assertSame(
+            [false, 0, true, true, 1],
+            $result,
+        );
+    }
+
     public function test_it_notifies_nothing_when_no_connection_was_opened(): void
     {
         $released = [];

@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner;
 
 use Closure;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
+use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -31,15 +33,16 @@ class RunnerConfiguration
 {
     private EventLogger $events;
 
+    private bool $isFollowed = false;
+
     /**
      * @param Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface $protocolFactoryProvider
-     * @param Closure(ServerListenerOptionsInterface): void $applyReload Applies what open connections must follow.
      */
     public function __construct(
         private ServerListenerOptionsInterface $options,
         private ServerProtocolFactoryInterface $protocolFactory,
         private readonly Closure $protocolFactoryProvider,
-        private readonly Closure $applyReload,
+        private readonly FollowedConfigurationInterface $followed = new NoFollowedConfiguration(),
         private readonly ReloadCoordinator $coordinator = new ReloadCoordinator(),
     ) {
         $this->events = self::eventLoggerFor($options);
@@ -72,66 +75,78 @@ class RunnerConfiguration
     }
 
     /**
-     * Whether connections already open have a reload to follow: only a config reloader gives them one.
+     * Whether the last reload left the connections of other processes something to follow.
      */
-    public function canFollow(): bool
+    public function isFollowed(): bool
     {
-        return $this->coordinator->canFollow($this->options);
+        return $this->isFollowed;
     }
 
     /**
-     * Replaces what new connections are served under, and applies what open ones must follow; a failure keeps both.
+     * Replaces what connections are served under; a failure keeps it, though what the directory stores still applies.
      *
      * @param array<string, mixed> $context
      * @return bool whether a new configuration was adopted
      */
     public function reload(array $context): bool
     {
+        $revision = $this->followed->revision();
         $result = $this->coordinator->reload(
             $this->options,
             $this->protocolFactoryProvider,
             $context,
         );
+
         if ($result === null) {
+            $this->reread();
+            $this->isFollowed = $this->followed->revision() !== $revision;
+
             return false;
         }
 
         $this->options = $result->options;
         $this->protocolFactory = $result->protocolFactory;
         $this->events = self::eventLoggerFor($this->options);
-        ($this->applyReload)($this->options);
+        $this->isFollowed = $this->coordinator->hasReloader($this->options)
+            || $this->followed->revision() !== $revision;
 
         return true;
     }
 
     /**
-     * For a process that serves only the connections it already has: runs the reloader and applies what they must follow.
+     * For a process that serves only the connections it already has: runs any reloader and has them follow the outcome.
      *
      * @param array<string, mixed> $context
      * @return bool whether its connections can stay open, which only a failed reload prevents
      */
     public function follow(array $context): bool
     {
-        // Open connections follow none of the settings the directory owns; without a reloader they keep what they have.
-        if (!$this->coordinator->canFollow($this->options)) {
-            return true;
-        }
+        $options = $this->coordinator->hasReloader($this->options)
+            ? $this->coordinator->reloadOptions(
+                $this->options,
+                $context,
+            )
+            : $this->options;
 
-        $reloaded = $this->coordinator->reloadOptions(
-            $this->options,
-            $context,
-        );
-        if ($reloaded === null) {
+        if ($options === null) {
             return false;
         }
 
-        ($this->applyReload)($reloaded);
+        $this->followed->follow($options);
         $this->events->record(
             ServerEvent::ClientReloadFollowed,
             $context,
         );
 
         return true;
+    }
+
+    /**
+     * Has the connections of this process follow what the directory stores now, for a reload that failed.
+     */
+    public function reread(): void
+    {
+        $this->followed->reread();
     }
 
     private static function eventLoggerFor(ServerListenerOptionsInterface $options): EventLogger

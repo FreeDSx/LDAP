@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
@@ -121,6 +122,20 @@ final class ReplicaDirectorySettingsTest extends TestCase
                     EventContext::REASON,
                 ),
             ],
+        );
+    }
+
+    public function test_without_the_providers_administrators_it_admits_none_of_its_own(): void
+    {
+        $options = $this->options();
+        $options->getInitialSettings()->setAccess(new AccessSettings(
+            ['cn=admin,dc=foo,dc=bar'],
+            ['cn=admins,dc=foo,dc=bar'],
+        ));
+
+        self::assertEquals(
+            new AccessSettings(),
+            $this->subject->servedOver($options)->access,
         );
     }
 

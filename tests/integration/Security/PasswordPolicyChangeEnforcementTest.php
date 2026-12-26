@@ -30,10 +30,8 @@ use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -420,10 +418,10 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         PasswordPolicy $policy,
         array $extra = [],
     ): ServerProtocolHandlerInterface {
-        $options = TestServerOptions::cheaplyHashed()->setAclRules(
-            AclRules::default()->with(RulePresets::credentialProtection(Subject::dn(self::ADMIN_DN))),
-        );
-        $options->getInitialSettings()->setPasswordPolicy($policy);
+        $options = TestServerOptions::cheaplyHashed();
+        $options->getInitialSettings()
+            ->setAccess(new AccessSettings([self::ADMIN_DN]))
+            ->setPasswordPolicy($policy);
         $container = $this->containerFor(
             EntryFixture::inMemoryStorage(
                 Entry::fromArray(

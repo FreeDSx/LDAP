@@ -73,9 +73,9 @@ final class RulePresets
         );
     }
 
-    public static function credentialProtection(?SubjectMatcherInterface $administrators = null): CredentialProtection
+    public static function credentialProtection(): CredentialProtection
     {
-        return new CredentialProtection($administrators);
+        return new CredentialProtection();
     }
 
     /**
