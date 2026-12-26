@@ -583,7 +583,7 @@ trait VerbatimStorageApplierTests
         self::assertFalse($this->exists($this->slot(self::UUID_B)));
     }
 
-    public function test_two_entries_trading_dns_are_both_placed_with_their_descendants(): void
+    public function test_two_entries_trading_DNs_are_both_placed_with_their_descendants(): void
     {
         $this->writer->store($this->entry('cn=a,dc=example,dc=com', self::UUID_A));
         $this->writer->store($this->entry('cn=kid,cn=a,dc=example,dc=com', self::UUID_C));
@@ -777,7 +777,7 @@ trait VerbatimStorageApplierTests
         } catch (UnresolvedReplicaMovesException $e) {
             self::assertSame(
                 ['cn=b,dc=example,dc=com'],
-                $e->dns,
+                $e->unplaced,
             );
         }
 
@@ -803,7 +803,7 @@ trait VerbatimStorageApplierTests
         } catch (UnresolvedReplicaMovesException $e) {
             self::assertSame(
                 ['cn=b,dc=example,dc=com'],
-                $e->dns,
+                $e->unplaced,
             );
         }
         $this->subject->settle();
@@ -982,7 +982,7 @@ trait VerbatimStorageApplierTests
         } catch (UnresolvedReplicaMovesException $e) {
             self::assertSame(
                 ['cn=t,dc=example,dc=com'],
-                $e->dns,
+                $e->unplaced,
             );
         }
 

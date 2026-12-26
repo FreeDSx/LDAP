@@ -220,7 +220,7 @@ final class SyncChangesTest extends TestCase
 
         self::assertSame(
             ['cn=a,dc=example,dc=com'],
-            $this->projectedDnsAt(''),
+            $this->projectedDNsAt(''),
         );
     }
 
@@ -230,7 +230,7 @@ final class SyncChangesTest extends TestCase
 
         self::assertSame(
             [ConfigDn::Limits->value],
-            $this->projectedDnsAt(ConfigDn::Shared->value),
+            $this->projectedDNsAt(ConfigDn::Shared->value),
         );
     }
 
@@ -1359,7 +1359,7 @@ final class SyncChangesTest extends TestCase
     /**
      * @return list<string>
      */
-    private function projectedDnsAt(string $base): array
+    private function projectedDNsAt(string $base): array
     {
         $results = $this->changesSince(
             0,

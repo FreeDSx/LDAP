@@ -321,20 +321,20 @@ abstract class SubstringIndexChangeTestCase extends TestCase
      */
     private function expectedAfter(int $legs): array
     {
-        $dns = [
+        $entryDNs = [
             'cn=changed1,dc=example,dc=com',
             'cn=changed2,dc=example,dc=com',
             'cn=changed3,dc=example,dc=com',
             'cn=keep,dc=example,dc=com',
         ];
         for ($leg = 1; $leg <= 3; $leg++) {
-            $dns[] = $leg <= $legs
+            $entryDNs[] = $leg <= $legs
                 ? "cn=new$leg,dc=example,dc=com"
                 : "cn=gone$leg,dc=example,dc=com";
         }
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**
@@ -356,16 +356,16 @@ abstract class SubstringIndexChangeTestCase extends TestCase
             ))
             ->entries();
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             iterator_to_array(
                 $entries,
                 false,
             ),
         );
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 
     private function recorded(): ?string

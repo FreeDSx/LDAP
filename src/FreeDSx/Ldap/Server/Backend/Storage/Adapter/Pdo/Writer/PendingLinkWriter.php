@@ -253,7 +253,7 @@ final class PendingLinkWriter implements ReferenceIntegrityInterface
      */
     private function idOf(Dn $owner): ?int
     {
-        foreach ($this->rowsOf($this->dialect->queryResolveDns(1), [$owner->normalizedString()]) as $row) {
+        foreach ($this->rowsOf($this->dialect->queryResolveDNs(1), [$owner->normalizedString()]) as $row) {
             return $this->intColumn($row['entry_id'] ?? null);
         }
 

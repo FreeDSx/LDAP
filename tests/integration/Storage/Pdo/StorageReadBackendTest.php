@@ -85,7 +85,7 @@ final class StorageReadBackendTest extends TestCase
         // Both match sn=common, so only the re-check of the other branch can leave carol out.
         self::assertSame(
             ['cn=bob,dc=example,dc=com'],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal('sn', 'common'),
                 Filters::equal('objectClass', 'person'),
             )),
@@ -96,7 +96,7 @@ final class StorageReadBackendTest extends TestCase
     {
         self::assertSame(
             [],
-            $this->searchDns(Filters::and(
+            $this->searchDNs(Filters::and(
                 Filters::equal('objectClass', 'person'),
                 Filters::equal('cn', 'nobody'),
             )),
@@ -120,7 +120,7 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertSame(
             ['uid=match,dc=example,dc=com'],
-            $this->searchDns(Filters::contains('cn', 'smith')),
+            $this->searchDNs(Filters::contains('cn', 'smith')),
         );
     }
 
@@ -133,7 +133,7 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertSame(
             ['cn=Alice,dc=example,dc=com'],
-            $this->dns((new SearchRequest(new AndFilter()))
+            $this->foundDNs((new SearchRequest(new AndFilter()))
                 ->base(self::BASE)
                 ->useSingleLevelScope()),
         );
@@ -152,7 +152,7 @@ final class StorageReadBackendTest extends TestCase
                 'cn=Alice,dc=example,dc=com',
                 'cn=Sub,cn=Alice,dc=example,dc=com',
             ],
-            $this->searchDns(new AndFilter()),
+            $this->searchDNs(new AndFilter()),
         );
     }
 
@@ -173,11 +173,11 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertSame(
             ['uid=tagged,dc=example,dc=com'],
-            $this->searchDns(Filters::equal('cn;lang-en', 'shared')),
+            $this->searchDNs(Filters::equal('cn;lang-en', 'shared')),
         );
         self::assertEqualsCanonicalizing(
             ['uid=tagged,dc=example,dc=com', 'uid=plain,dc=example,dc=com'],
-            $this->searchDns(Filters::equal('cn', 'shared')),
+            $this->searchDNs(Filters::equal('cn', 'shared')),
         );
     }
 
@@ -191,7 +191,7 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertSame(
             ['cn=mixed,dc=example,dc=com'],
-            $this->searchDns(Filters::equal('displayname', 'Shown')),
+            $this->searchDNs(Filters::equal('displayname', 'Shown')),
         );
     }
 
@@ -205,7 +205,7 @@ final class StorageReadBackendTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
-        $this->dns(
+        $this->foundDNs(
             (new SearchRequest(Filters::endsWith('cn', 'x')))
                 ->base(self::BASE)
                 ->useSubtreeScope(),
@@ -225,7 +225,7 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertCount(
             5,
-            $this->dns(
+            $this->foundDNs(
                 (new SearchRequest(Filters::equal('st', 'dup')))
                     ->base(self::BASE)
                     ->useSubtreeScope(),
@@ -247,7 +247,7 @@ final class StorageReadBackendTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
 
-        $this->dns(
+        $this->foundDNs(
             (new SearchRequest(Filters::equal('st', 'dup')))
                 ->base(self::BASE)
                 ->useSubtreeScope(),
@@ -372,7 +372,7 @@ final class StorageReadBackendTest extends TestCase
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::NO_SUCH_OBJECT);
 
-        $this->dns((new SearchRequest(new AndFilter()))
+        $this->foundDNs((new SearchRequest(new AndFilter()))
             ->base('John,dc=example,dc=com')
             ->useSubtreeScope());
     }
@@ -386,7 +386,7 @@ final class StorageReadBackendTest extends TestCase
 
         self::assertContains(
             'cn=Doe\,John,dc=example,dc=com',
-            $this->searchDns(new AndFilter()),
+            $this->searchDNs(new AndFilter()),
         );
     }
 
@@ -573,9 +573,9 @@ final class StorageReadBackendTest extends TestCase
     /**
      * @return list<string>
      */
-    private function searchDns(FilterInterface $filter): array
+    private function searchDNs(FilterInterface $filter): array
     {
-        return $this->dns((new SearchRequest($filter))
+        return $this->foundDNs((new SearchRequest($filter))
             ->base(self::BASE)
             ->useSubtreeScope());
     }
@@ -583,16 +583,16 @@ final class StorageReadBackendTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dns(
+    private function foundDNs(
         SearchRequest $request,
         ?StorageReadBackend $backend = null,
     ): array {
-        $dns = [];
+        $entryDNs = [];
         foreach (($backend ?? $this->subject)->search($request, SubentryVisibility::All)->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**

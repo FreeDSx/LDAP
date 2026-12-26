@@ -48,7 +48,7 @@ readonly class GeneratedEntryGuard
      */
     private function assertNotGenerated(RequestInterface $request): void
     {
-        foreach ($this->targetDnsOf($request) as $dn) {
+        foreach ($this->targetDNsOf($request) as $dn) {
             $generated = GeneratedEntry::at($dn);
             if ($generated === null) {
                 continue;
@@ -91,7 +91,7 @@ readonly class GeneratedEntryGuard
      *
      * @return list<Dn>
      */
-    private function targetDnsOf(RequestInterface $request): array
+    private function targetDNsOf(RequestInterface $request): array
     {
         $target = OperationTargetDn::of($request);
         if ($target === null) {

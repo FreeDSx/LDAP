@@ -213,7 +213,7 @@ readonly class MemoryEntryLister
         StorageListOptions $options,
         MemoryDataset $dataset,
     ): Generator {
-        $dns = $this->candidateDNs(
+        $candidates = $this->candidateDNs(
             $options,
             $dataset,
         );
@@ -221,14 +221,14 @@ readonly class MemoryEntryLister
         $start = $after === null || $options->sortKeys !== []
             ? 0
             : self::firstPast(
-                $dns,
+                $candidates,
                 $dataset->keys,
                 $after,
             );
         $slice = $start === 0
-            ? $dns
+            ? $candidates
             : array_slice(
-                $dns,
+                $candidates,
                 $start,
             );
 
@@ -267,16 +267,16 @@ readonly class MemoryEntryLister
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $candidates
      * @return list<string>
      */
     private function filterByOneLevel(
-        array $dns,
+        array $candidates,
         StorageListOptions $options,
         MemoryDataset $dataset,
     ): array {
         if ($options->scope->subtree) {
-            return $dns;
+            return $candidates;
         }
         $children = $dataset->childrenOf[$options->scope->baseDn->normalizedString()] ?? [];
 
@@ -285,7 +285,7 @@ readonly class MemoryEntryLister
         }
 
         return array_values(array_filter(
-            $dns,
+            $candidates,
             static fn(string $lcDn): bool => isset($children[$lcDn]),
         ));
     }
@@ -293,23 +293,23 @@ readonly class MemoryEntryLister
     /**
      * Where the first DN keyed past the cursor sits, found by halving since the DNs are in ascending key order.
      *
-     * @param list<array-key> $dns
+     * @param list<array-key> $candidates
      * @param array<string, int> $keys
      */
     private static function firstPast(
-        array $dns,
+        array $candidates,
         array $keys,
         int $after,
     ): int {
         $low = 0;
-        $high = count($dns);
+        $high = count($candidates);
 
         while ($low < $high) {
             $mid = intdiv(
                 $low + $high,
                 2,
             );
-            if (($keys[$dns[$mid]] ?? 0) <= $after) {
+            if (($keys[$candidates[$mid]] ?? 0) <= $after) {
                 $low = $mid + 1;
 
                 continue;

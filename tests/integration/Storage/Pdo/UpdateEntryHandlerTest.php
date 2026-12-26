@@ -157,7 +157,7 @@ final class UpdateEntryHandlerTest extends TestCase
             'entryId' => $dialect->queryEntryId(),
             'updateAttributes' => $dialect->queryUpdateAttributes(),
             'anyPending' => $dialect->queryAnyPending(true),
-            'resolveDns' => $dialect->queryResolveDns(1),
+            'resolveDNs' => $dialect->queryResolveDNs(1),
             'pendingForOwner' => $dialect->queryPendingNamesForOwner(),
         ];
         $before = $this->queryCounts($queries);
@@ -175,7 +175,7 @@ final class UpdateEntryHandlerTest extends TestCase
                 'entryId' => 0,
                 'updateAttributes' => 1,
                 'anyPending' => 0,
-                'resolveDns' => 0,
+                'resolveDNs' => 0,
                 'pendingForOwner' => 0,
             ],
             $this->queryDiff(
@@ -199,7 +199,7 @@ final class UpdateEntryHandlerTest extends TestCase
             'entryId' => $dialect->queryEntryId(),
             'updateAttributes' => $dialect->queryUpdateAttributes(),
             'anyPending' => $dialect->queryAnyPending(true),
-            'resolveDns' => $dialect->queryResolveDns(1),
+            'resolveDNs' => $dialect->queryResolveDNs(1),
             'pendingForOwner' => $dialect->queryPendingNamesForOwner(),
             ...$this->linkQueries(),
         ];
@@ -227,7 +227,7 @@ final class UpdateEntryHandlerTest extends TestCase
                 'entryId' => 0,
                 'updateAttributes' => 1,
                 'anyPending' => 0,
-                'resolveDns' => 0,
+                'resolveDNs' => 0,
                 'pendingForOwner' => 0,
                 'hydrateLinks' => 0,
                 'linkIdsForOwner' => 0,

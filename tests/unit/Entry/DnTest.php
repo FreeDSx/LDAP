@@ -284,18 +284,18 @@ class DnTest extends TestCase
 
     public function test_spaces_around_attribute_types_are_not_part_of_their_names(): void
     {
-        $rdns = (new Dn('cn =alice + sn =smith, dc =example'))->toArray();
+        $parsedRDNs = (new Dn('cn =alice + sn =smith, dc =example'))->toArray();
 
         self::assertSame(
             ['cn', 'sn'],
             array_map(
                 static fn(Rdn $component): string => $component->getName(),
-                $rdns[0]->getAll(),
+                $parsedRDNs[0]->getAll(),
             ),
         );
         self::assertSame(
             'dc',
-            $rdns[1]->getName(),
+            $parsedRDNs[1]->getName(),
         );
     }
 
@@ -567,7 +567,7 @@ class DnTest extends TestCase
         );
     }
 
-    public function test_get_parent_walks_canonical_dns_including_escaped_commas_to_null(): void
+    public function test_get_parent_walks_canonical_DNs_including_escaped_commas_to_null(): void
     {
         $parents = [];
         $dn = Dn::fromCanonical('cn=doe\,john,ou=people,dc=example,dc=com')->getParent();
@@ -627,7 +627,7 @@ class DnTest extends TestCase
     }
 
     #[DataProvider('fromStoredParentProvider')]
-    public function test_get_parent_handles_from_stored_dns(
+    public function test_get_parent_handles_from_stored_DNs(
         string $dn,
         string $canonical,
         string $expectedDisplay,

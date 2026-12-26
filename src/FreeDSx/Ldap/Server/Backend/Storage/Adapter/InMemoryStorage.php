@@ -89,7 +89,7 @@ final class InMemoryStorage implements
     /**
      * @var array<string, string> normalised DN string, keyed by lowercased entryUUID
      */
-    private array $dnsByUuid = [];
+    private array $dnByUuid = [];
 
     /**
      * Held only for a parent with at least one child, so one level is read without scanning every entry.
@@ -179,11 +179,11 @@ final class InMemoryStorage implements
     }
 
     public function entriesAt(
-        array $dns,
+        array $targets,
         EntryProjection $projection = new EntryProjection(),
     ): array {
         return $this->reader->entriesAt(
-            $dns,
+            $targets,
             $projection,
         );
     }
@@ -211,7 +211,7 @@ final class InMemoryStorage implements
      */
     public function heldDnOf(string $uuid): ?string
     {
-        return $this->dnsByUuid[strtolower($uuid)] ?? null;
+        return $this->dnByUuid[strtolower($uuid)] ?? null;
     }
 
     /**
@@ -240,7 +240,7 @@ final class InMemoryStorage implements
         );
     }
 
-    public function childDns(array $parents): array
+    public function childDNs(array $parents): array
     {
         $children = [];
 
@@ -302,7 +302,7 @@ final class InMemoryStorage implements
             $previous,
         ));
         $this->entries[$lcDn] = $held;
-        $this->dnsByUuid[$uuid] = $lcDn;
+        $this->dnByUuid[$uuid] = $lcDn;
         $this->linkIndex->recordWrite(
             $lcDn,
             $held,
@@ -363,7 +363,7 @@ final class InMemoryStorage implements
         $this->childrenOf = [];
         foreach ($this->entries as $lcDn => $entry) {
             $lcDn = (string) $lcDn;
-            $this->dnsByUuid[$entry->getUuidOrFail()] = $lcDn;
+            $this->dnByUuid[$entry->getUuidOrFail()] = $lcDn;
             $parent = self::parentOf($lcDn);
             if ($parent !== null) {
                 $this->childrenOf[$parent][$lcDn] = true;
@@ -382,7 +382,7 @@ final class InMemoryStorage implements
 
         $uuid = $existing->getUuid();
         if ($uuid !== null) {
-            unset($this->dnsByUuid[$uuid]);
+            unset($this->dnByUuid[$uuid]);
         }
         $this->linkIndex->forgetOwner(
             $lcDn,
@@ -396,11 +396,11 @@ final class InMemoryStorage implements
         $this->forgetChild($lcDn);
     }
 
-    public function removeAll(array $dns): int
+    public function removeAll(array $targets): int
     {
         $removed = 0;
 
-        foreach ($dns as $dn) {
+        foreach ($targets as $dn) {
             $removed += isset($this->entries[$dn->normalizedString()]) ? 1 : 0;
             $this->remove($dn);
         }
@@ -427,7 +427,7 @@ final class InMemoryStorage implements
         $entries = $this->entries;
         $keys = $this->keys;
         $nextKey = $this->nextKey;
-        $dnsByUuid = $this->dnsByUuid;
+        $dnByUuid = $this->dnByUuid;
         $childrenOf = $this->childrenOf;
         $linkIndex = clone $this->linkIndex;
         $equalityIndex = clone $this->equalityIndex;
@@ -440,7 +440,7 @@ final class InMemoryStorage implements
             $this->entries = $entries;
             $this->keys = $keys;
             $this->nextKey = $nextKey;
-            $this->dnsByUuid = $dnsByUuid;
+            $this->dnByUuid = $dnByUuid;
             $this->childrenOf = $childrenOf;
             $this->linkIndex = $linkIndex;
             $this->equalityIndex = $equalityIndex;
@@ -609,7 +609,7 @@ final class InMemoryStorage implements
         string $uuid,
         string $lcDn,
     ): void {
-        $holder = $this->dnsByUuid[$uuid] ?? $lcDn;
+        $holder = $this->dnByUuid[$uuid] ?? $lcDn;
 
         if ($holder === $lcDn) {
             return;

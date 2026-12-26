@@ -43,7 +43,7 @@ final class GoverningSubentryResolverTest extends TestCase
     {
         self::assertSame(
             ['cn=inner,ou=people,dc=example,dc=com'],
-            $this->dnsOf($this->subject->nearestForName(
+            $this->subentryDNs($this->subject->nearestForName(
                 new Dn('cn=nobody,ou=people,dc=example,dc=com'),
                 PasswordPolicyOid::NAME_PWD_POLICY,
             )),
@@ -54,7 +54,7 @@ final class GoverningSubentryResolverTest extends TestCase
     {
         self::assertSame(
             ['cn=outer,dc=example,dc=com'],
-            $this->dnsOf($this->subject->nearestForName(
+            $this->subentryDNs($this->subject->nearestForName(
                 new Dn('cn=nobody,ou=contractors,ou=people,dc=example,dc=com'),
                 PasswordPolicyOid::NAME_PWD_POLICY,
             )),
@@ -65,7 +65,7 @@ final class GoverningSubentryResolverTest extends TestCase
     {
         self::assertSame(
             ['cn=inner,ou=people,dc=example,dc=com'],
-            $this->dnsOf($this->subject->nearestForName(
+            $this->subentryDNs($this->subject->nearestForName(
                 new Dn('cn=nobody,2.5.4.11=people,dc=example,dc=com'),
                 PasswordPolicyOid::NAME_PWD_POLICY,
             )),
@@ -84,11 +84,11 @@ final class GoverningSubentryResolverTest extends TestCase
                 ['cn=inner,ou=people,dc=example,dc=com'],
             ],
             [
-                $this->dnsOf($subject->nearestForName(
+                $this->subentryDNs($subject->nearestForName(
                     new Dn('cn=nobody,ou=people,dc=example,dc=com'),
                     PasswordPolicyOid::NAME_PWD_POLICY,
                 )),
-                $this->dnsOf($subject->nearest(
+                $this->subentryDNs($subject->nearest(
                     new Entry(new Dn('cn=somebody,ou=people,dc=example,dc=com')),
                     PasswordPolicyOid::NAME_PWD_POLICY,
                 )),
@@ -131,7 +131,7 @@ final class GoverningSubentryResolverTest extends TestCase
      *
      * @return list<string>
      */
-    private function dnsOf(array $subentries): array
+    private function subentryDNs(array $subentries): array
     {
         return array_map(
             static fn(Entry $subentry): string => $subentry->getDn()->toString(),

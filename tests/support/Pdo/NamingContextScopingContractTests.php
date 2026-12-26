@@ -609,8 +609,8 @@ trait NamingContextScopingContractTests
                 [$this->scopesValueSets()],
             ],
             [
-                self::dnsOf($this->subject->list(self::sortedByCn(self::heldByName()))),
-                self::dnsOf($this->subject->list(self::sortedByCn(Filters::equal(
+                self::entryDNs($this->subject->list(self::sortedByCn(self::heldByName()))),
+                self::entryDNs($this->subject->list(self::sortedByCn(Filters::equal(
                     'sn',
                     'held',
                 )))),
@@ -764,7 +764,7 @@ trait NamingContextScopingContractTests
                 [],
             ],
             [
-                self::dnsOf($this->subject->list(StorageListOptions::matchAll(
+                self::entryDNs($this->subject->list(StorageListOptions::matchAll(
                     new Dn('dc=example,dc=com'),
                     true,
                 ))),
@@ -796,7 +796,7 @@ trait NamingContextScopingContractTests
                 $this->filtersWholeContextByKey(),
             ],
             [
-                self::dnsOf($this->subject->list(self::sortedByCn(self::heldByName()))),
+                self::entryDNs($this->subject->list(self::sortedByCn(self::heldByName()))),
                 $this->subject->countListed(self::sortedByCn(Filters::equal(
                     'sn',
                     'held',
@@ -1018,7 +1018,7 @@ trait NamingContextScopingContractTests
         FilterInterface $filter,
         ReadBounds $bounds = new ReadBounds(),
     ): array {
-        return self::dnsOf($this->subject->list(new StorageListOptions(
+        return self::entryDNs($this->subject->list(new StorageListOptions(
             scope: new ListScope(
                 baseDn: new Dn($base),
                 subtree: true,

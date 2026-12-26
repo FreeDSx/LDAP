@@ -299,7 +299,7 @@ final class NamingContextKeysTest extends TestCase
         );
     }
 
-    public function test_an_entry_takes_its_dns_context_key_whatever_its_stored_parent_carries(): void
+    public function test_an_entry_takes_the_context_key_of_its_dn_whatever_its_stored_parent_carries(): void
     {
         $this->storeUnder(
             [self::EXAMPLE],

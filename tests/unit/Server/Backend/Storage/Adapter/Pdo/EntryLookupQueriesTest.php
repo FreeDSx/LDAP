@@ -26,10 +26,10 @@ final class EntryLookupQueriesTest extends TestCase
         $this->subject = new EntryLookupQueries(new SqliteDialect());
     }
 
-    public function test_child_dns_are_selected_by_parent_dn(): void
+    public function test_child_DNs_are_selected_by_parent_dn(): void
     {
         $parents = ['ou=people,dc=example', 'ou=groups,dc=example'];
-        $query = $this->subject->childDns($parents);
+        $query = $this->subject->childDNs($parents);
 
         self::assertStringEndsWith(
             'WHERE lc_parent_dn IN (?, ?)',
@@ -41,17 +41,17 @@ final class EntryLookupQueriesTest extends TestCase
         );
     }
 
-    public function test_entries_are_selected_by_their_own_dns(): void
+    public function test_entries_are_selected_by_their_own_DNs(): void
     {
-        $dns = ['cn=alice,dc=example', 'cn=bob,dc=example'];
-        $query = $this->subject->entriesAt($dns);
+        $entryDNs = ['cn=alice,dc=example', 'cn=bob,dc=example'];
+        $query = $this->subject->entriesAt($entryDNs);
 
         self::assertStringEndsWith(
             'WHERE lc_dn IN (?, ?)',
             $query->sql,
         );
         self::assertSame(
-            $dns,
+            $entryDNs,
             $query->params,
         );
     }

@@ -188,12 +188,12 @@ final class AliasResolverTest extends TestCase
     }
 
     /**
-     * @param list<string> $matchedDns
+     * @param list<string> $matchedDNs
      */
     private function assertAliasProblemMatching(
         AliasResolver $subject,
         string $name,
-        array $matchedDns,
+        array $matchedDNs,
     ): void {
         try {
             $subject->resolve(new Dn("cn=$name," . self::BASE));
@@ -205,7 +205,7 @@ final class AliasResolverTest extends TestCase
             );
             self::assertContains(
                 $e->getMatchedDn()?->toString(),
-                $matchedDns,
+                $matchedDNs,
             );
         }
     }

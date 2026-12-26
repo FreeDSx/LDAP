@@ -271,14 +271,14 @@ trait PdoListFixtureTrait
     /**
      * @return list<string>
      */
-    private static function dnsOf(EntryStream $stream): array
+    private static function entryDNs(EntryStream $stream): array
     {
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($stream->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 }

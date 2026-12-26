@@ -258,7 +258,7 @@ class MemoryLinkIndex
         string $targetLcDn,
         array $entries,
     ): array {
-        $ownerDns = [];
+        $ownerDNs = [];
         $owners = $this->countedOwnersOf(
             $linked,
             $targetLcDn,
@@ -266,10 +266,10 @@ class MemoryLinkIndex
         );
 
         foreach ($owners as $owner) {
-            $ownerDns[] = $owner->getDn()->toString();
+            $ownerDNs[] = $owner->getDn()->toString();
         }
 
-        return $ownerDns;
+        return $ownerDNs;
     }
 
     /**

@@ -296,7 +296,7 @@ final class ConfigContextTest extends TestCase
 
     public function test_a_root_scoped_search_does_not_cross_into_the_configuration_tree(): void
     {
-        $subtree = $this->dnsFromRootSearch(
+        $subtree = $this->rootSearchDNs(
             Operations::search(Filters::present('objectClass'))
                 ->base('')
                 ->useSubtreeScope(),
@@ -315,7 +315,7 @@ final class ConfigContextTest extends TestCase
         );
 
         // A one-level search at the root lists the naming-context roots, of which only the server's own are here.
-        $oneLevel = $this->dnsFromRootSearch(
+        $oneLevel = $this->rootSearchDNs(
             Operations::search(Filters::present('objectClass'))
                 ->base('')
                 ->useSingleLevelScope(),
@@ -366,17 +366,17 @@ final class ConfigContextTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dnsFromRootSearch(SearchRequest $search): array
+    private function rootSearchDNs(SearchRequest $search): array
     {
-        $dns = [];
+        $entryDNs = [];
         foreach ($this->graph->get(ReadBackendInterface::class)->search(
             $search,
             SubentryVisibility::All,
         )->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     private function replayMaxSearchSize(string $value): void

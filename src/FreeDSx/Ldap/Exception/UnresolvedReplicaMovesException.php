@@ -23,14 +23,14 @@ use function sprintf;
 class UnresolvedReplicaMovesException extends RuntimeException
 {
     /**
-     * @param list<string> $dns The DNs the entries could not be placed at or moved aside from.
+     * @param list<string> $unplaced The DNs the entries could not be placed at or moved aside from.
      */
-    public function __construct(public readonly array $dns)
+    public function __construct(public readonly array $unplaced)
     {
         parent::__construct(sprintf(
             '%d replicated entry placement(s) could not be resolved: %s',
-            count($dns),
-            implode('; ', $dns),
+            count($unplaced),
+            implode('; ', $unplaced),
         ));
     }
 }

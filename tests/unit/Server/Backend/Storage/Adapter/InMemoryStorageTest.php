@@ -41,7 +41,7 @@ use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\BacklinkHolderStorageContractTests;
-use Tests\Support\FreeDSx\Ldap\Storage\ChildDnsStorageContractTests;
+use Tests\Support\FreeDSx\Ldap\Storage\ChildDNsStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntriesAtStorageContractTests;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryIdentityStorageContractTests;
@@ -55,7 +55,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\SubtreeWalkStorageContractTests;
 final class InMemoryStorageTest extends TestCase
 {
     use BacklinkHolderStorageContractTests;
-    use ChildDnsStorageContractTests;
+    use ChildDNsStorageContractTests;
     use EntriesAtStorageContractTests;
     use EntryIdentityStorageContractTests;
     use LinkedUidStorageContractTests;
@@ -478,22 +478,22 @@ final class InMemoryStorageTest extends TestCase
             ),
             filter: new AndFilter(),
         ))->entries());
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $entries,
         );
 
         self::assertContains(
             'dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertNotContains(
             ConfigDn::Root->value,
-            $dns,
+            $entryDNs,
         );
         self::assertNotContains(
             'cn=server,cn=config',
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -608,22 +608,22 @@ final class InMemoryStorageTest extends TestCase
             ))->entries(),
         );
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $entries,
         );
 
         self::assertContains(
             'dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=Bob,dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=Sub,cn=Bob,dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertCount(
             3,
@@ -1310,7 +1310,7 @@ final class InMemoryStorageTest extends TestCase
             filter: $filter,
             bounds: new ReadBounds(slice: new PageSlice(2)),
         ))->entries();
-        $firstDns = array_map(
+        $firstDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             iterator_to_array($firstStream),
         );
@@ -1327,7 +1327,7 @@ final class InMemoryStorageTest extends TestCase
                 ),
             ),
         ))->entries();
-        $secondDns = array_map(
+        $secondDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             iterator_to_array($secondStream),
         );
@@ -1339,8 +1339,8 @@ final class InMemoryStorageTest extends TestCase
                 false,
             ],
             [
-                $firstDns,
-                $secondDns,
+                $firstDNs,
+                $secondDNs,
                 $secondStream->getReturn()?->hasMore,
             ],
         );

@@ -27,14 +27,14 @@ use function range;
  */
 trait EntriesAtStorageContractTests
 {
-    public function test_entries_at_are_read_in_the_order_the_dns_are_given(): void
+    public function test_entries_at_are_read_in_the_order_the_DNs_are_given(): void
     {
         self::assertSame(
             [
                 'cn=Bob,dc=foo,dc=bar',
                 'cn=Alice,dc=foo,dc=bar',
             ],
-            $this->storedDnsAt(
+            $this->storedDNsAt(
                 $this->entriesAtContainer(),
                 [
                     'cn=bob,dc=foo,dc=bar',
@@ -48,7 +48,7 @@ trait EntriesAtStorageContractTests
     {
         self::assertSame(
             ['cn=Alice,dc=foo,dc=bar'],
-            $this->storedDnsAt(
+            $this->storedDNsAt(
                 $this->entriesAtContainer(),
                 [
                     'cn=gone,dc=foo,dc=bar',
@@ -116,19 +116,19 @@ trait EntriesAtStorageContractTests
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $entryDNs
      *
      * @return list<string> the stored DNs, as they were stored
      */
-    private function storedDnsAt(
+    private function storedDNsAt(
         Container $container,
-        array $dns,
+        array $entryDNs,
     ): array {
         return array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $container->get(ListEntryInterface::class)->entriesAt(array_map(
                 static fn(string $dn): Dn => (new Dn($dn))->normalize(),
-                $dns,
+                $entryDNs,
             )),
         );
     }

@@ -1101,16 +1101,16 @@ trait FilterEvaluationTestsTrait
         int $expected,
     ): void {
         $this->authenticateUser();
-        $baseline = $this->dnsMatching(
+        $baseline = $this->matchingDNs(
             $filter,
             SearchRequest::ATTRIBUTES_NONE,
         );
-        $matched = $this->dnsMatchingEachWay(
+        $matched = $this->matchingDNsEachWay(
             $filter,
             'cn=user',
         );
         $this->authenticateAdmin();
-        $matched += $this->dnsMatchingEachWay(
+        $matched += $this->matchingDNsEachWay(
             $filter,
             'admin',
         );
@@ -1383,11 +1383,11 @@ trait FilterEvaluationTestsTrait
                 ['cn=Smith\, John,dc=foo,dc=bar', 'cn=alice,ou=people,dc=foo,dc=bar'],
             ],
             [
-                $this->dnsMatching(Filters::greaterThanOrEqual(
+                $this->matchingDNs(Filters::greaterThanOrEqual(
                     'uidNumber;x-tag',
                     '100',
                 )),
-                $this->dnsMatching(Filters::lessThanOrEqual(
+                $this->matchingDNs(Filters::lessThanOrEqual(
                     'uidNumber;x-tag',
                     '100',
                 )),
@@ -1402,21 +1402,21 @@ trait FilterEvaluationTestsTrait
         self::assertSame(
             [[], [], [], []],
             [
-                $this->dnsMatching(Filters::not(Filters::equal(
+                $this->matchingDNs(Filters::not(Filters::equal(
                     'objectClass',
                     'bogusClass',
                 ))),
-                $this->dnsMatching(Filters::not(Filters::extensible(
+                $this->matchingDNs(Filters::not(Filters::extensible(
                     'objectClass',
                     'bogusClass',
                     null,
                 ))),
-                $this->dnsMatching(Filters::not(Filters::extensible(
+                $this->matchingDNs(Filters::not(Filters::extensible(
                     'objectClass',
                     'bogusClass',
                     '2.5.13.0',
                 ))),
-                $this->dnsMatching(Filters::not(Filters::extensible(
+                $this->matchingDNs(Filters::not(Filters::extensible(
                     'objectClass',
                     'bogusClass',
                     'objectIdentifierMatch',
@@ -1435,8 +1435,8 @@ trait FilterEvaluationTestsTrait
                 ['cn=Smith\, John,dc=foo,dc=bar'],
             ],
             [
-                $this->dnsMatching(Filters::raw('(uidNumber;x-tag:=99)')),
-                $this->dnsMatching(Filters::raw('(uidNumber;x-tag:integerMatch:=100)')),
+                $this->matchingDNs(Filters::raw('(uidNumber;x-tag:=99)')),
+                $this->matchingDNs(Filters::raw('(uidNumber;x-tag:integerMatch:=100)')),
             ],
         );
     }
@@ -1480,53 +1480,53 @@ trait FilterEvaluationTestsTrait
                 ],
                 [
                     'matched' => [
-                        $this->dnsMatching(Filters::equal(
+                        $this->matchingDNs(Filters::equal(
                             'shoeSize',
                             'Nine',
                         )),
-                        $this->dnsMatching(Filters::present('shoeSize')),
-                        $this->dnsMatching(Filters::approximate(
+                        $this->matchingDNs(Filters::present('shoeSize')),
+                        $this->matchingDNs(Filters::approximate(
                             'shoeSize',
                             'NINE',
                         )),
-                        $this->dnsMatching(Filters::extensible(
+                        $this->matchingDNs(Filters::extensible(
                             'shoeSize',
                             'Nine',
                             null,
                         )),
-                        $this->dnsMatching(Filters::equal(
+                        $this->matchingDNs(Filters::equal(
                             'shoeSize;x-tag',
                             'Ten',
                         )),
-                        $this->dnsMatching(Filters::equal(
+                        $this->matchingDNs(Filters::equal(
                             'shoeSize',
                             'Ten',
                         )),
                     ],
                     'missed' => [
-                        $this->dnsMatching(Filters::equal(
+                        $this->matchingDNs(Filters::equal(
                             'shoeSize',
                             'nine',
                         )),
-                        $this->dnsMatching(Filters::equal(
+                        $this->matchingDNs(Filters::equal(
                             'shoeSize;x-tag',
                             'Nine',
                         )),
-                        $this->dnsMatching(Filters::startsWith(
+                        $this->matchingDNs(Filters::startsWith(
                             'shoeSize',
                             'Ni',
                         )),
                     ],
                     'undefined' => [
-                        $this->dnsMatching($undefined(Filters::startsWith(
+                        $this->matchingDNs($undefined(Filters::startsWith(
                             'shoeSize',
                             'Ni',
                         ))),
-                        $this->dnsMatching($undefined(Filters::greaterThanOrEqual(
+                        $this->matchingDNs($undefined(Filters::greaterThanOrEqual(
                             'shoeSize',
                             'A',
                         ))),
-                        $this->dnsMatching($undefined(Filters::extensible(
+                        $this->matchingDNs($undefined(Filters::extensible(
                             'shoeSize',
                             'Nine',
                             'caseIgnoreMatch',
@@ -1576,35 +1576,35 @@ trait FilterEvaluationTestsTrait
         try {
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::equal(
+                $this->matchingDNs(Filters::equal(
                     'name',
                     'quuxberg',
                 )),
             );
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::startsWith(
+                $this->matchingDNs(Filters::startsWith(
                     'name',
                     'quux',
                 )),
             );
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::contains(
+                $this->matchingDNs(Filters::contains(
                     'name',
                     'uxbe',
                 )),
             );
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::equal(
+                $this->matchingDNs(Filters::equal(
                     'postalAddress',
                     '742 evergreen terrace $ springfield',
                 )),
             );
             self::assertNotContains(
                 $dn,
-                $this->dnsMatching(Filters::not(Filters::equal(
+                $this->matchingDNs(Filters::not(Filters::equal(
                     'name',
                     'quuxberg',
                 ))),
@@ -1639,11 +1639,11 @@ trait FilterEvaluationTestsTrait
         });
 
         try {
-            $matched = $this->dnsMatching(Filters::equal(
+            $matched = $this->matchingDNs(Filters::equal(
                 'distinguishedName',
                 $memberDn,
             ));
-            $negated = $this->dnsMatching(Filters::not(Filters::equal(
+            $negated = $this->matchingDNs(Filters::not(Filters::equal(
                 'distinguishedName',
                 $memberDn,
             )));
@@ -1688,7 +1688,7 @@ trait FilterEvaluationTestsTrait
         try {
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::or(
+                $this->matchingDNs(Filters::or(
                     Filters::contains(
                         'description',
                         'nomatch1',
@@ -1705,7 +1705,7 @@ trait FilterEvaluationTestsTrait
             );
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::and(
+                $this->matchingDNs(Filters::and(
                     Filters::contains(
                         'description',
                         'alpha',
@@ -1726,22 +1726,22 @@ trait FilterEvaluationTestsTrait
      *
      * @return array<string, list<string>>
      */
-    private function dnsMatchingEachWay(
+    private function matchingDNsEachWay(
         FilterInterface $filter,
         string $identity,
     ): array {
-        $candidates = $this->dnsMatching(
+        $candidates = $this->matchingDNs(
             Filters::present('objectClass'),
             SearchRequest::ATTRIBUTES_NONE,
         );
         $matched = [];
 
         foreach (self::ATTRIBUTE_SELECTIONS as $selection => $attributes) {
-            $matched["{$identity}, subtree search, {$selection}"] = $this->dnsMatching(
+            $matched["{$identity}, subtree search, {$selection}"] = $this->matchingDNs(
                 $filter,
                 ...$attributes,
             );
-            $matched["{$identity}, base reads, {$selection}"] = $this->dnsMatchingByBaseReads(
+            $matched["{$identity}, base reads, {$selection}"] = $this->matchingDNsByBaseReads(
                 $filter,
                 $candidates,
                 ...$attributes,
@@ -1756,12 +1756,12 @@ trait FilterEvaluationTestsTrait
      *
      * @return list<string>
      */
-    private function dnsMatchingByBaseReads(
+    private function matchingDNsByBaseReads(
         FilterInterface $filter,
         array $candidates,
         string ...$attributes,
     ): array {
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($candidates as $dn) {
             $entry = $this->ldapClient()->search(
@@ -1774,22 +1774,22 @@ trait FilterEvaluationTestsTrait
             )->first();
 
             if ($entry !== null) {
-                $dns[] = $entry->getDn()->toString();
+                $entryDNs[] = $entry->getDn()->toString();
             }
         }
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**
      * @return list<string>
      */
-    private function dnsMatching(
+    private function matchingDNs(
         FilterInterface $filter,
         string ...$attributes,
     ): array {
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $this->ldapClient()->search(
                 Operations::search(
@@ -1800,8 +1800,8 @@ trait FilterEvaluationTestsTrait
                     ->useSubtreeScope(),
             )->toArray(),
         );
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 }

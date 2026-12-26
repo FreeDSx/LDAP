@@ -205,13 +205,13 @@ readonly class CredentialPolicy
     }
 
     /**
-     * @param list<Dn> $dns
+     * @param list<Dn> $names
      */
-    private static function digestOf(array $dns): string
+    private static function digestOf(array $names): string
     {
         $normalized = array_map(
             static fn(Dn $dn): string => $dn->normalizedString(),
-            $dns,
+            $names,
         );
         sort($normalized);
 

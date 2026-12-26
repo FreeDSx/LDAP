@@ -281,7 +281,7 @@ trait LinkedReferenceTestsTrait
         ));
     }
 
-    public function testARenamesPostReadShowsItsLinksIntoItsOwnSubtreeAtTheirNewDns(): void
+    public function testARenamesPostReadShowsItsLinksIntoItsOwnSubtreeAtTheirNewDNs(): void
     {
         $team = 'ou=link-post-team,dc=foo,dc=bar';
         $lead = 'cn=lead,' . $team;

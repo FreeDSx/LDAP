@@ -382,7 +382,7 @@ final class AclRuleNamesTest extends TestCase
         self::assertNull($reference->get());
     }
 
-    public function test_a_rule_whose_dns_use_primary_names_is_kept_as_given(): void
+    public function test_a_rule_whose_DNs_use_primary_names_is_kept_as_given(): void
     {
         $rules = AclRules::fromEmpty(operations: [OperationRule::allow(
             Subject::group('cn=admins,dc=foo,dc=bar'),

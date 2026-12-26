@@ -223,7 +223,7 @@ final class ChangeStreamTest extends TestCase
         $this->append('cn=b,dc=other,dc=com');
         $this->append('cn=c,dc=example,dc=com');
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(ChangeRecord $record): string => $record->change->dn->toString(),
             iterator_to_array($this->subject->since(
                 0,
@@ -234,7 +234,7 @@ final class ChangeStreamTest extends TestCase
 
         self::assertSame(
             ['cn=a,dc=example,dc=com'],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -255,7 +255,7 @@ final class ChangeStreamTest extends TestCase
         $this->append('cn=a,dc=example,dc=com');
         $this->append('cn=b,dc=other,dc=com');
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(ChangeRecord $record): string => $record->change->dn->toString(),
             iterator_to_array($this->subject->since(
                 0,
@@ -265,7 +265,7 @@ final class ChangeStreamTest extends TestCase
 
         self::assertSame(
             ['dc=example,dc=com', 'cn=a,dc=example,dc=com'],
-            $dns,
+            $entryDNs,
         );
     }
 

@@ -89,26 +89,26 @@ final class LdapDumpServerTest extends ServerTestCase
     {
         $parsed = LdifChanges::fromLoader(new FileLdifLoader(self::$dumpPath));
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($parsed->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
         self::assertContains(
             'dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=user,dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=alice,dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=bob,dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
     }
 

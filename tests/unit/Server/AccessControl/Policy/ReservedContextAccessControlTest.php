@@ -121,7 +121,7 @@ final class ReservedContextAccessControlTest extends TestCase
         );
     }
 
-    #[DataProvider('sharedConfigurationDns')]
+    #[DataProvider('sharedConfigurationDNs')]
     public function test_a_node_sees_the_shared_configuration_whatever_the_inner_policy_says(string $dn): void
     {
         $this->inner
@@ -134,7 +134,7 @@ final class ReservedContextAccessControlTest extends TestCase
         ));
     }
 
-    #[DataProvider('nodeLocalDns')]
+    #[DataProvider('nodeLocalDNs')]
     public function test_a_node_does_not_see_the_configuration_a_server_keeps_for_itself(string $dn): void
     {
         self::assertFalse($this->subject->isEntryVisible(
@@ -201,7 +201,7 @@ final class ReservedContextAccessControlTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function sharedConfigurationDns(): iterable
+    public static function sharedConfigurationDNs(): iterable
     {
         yield 'the shared subtree' => [ConfigDn::Shared->value];
         yield 'a section' => [ConfigDn::Limits->value];
@@ -211,7 +211,7 @@ final class ReservedContextAccessControlTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function nodeLocalDns(): iterable
+    public static function nodeLocalDNs(): iterable
     {
         yield 'the configuration root' => [ConfigDn::Root->value];
         yield 'the manager' => [ConfigDn::Manager->value];

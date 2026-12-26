@@ -69,9 +69,9 @@ interface WriteEntryInterface
     /**
      * Remove every given entry, ignoring any that are already gone.
      *
-     * @param list<Dn> $dns
+     * @param list<Dn> $targets
      *
      * @return int how many were there to remove
      */
-    public function removeAll(array $dns): int;
+    public function removeAll(array $targets): int;
 }

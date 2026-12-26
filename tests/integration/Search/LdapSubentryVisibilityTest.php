@@ -70,7 +70,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
                 'cn=carol,ou=people,dc=foo,dc=bar',
                 'ou=people,dc=foo,dc=bar',
             ],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_WHOLE_SUBTREE,
             ),
@@ -83,7 +83,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             ['cn=people-policy,ou=people,dc=foo,dc=bar'],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_WHOLE_SUBTREE,
                 Controls::subentries(true),
@@ -102,7 +102,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
                 'cn=carol,ou=people,dc=foo,dc=bar',
                 'ou=people,dc=foo,dc=bar',
             ],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_WHOLE_SUBTREE,
                 Controls::subentries(false),
@@ -120,7 +120,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
                 'cn=bob,ou=people,dc=foo,dc=bar',
                 'cn=carol,ou=people,dc=foo,dc=bar',
             ],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_SINGLE_LEVEL,
             ),
@@ -133,7 +133,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             ['cn=people-policy,ou=people,dc=foo,dc=bar'],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_SINGLE_LEVEL,
                 Controls::subentries(true),
@@ -147,7 +147,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             ['cn=people-policy,ou=people,dc=foo,dc=bar'],
-            $this->searchDns(
+            $this->searchDNs(
                 'cn=people-policy,ou=people,dc=foo,dc=bar',
                 SearchRequest::SCOPE_BASE_OBJECT,
             ),
@@ -160,7 +160,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             ['cn=people-policy,ou=people,dc=foo,dc=bar'],
-            $this->searchDns(
+            $this->searchDNs(
                 'cn=people-policy,ou=people,dc=foo,dc=bar',
                 SearchRequest::SCOPE_BASE_OBJECT,
                 Controls::subentries(true),
@@ -174,7 +174,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             [],
-            $this->searchDns(
+            $this->searchDNs(
                 self::PEOPLE_DN,
                 SearchRequest::SCOPE_BASE_OBJECT,
                 Controls::subentries(true),
@@ -188,7 +188,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
 
         self::assertSame(
             [],
-            $this->searchDns(
+            $this->searchDNs(
                 'cn=people-policy,ou=people,dc=foo,dc=bar',
                 SearchRequest::SCOPE_BASE_OBJECT,
                 Controls::subentries(false),
@@ -221,7 +221,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
         foreach ([true, false] as $visible) {
             self::assertCount(
                 1,
-                $this->searchDns(
+                $this->searchDNs(
                     '',
                     SearchRequest::SCOPE_BASE_OBJECT,
                     Controls::subentries($visible)->setCriticality(false),
@@ -229,7 +229,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
             );
             self::assertSame(
                 ['cn=Subschema'],
-                $this->searchDns(
+                $this->searchDNs(
                     'cn=Subschema',
                     SearchRequest::SCOPE_BASE_OBJECT,
                     Controls::subentries($visible)->setCriticality(false),
@@ -280,21 +280,21 @@ class LdapSubentryVisibilityTest extends ServerTestCase
         );
         $paging->useControls(Controls::subentries(true));
 
-        $dns = [];
+        $entryDNs = [];
         while ($paging->hasEntries()) {
             foreach ($paging->getEntries() as $entry) {
-                $dns[] = $entry->getDn()->toString();
+                $entryDNs[] = $entry->getDn()->toString();
             }
         }
 
-        sort($dns);
+        sort($entryDNs);
 
         self::assertSame(
             [
                 'cn=people-policy,ou=people,dc=foo,dc=bar',
                 'cn=root-policy,dc=foo,dc=bar',
             ],
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -309,7 +309,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
                 'cn=bob,ou=people,dc=foo,dc=bar',
                 'cn=alice,ou=people,dc=foo,dc=bar',
             ],
-            $this->dnsSortedByCnDescending(self::PEOPLE_DN),
+            $this->entryDNsByCnDescending(self::PEOPLE_DN),
         );
     }
 
@@ -322,7 +322,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
                 'cn=root-policy,dc=foo,dc=bar',
                 'cn=people-policy,ou=people,dc=foo,dc=bar',
             ],
-            $this->dnsSortedByCnDescending(
+            $this->entryDNsByCnDescending(
                 self::BASE_DN,
                 Controls::subentries(true),
             ),
@@ -363,7 +363,7 @@ class LdapSubentryVisibilityTest extends ServerTestCase
     /**
      * @return list<string>
      */
-    private function searchDns(
+    private function searchDNs(
         string $baseDn,
         int $scope,
         ?Control $control = null,
@@ -376,22 +376,22 @@ class LdapSubentryVisibilityTest extends ServerTestCase
             ? [$control]
             : [];
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             iterator_to_array(
                 $this->ldapClient()->search($request, ...$controls),
                 false,
             ),
         );
-        sort($dns);
+        sort($entryDNs);
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**
      * @return list<string>
      */
-    private function dnsSortedByCnDescending(
+    private function entryDNsByCnDescending(
         string $baseDn,
         Control ...$controls,
     ): array {

@@ -321,7 +321,7 @@ class GroupClosure implements GroupClosureInterface
         while ($level !== [] && $classes !== []) {
             $next = [];
             $chunks = array_chunk(
-                self::dnsOf($level),
+                self::entryDNs($level),
                 self::CHUNK,
             );
 
@@ -362,7 +362,7 @@ class GroupClosure implements GroupClosureInterface
             $members,
             [$attribute],
             $this->isParked(
-                self::dnsOf($found),
+                self::entryDNs($found),
                 $attribute,
             ),
         );
@@ -496,7 +496,7 @@ class GroupClosure implements GroupClosureInterface
      * @param array<string, Entry> $entries
      * @return list<Dn>
      */
-    private static function dnsOf(array $entries): array
+    private static function entryDNs(array $entries): array
     {
         return array_map(
             static fn(Entry $entry): Dn => $entry->getDn(),

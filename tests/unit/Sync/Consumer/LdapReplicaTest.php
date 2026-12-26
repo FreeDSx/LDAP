@@ -1607,7 +1607,7 @@ final class LdapReplicaTest extends TestCase
             ],
             [
                 $failure[EventContext::REASON] ?? null,
-                $failure[EventContext::DNS] ?? null,
+                $failure[EventContext::UNPLACED] ?? null,
                 $failure[EventContext::BACKOFF_SECONDS] ?? null,
             ],
         );

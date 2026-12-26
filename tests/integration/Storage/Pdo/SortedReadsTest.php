@@ -61,7 +61,7 @@ final class SortedReadsTest extends TestCase
 
         self::assertSame(
             ['cn=spaced, dc=example,dc=com', 'cn=plain,dc=example,dc=com'],
-            $this->dns(new StorageListOptions(
+            $this->listedDNs(new StorageListOptions(
                 scope: $this->subtreeScope(),
                 filter: Filters::present('sn'),
                 sortKeys: [new SortKey('sn')],
@@ -84,7 +84,7 @@ final class SortedReadsTest extends TestCase
                 'cn=frank,dc=example,dc=com',
                 'cn=dave,dc=example,dc=com',
             ],
-            $this->dns(new StorageListOptions(
+            $this->listedDNs(new StorageListOptions(
                 scope: $this->subtreeScope(),
                 filter: Filters::present('cn'),
                 sortKeys: [SortKey::ascending(
@@ -98,7 +98,7 @@ final class SortedReadsTest extends TestCase
     public function test_a_sorted_dn_only_read_omits_stored_attributes_from_every_exact_batch(): void
     {
         $this->storeNumbered(4);
-        $dns = $this->dns(new StorageListOptions(
+        $entryDNs = $this->listedDNs(new StorageListOptions(
             scope: $this->subtreeScope(),
             filter: Filters::raw('(sn=x)'),
             projection: new EntryProjection(['sn']),
@@ -112,7 +112,7 @@ final class SortedReadsTest extends TestCase
                 3,
                 0,
             ),
-            $dns,
+            $entryDNs,
         );
         self::assertCount(
             2,
@@ -146,7 +146,7 @@ final class SortedReadsTest extends TestCase
     {
         $this->storeNumbered(10_001);
 
-        $dns = $this->dns($this->sortedByCn());
+        $entryDNs = $this->listedDNs($this->sortedByCn());
 
         self::assertSame(
             [
@@ -157,9 +157,9 @@ final class SortedReadsTest extends TestCase
                 21,
             ],
             [
-                count($dns),
-                $dns[0],
-                $dns[10_000],
+                count($entryDNs),
+                $entryDNs[0],
+                $entryDNs[10_000],
                 count($this->pdo->runsMatching('LIMIT ? OFFSET ?')),
                 count($this->pdo->runsMatching('WHERE entry_id IN (')),
             ],
@@ -170,10 +170,10 @@ final class SortedReadsTest extends TestCase
     {
         $this->storeNumbered(16);
         $options = $this->sortedByCn(new ReadBounds(sizeHint: 2));
-        $dns = [];
+        $entryDNs = [];
         foreach ($this->subject->stream($options)->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
-            if (count($dns) === 3) {
+            $entryDNs[] = $entry->getDn()->toString();
+            if (count($entryDNs) === 3) {
                 break;
             }
         }
@@ -183,7 +183,7 @@ final class SortedReadsTest extends TestCase
                 0,
                 2,
             ),
-            $dns,
+            $entryDNs,
         );
         self::assertSame(
             [3],
@@ -199,7 +199,7 @@ final class SortedReadsTest extends TestCase
         int ...$batches,
     ): void {
         $this->storeNumbered(16);
-        $dns = $this->dns(new StorageListOptions(
+        $entryDNs = $this->listedDNs(new StorageListOptions(
             scope: $this->subtreeScope(),
             filter: Filters::raw($filter),
             sortKeys: [new SortKey('cn')],
@@ -214,7 +214,7 @@ final class SortedReadsTest extends TestCase
                 0,
                 array_sum($batches) - 1,
             ),
-            $dns,
+            $entryDNs,
         );
         self::assertSame(
             $batches,
@@ -493,9 +493,9 @@ final class SortedReadsTest extends TestCase
     /**
      * @return list<string>
      */
-    private function dns(StorageListOptions $options): array
+    private function listedDNs(StorageListOptions $options): array
     {
-        return self::dnsOf($this->subject->stream($options));
+        return self::entryDNs($this->subject->stream($options));
     }
 
     private function storeNumbered(int $count): void
@@ -582,15 +582,15 @@ final class SortedReadsTest extends TestCase
             $after !== null,
         ));
         $fetched = $reads->stream($this->sortedByCn($bounds))->fetched();
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($fetched as $entry) {
-            $dns[] = $entry->entry->getDn()->toString();
+            $entryDNs[] = $entry->entry->getDn()->toString();
         }
         $batch = $fetched->getReturn();
 
         return [
-            $dns,
+            $entryDNs,
             $batch?->cursor,
             $batch->hasMore ?? false,
         ];
@@ -609,12 +609,12 @@ final class SortedReadsTest extends TestCase
         $after = null;
 
         for ($i = 0; $i < 20; $i++) {
-            [$dns, $after, $hasMore] = $this->sortedPage(
+            [$entryDNs, $after, $hasMore] = $this->sortedPage(
                 $reads,
                 $size,
                 $after,
             );
-            $pages[] = $dns;
+            $pages[] = $entryDNs;
 
             if (!$hasMore) {
                 break;

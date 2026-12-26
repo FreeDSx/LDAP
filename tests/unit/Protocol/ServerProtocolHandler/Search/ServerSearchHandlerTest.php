@@ -136,7 +136,7 @@ final class ServerSearchHandlerTest extends TestCase
         $this->subject = $this->makeHandler($this->mockAccessControl);
     }
 
-    public function test_it_lets_storage_read_only_dns_for_matches_when_no_attributes_are_requested(): void
+    public function test_it_lets_storage_read_only_DNs_for_matches_when_no_attributes_are_requested(): void
     {
         $this->mockBackend
             ->expects(self::once())

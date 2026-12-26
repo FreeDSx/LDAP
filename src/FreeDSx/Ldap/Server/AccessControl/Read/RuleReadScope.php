@@ -49,7 +49,7 @@ final class RuleReadScope implements ReadScopeInterface
     /**
      * @var array<string, true> The canonical DNs search rules name, each always checked against the rules.
      */
-    private array $namedDns = [];
+    private array $namedDNs = [];
 
     private bool $isVisibilityClassified = false;
 
@@ -72,7 +72,7 @@ final class RuleReadScope implements ReadScopeInterface
             $this->classifyVisibility();
         }
 
-        $isNamed = $this->namedDns !== [] && isset($this->namedDns[$entry->getDn()->normalizedString()]);
+        $isNamed = $this->namedDNs !== [] && isset($this->namedDNs[$entry->getDn()->normalizedString()]);
         if ($this->visibility === null || $isNamed) {
             return $this->policy->isEntryVisible(
                 $this->token,
@@ -131,7 +131,7 @@ final class RuleReadScope implements ReadScopeInterface
             return false;
         }
 
-        foreach (array_keys($this->namedDns) as $namedDn) {
+        foreach (array_keys($this->namedDNs) as $namedDn) {
             $dn = Dn::fromCanonical((string) $namedDn);
 
             // No list can hold a generated entry, as one is never stored.
@@ -155,7 +155,7 @@ final class RuleReadScope implements ReadScopeInterface
             $subject = $rule->getSubject();
 
             if ($target instanceof DnTargetMatcher) {
-                $this->namedDns[$target->normalizedDn()] = true;
+                $this->namedDNs[$target->normalizedDn()] = true;
 
                 continue;
             }

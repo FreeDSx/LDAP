@@ -379,14 +379,14 @@ final class TargetBench
         // The seed connection may have gone idle and been dropped during the run, so reconnect for a reliable teardown.
         $this->reconnect();
 
-        $dns = $this->subtreeDns();
+        $entryDNs = $this->subtreeDNs();
 
         usort(
-            $dns,
+            $entryDNs,
             fn(string $a, string $b) => substr_count($b, ',') <=> substr_count($a, ','),
         );
 
-        foreach ($dns as $dn) {
+        foreach ($entryDNs as $dn) {
             try {
                 $this->client->delete($dn);
             } catch (Throwable) {
@@ -440,7 +440,7 @@ final class TargetBench
      * @return list<string>
      * @throws OperationException
      */
-    private function subtreeDns(): array
+    private function subtreeDNs(): array
     {
         $paging = $this->client->paging(
             Operations::search(Filters::present('objectClass'))
@@ -449,12 +449,12 @@ final class TargetBench
             self::CLEANUP_PAGE_SIZE,
         );
 
-        $dns = [];
+        $entryDNs = [];
 
         try {
             while ($paging->hasEntries()) {
                 foreach ($paging->getEntries() as $entry) {
-                    $dns[] = (string) $entry->getDn();
+                    $entryDNs[] = (string) $entry->getDn();
                 }
             }
         } catch (OperationException $e) {
@@ -463,7 +463,7 @@ final class TargetBench
             }
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     /**

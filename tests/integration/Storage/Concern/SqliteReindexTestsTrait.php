@@ -44,19 +44,19 @@ trait SqliteReindexTestsTrait
             $assertion = Filters::equal('description', 'Group Of Admins');
             self::assertCount(
                 1,
-                $this->dnsMatching($container, $assertion),
+                $this->matchingDNs($container, $assertion),
             );
 
             $this->writeStaleKey();
             self::assertCount(
                 0,
-                $this->dnsMatching($container, $assertion),
+                $this->matchingDNs($container, $assertion),
             );
 
             $server->reindex();
             self::assertCount(
                 1,
-                $this->dnsMatching($container, $assertion),
+                $this->matchingDNs($container, $assertion),
             );
         });
     }
@@ -75,7 +75,7 @@ trait SqliteReindexTestsTrait
                 'cn=admins,dc=foo,dc=bar',
             );
             $this->pdo()->exec('UPDATE entry_attribute_links SET backlinked = 0');
-            $stale = $this->dnsMatching(
+            $stale = $this->matchingDNs(
                 $container,
                 $assertion,
             );
@@ -89,7 +89,7 @@ trait SqliteReindexTestsTrait
                 ],
                 [
                     $stale,
-                    $this->dnsMatching(
+                    $this->matchingDNs(
                         $container,
                         $assertion,
                     ),
@@ -129,7 +129,7 @@ trait SqliteReindexTestsTrait
             );
             self::assertCount(
                 1,
-                $this->dnsMatching(
+                $this->matchingDNs(
                     $container,
                     $assertion,
                 ),
@@ -138,7 +138,7 @@ trait SqliteReindexTestsTrait
             $this->writeUnpreparedTrigrams();
             self::assertCount(
                 0,
-                $this->dnsMatching(
+                $this->matchingDNs(
                     $container,
                     $assertion,
                 ),
@@ -147,7 +147,7 @@ trait SqliteReindexTestsTrait
             $server->reindex();
             self::assertCount(
                 1,
-                $this->dnsMatching(
+                $this->matchingDNs(
                     $container,
                     $assertion,
                 ),
@@ -261,7 +261,7 @@ trait SqliteReindexTestsTrait
         });
     }
 
-    public function test_reindex_refuses_entries_whose_dns_now_share_a_key_and_changes_nothing(): void
+    public function test_reindex_refuses_entries_whose_DNs_now_share_a_key_and_changes_nothing(): void
     {
         $this->withServer(function (
             LdapServer $server,
@@ -276,7 +276,7 @@ trait SqliteReindexTestsTrait
                 o: AcmeTM Widgets
 
                 LDIF));
-            $before = $this->dnsMatching(
+            $before = $this->matchingDNs(
                 $container,
                 Filters::present('objectClass'),
             );
@@ -293,7 +293,7 @@ trait SqliteReindexTestsTrait
 
             self::assertSame(
                 $before,
-                $this->dnsMatching(
+                $this->matchingDNs(
                     $container,
                     Filters::present('objectClass'),
                 ),
@@ -414,12 +414,12 @@ trait SqliteReindexTestsTrait
             subtree: false,
         ))->entries();
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($entries as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     private function pdo(): PDO

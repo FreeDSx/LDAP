@@ -150,7 +150,7 @@ final class LdapReplica implements LongLivedRunnableInterface
             // The content is reloaded at once, as waiting would not place the entries.
             $this->recordFailure([
                 EventContext::REASON => 'unplaced_entries',
-                EventContext::DNS => $e->dns,
+                EventContext::UNPLACED => $e->unplaced,
                 EventContext::BACKOFF_SECONDS => 0,
             ]);
             $this->consumer->reloadNext();

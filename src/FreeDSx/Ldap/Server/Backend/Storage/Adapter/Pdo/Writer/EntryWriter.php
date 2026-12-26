@@ -305,14 +305,14 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
     /**
      * Chunked so the placeholder count stays inside driver limits and full chunks share one prepared statement.
      *
-     * @param list<Dn> $dns
+     * @param list<Dn> $targets
      */
-    public function removeAll(array $dns): int
+    public function removeAll(array $targets): int
     {
-        return $this->connection->joinAtomic(function () use ($dns): int {
+        return $this->connection->joinAtomic(function () use ($targets): int {
             $removed = 0;
 
-            foreach (array_chunk($dns, self::DELETE_BATCH_SIZE) as $chunk) {
+            foreach (array_chunk($targets, self::DELETE_BATCH_SIZE) as $chunk) {
                 $removed += $this->connection
                     ->execute(
                         $this->dialect->queryDeleteIn(count($chunk)),
@@ -328,14 +328,14 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
         });
     }
 
-    public function lockForWrite(array $dns): array
+    public function lockForWrite(array $targets): array
     {
         $held = $this->connection->usingPdo(fn(PDO $pdo): array => $this->dialect->lockRowForWrite(
             $pdo,
             LockableTable::Entries,
             array_map(
                 static fn(Dn $dn): string => $dn->normalizedString(),
-                $dns,
+                $targets,
             ),
         ));
 

@@ -183,11 +183,11 @@ final class DeleteSubtreeHandlerTest extends TestCase
             iterator_to_array($journal->read()),
             static fn(ChangeRecord $record): bool => $record->change->changeType === ChangeType::Delete,
         ));
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(ChangeRecord $record): string => $record->change->dn->toString(),
             $deletes,
         );
-        sort($dns);
+        sort($entryDNs);
 
         self::assertSame(
             [
@@ -195,7 +195,7 @@ final class DeleteSubtreeHandlerTest extends TestCase
                 'cn=bob,ou=people,dc=example,dc=com',
                 'ou=people,dc=example,dc=com',
             ],
-            $dns,
+            $entryDNs,
         );
         foreach ($deletes as $record) {
             self::assertNotNull($record->change->preImage);
@@ -357,7 +357,7 @@ final class DeleteSubtreeHandlerTest extends TestCase
             ->method('list')
             ->willReturnCallback(fn(StorageListOptions $options): EntryStream => $this->storage->list($options));
         $lister
-            ->method('childDns')
+            ->method('childDNs')
             ->willReturnCallback(static function () use (&$strays): array {
                 $strays++;
 

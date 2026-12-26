@@ -98,7 +98,7 @@ final class MysqlNamingContextScopingTest extends TestCase
                 'cn=Gina,dc=example,dc=com',
                 'cn=Hank,ou=people,dc=example,dc=com',
             ],
-            self::dnsOf($this->subject->list($options)),
+            self::entryDNs($this->subject->list($options)),
         );
         self::assertSame(
             7,
@@ -131,7 +131,7 @@ final class MysqlNamingContextScopingTest extends TestCase
 
         self::assertSame(
             ['cn=Hank,ou=people,dc=example,dc=com'],
-            self::dnsOf($this->subject->list($options)),
+            self::entryDNs($this->subject->list($options)),
         );
         self::assertSame(
             1,

@@ -146,7 +146,7 @@ trait NamingContextSubstringContractTests
                 [true],
             ],
             [
-                self::dnsOf($this->subject->list(self::sortedByCn(self::containsHeld()))),
+                self::entryDNs($this->subject->list(self::sortedByCn(self::containsHeld()))),
                 $this->substringReadScoping(),
             ],
         );
@@ -468,7 +468,7 @@ trait NamingContextSubstringContractTests
         FilterInterface $filter,
         bool $subtree = true,
     ): array {
-        return self::dnsOf($this->subject->list(new StorageListOptions(
+        return self::entryDNs($this->subject->list(new StorageListOptions(
             scope: new ListScope(
                 baseDn: new Dn($base),
                 subtree: $subtree,

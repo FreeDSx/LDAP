@@ -122,18 +122,18 @@ final class ConfigurationSyncServerTest extends ServerTestCase
     {
         $this->registerNode();
 
-        $dns = array_keys($this->synced(
+        $entryDNs = array_keys($this->synced(
             $this->asNode(),
             '',
         ));
 
         self::assertContains(
             'dc=foo,dc=bar',
-            $dns,
+            $entryDNs,
         );
         self::assertSame(
             [],
-            $this->withinConfiguration($dns),
+            $this->withinConfiguration($entryDNs),
         );
     }
 
@@ -527,13 +527,13 @@ final class ConfigurationSyncServerTest extends ServerTestCase
     }
 
     /**
-     * @param list<string> $dns
+     * @param list<string> $entryDNs
      * @return list<string>
      */
-    private function withinConfiguration(array $dns): array
+    private function withinConfiguration(array $entryDNs): array
     {
         return array_values(array_filter(
-            $dns,
+            $entryDNs,
             static fn(string $dn): bool => str_ends_with(
                 $dn,
                 ConfigDn::Root->value,

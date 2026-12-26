@@ -71,16 +71,16 @@ final readonly class SubtreeEnumerator
     /**
      * Children of the entries that are not themselves among them, which removing the entries would strand.
      *
-     * @param list<string> $dns canonical DNs
+     * @param list<string> $parents canonical DNs
      *
      * @return list<string>
      */
-    public function childrenOutside(array $dns): array
+    public function childrenOutside(array $parents): array
     {
-        $members = array_flip($dns);
+        $members = array_flip($parents);
 
         return array_values(array_filter(
-            $this->lister->childDns($dns),
+            $this->lister->childDNs($parents),
             static fn(string $child): bool => !isset($members[$child]),
         ));
     }

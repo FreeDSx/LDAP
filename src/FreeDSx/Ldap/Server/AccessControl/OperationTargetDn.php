@@ -49,17 +49,17 @@ final class OperationTargetDn
      */
     public static function named(RequestInterface $request): array
     {
-        $dns = [
+        $targets = [
             $request instanceof SearchRequest
                 ? $request->getBaseDn()
                 : self::of($request),
         ];
 
         if ($request instanceof ModifyDnRequest) {
-            $dns[] = $request->getNewParentDn();
+            $targets[] = $request->getNewParentDn();
         }
 
-        return array_values(array_filter($dns));
+        return array_values(array_filter($targets));
     }
 
     /**

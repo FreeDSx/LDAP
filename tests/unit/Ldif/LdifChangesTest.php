@@ -86,7 +86,7 @@ final class LdifChangesTest extends TestCase
         );
         self::assertSame(
             [$modDn],
-            $changes->modifyDns(),
+            $changes->modifyDNs(),
         );
     }
 

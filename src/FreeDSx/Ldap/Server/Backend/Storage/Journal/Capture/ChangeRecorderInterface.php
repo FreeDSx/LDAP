@@ -36,7 +36,7 @@ interface ChangeRecorderInterface
     /**
      * @param list<MovedEntry> $moved in the order they were moved
      */
-    public function recordModRdns(
+    public function recordModRDNs(
         array $moved,
         WriteContext $context,
     ): void;

@@ -49,7 +49,7 @@ interface PdoEntryListDialectInterface
      *
      * Parameters: the parents' lc_dn values
      */
-    public function queryChildDns(int $count): string;
+    public function queryChildDNs(int $count): string;
 
     /**
      * The stored rows of $count entries.

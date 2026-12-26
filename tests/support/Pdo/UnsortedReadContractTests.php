@@ -69,9 +69,9 @@ trait UnsortedReadContractTests
             dnOnlyWhenMatched: true,
         ));
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($stream->entries() as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
             self::assertCount(
                 0,
                 $entry->getAttributes(),
@@ -83,7 +83,7 @@ trait UnsortedReadContractTests
                 0,
                 3,
             ),
-            $dns,
+            $entryDNs,
         );
         self::assertCount(
             2,
@@ -160,7 +160,7 @@ trait UnsortedReadContractTests
                 0,
                 5,
             ),
-            self::dnsOf($stream),
+            self::entryDNs($stream),
         );
         self::assertSame(
             $limits,
@@ -225,7 +225,7 @@ trait UnsortedReadContractTests
                 0,
                 6,
             ),
-            self::dnsOf($stream),
+            self::entryDNs($stream),
         );
         self::assertSame(
             [3, 4],
@@ -728,18 +728,18 @@ trait UnsortedReadContractTests
     {
         $this->storeTeam();
 
-        $dns = self::dnsOf($this->walkingKeysPer(3)->stream(new StorageListOptions(
+        $entryDNs = self::entryDNs($this->walkingKeysPer(3)->stream(new StorageListOptions(
             scope: self::teamScope(),
             filter: self::withoutSqlForm(),
         )));
 
         self::assertSame(
             [
-                self::teamDns(),
+                self::teamDNs(),
                 3,
             ],
             [
-                $dns,
+                $entryDNs,
                 count($this->pdo->runsMatching('WITH RECURSIVE subtree')),
             ],
         );
@@ -752,7 +752,7 @@ trait UnsortedReadContractTests
 
         self::assertSame(
             array_chunk(
-                self::teamDns(),
+                self::teamDNs(),
                 3,
             ),
             $this->pagesWithin(
@@ -767,7 +767,7 @@ trait UnsortedReadContractTests
     {
         $this->storeTeam();
 
-        $dns = self::dnsOf($this->walkingKeysPer(3)->stream(new StorageListOptions(
+        $entryDNs = self::entryDNs($this->walkingKeysPer(3)->stream(new StorageListOptions(
             scope: self::teamScope(),
             filter: self::withoutSqlForm(),
             bounds: new ReadBounds(lookthroughLimit: 4),
@@ -775,11 +775,11 @@ trait UnsortedReadContractTests
 
         self::assertSame(
             array_slice(
-                self::teamDns(),
+                self::teamDNs(),
                 0,
                 5,
             ),
-            $dns,
+            $entryDNs,
         );
     }
 
@@ -807,7 +807,7 @@ trait UnsortedReadContractTests
                 'cn=m4,ou=team,dc=example,dc=com',
                 'cn=m5,ou=team,dc=example,dc=com',
             ],
-            self::dnsOf($reads->stream(new StorageListOptions(
+            self::entryDNs($reads->stream(new StorageListOptions(
                 scope: self::teamScope(),
                 filter: self::withoutSqlForm(),
             ))),
@@ -848,7 +848,7 @@ trait UnsortedReadContractTests
         FilterInterface $filter,
         string $statement,
     ): void {
-        $dns = [
+        $entryDNs = [
             ConfigDn::Root->value,
             'cn=schema,cn=config',
             ...self::unsortedRange(
@@ -856,7 +856,7 @@ trait UnsortedReadContractTests
                 39,
             ),
         ];
-        foreach ($dns as $dn) {
+        foreach ($entryDNs as $dn) {
             $this->store(
                 $dn,
                 new Attribute(
@@ -1086,7 +1086,7 @@ trait UnsortedReadContractTests
 
         self::assertSame(
             [self::unsortedDn(7)],
-            self::dnsOf($stream),
+            self::entryDNs($stream),
         );
     }
 
@@ -1156,13 +1156,13 @@ trait UnsortedReadContractTests
         $after = null;
 
         for ($i = 0; $i < 50; $i++) {
-            [$dns, $after, $hasMore] = $this->unsortedPage(
+            [$entryDNs, $after, $hasMore] = $this->unsortedPage(
                 $scope,
                 $filter,
                 $size,
                 $after,
             );
-            $pages[] = $dns;
+            $pages[] = $entryDNs;
 
             if (!$hasMore) {
                 break;
@@ -1189,15 +1189,15 @@ trait UnsortedReadContractTests
                 $after,
             )),
         ))->fetched();
-        $dns = [];
+        $entryDNs = [];
 
         foreach ($fetched as $entry) {
-            $dns[] = $entry->entry->getDn()->toString();
+            $entryDNs[] = $entry->entry->getDn()->toString();
         }
         $batch = $fetched->getReturn();
 
         return [
-            $dns,
+            $entryDNs,
             $batch?->cursor,
             $batch->hasMore ?? false,
         ];
@@ -1264,7 +1264,7 @@ trait UnsortedReadContractTests
     /**
      * @return list<string>
      */
-    private static function teamDns(): array
+    private static function teamDNs(): array
     {
         return [
             'ou=team,dc=example,dc=com',

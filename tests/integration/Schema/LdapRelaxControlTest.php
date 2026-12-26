@@ -642,7 +642,7 @@ final class LdapRelaxControlTest extends ServerTestCase
     /**
      * @return list<list<string>>
      */
-    private function memberOfEach(string ...$dns): array
+    private function memberOfEach(string ...$entryDNs): array
     {
         return array_map(
             fn(string $dn): array => array_values(
@@ -651,7 +651,7 @@ final class LdapRelaxControlTest extends ServerTestCase
                     ['memberOf'],
                 )?->get('memberOf')?->getValues() ?? [],
             ),
-            array_values($dns),
+            array_values($entryDNs),
         );
     }
 

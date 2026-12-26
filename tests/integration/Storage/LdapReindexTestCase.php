@@ -145,7 +145,7 @@ abstract class LdapReindexTestCase extends TestCase
     /**
      * @return list<string>
      */
-    protected function dnsMatching(
+    protected function matchingDNs(
         Container $container,
         FilterInterface $filter,
     ): array {
@@ -157,12 +157,12 @@ abstract class LdapReindexTestCase extends TestCase
             filter: $filter,
         ))->entries();
 
-        $dns = [];
+        $entryDNs = [];
         foreach ($entries as $entry) {
-            $dns[] = $entry->getDn()->toString();
+            $entryDNs[] = $entry->getDn()->toString();
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     protected function removeDatabase(): void

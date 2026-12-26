@@ -65,7 +65,7 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
         );
     }
 
-    public function recordModRdns(
+    public function recordModRDNs(
         array $moved,
         WriteContext $context,
     ): void {

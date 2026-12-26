@@ -170,7 +170,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
     public function testAnIncrementalSyncPollThroughTheProxyReportsDeletedEntries(): void
     {
         $this->authenticateUser();
-        $dns = [
+        $entryDNs = [
             'cn=proxy-sync-a,dc=foo,dc=bar',
             'cn=proxy-sync-b,dc=foo,dc=bar',
         ];
@@ -179,7 +179,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
                 $admin,
                 $dn,
             ),
-            $dns,
+            $entryDNs,
         ));
         $cookie = null;
         $this->syncRepl()
@@ -187,8 +187,8 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
                 $cookie = $value;
             })
             ->poll();
-        $this->asAdmin(static function (LdapClient $admin) use ($dns): void {
-            foreach ($dns as $dn) {
+        $this->asAdmin(static function (LdapClient $admin) use ($entryDNs): void {
+            foreach ($entryDNs as $dn) {
                 $admin->delete($dn);
             }
         });

@@ -303,8 +303,8 @@ trait SyncConvergenceTests
         $replica = $this->replica->snapshot();
 
         self::assertSame(
-            $provider->dns,
-            $replica->dns,
+            $provider->entryDNs,
+            $replica->entryDNs,
             $this->report("The replica's entries differ from its provider's"),
         );
         self::assertSame(

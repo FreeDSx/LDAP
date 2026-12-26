@@ -44,7 +44,7 @@ final readonly class SubtreeMoveRecorder
         Dn $normOld,
         Dn $normNew,
     ): void {
-        $this->recorder->recordModRdns(
+        $this->recorder->recordModRDNs(
             [
                 new MovedEntry(
                     $newEntry,

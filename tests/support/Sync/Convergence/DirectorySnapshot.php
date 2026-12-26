@@ -44,12 +44,12 @@ final readonly class DirectorySnapshot
     ];
 
     /**
-     * @param array<string, string> $dns The normalized DN of each entry, keyed by lowercased entryUUID.
+     * @param array<string, string> $entryDNs The normalized DN of each entry, keyed by lowercased entryUUID.
      * @param array<string, list<string>> $members The normalized member values of each group, keyed the same way.
      * @param array<string, array<string, list<string>>> $attributes Each entry's other attributes, keyed the same way.
      */
     private function __construct(
-        public array $dns,
+        public array $entryDNs,
         public array $members,
         public array $attributes,
     ) {}
@@ -94,7 +94,7 @@ final readonly class DirectorySnapshot
      */
     public function withoutMembersNaming(array $uuids): self
     {
-        $excluded = $this->dnsOf($uuids);
+        $excluded = $this->namedBy($uuids);
         $members = [];
 
         foreach ($this->members as $group => $values) {
@@ -109,7 +109,7 @@ final readonly class DirectorySnapshot
         }
 
         return new self(
-            $this->dns,
+            $this->entryDNs,
             $members,
             $this->attributes,
         );
@@ -120,24 +120,24 @@ final readonly class DirectorySnapshot
      *
      * @return array<string, true>
      */
-    private function dnsOf(array $uuids): array
+    private function namedBy(array $uuids): array
     {
-        $dns = [];
+        $entryDNs = [];
 
-        foreach ($this->dns as $uuid => $dn) {
+        foreach ($this->entryDNs as $uuid => $dn) {
             if (isset($uuids[$uuid])) {
-                $dns[$dn] = true;
+                $entryDNs[$dn] = true;
             }
         }
 
-        return $dns;
+        return $entryDNs;
     }
 
     private static function read(
         ListEntryInterface $lister,
         bool $visibleOnly,
     ): self {
-        $dns = [];
+        $entryDNs = [];
         $members = [];
         $attributes = [];
 
@@ -148,13 +148,13 @@ final readonly class DirectorySnapshot
                 continue;
             }
             $uuid = strtolower($entry->getUuidOrFail());
-            $dns[$uuid] = $dn->toString();
+            $entryDNs[$uuid] = $dn->toString();
             $attributes[$uuid] = self::attributesOf($entry);
             $members[$uuid] = self::visibleValues($entry->get(self::MEMBER)?->getValues() ?? []);
         }
 
         return new self(
-            self::sorted($dns),
+            self::sorted($entryDNs),
             self::sorted(array_filter($members)),
             self::sorted($attributes),
         );

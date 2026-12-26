@@ -52,7 +52,7 @@ trait SortControlTestsTrait
                 'cn=seed-1,ou=people,dc=foo,dc=bar',
                 'cn=seed-2,ou=people,dc=foo,dc=bar',
             ],
-            $this->dnsInOrder($entries->toArray()),
+            $this->entryDNsInOrder($entries->toArray()),
         );
 
         $this->expectException(OperationException::class);
@@ -184,7 +184,7 @@ trait SortControlTestsTrait
     public function testANonCriticalSortThatCannotBePerformedReturnsTheEntriesUnsorted(): void
     {
         $this->authenticateUser();
-        $unsorted = $this->dnsInOrder($this->ldapClient()->search($this->threeSeededPeople())->toArray());
+        $unsorted = $this->entryDNsInOrder($this->ldapClient()->search($this->threeSeededPeople())->toArray());
 
         $response = $this->ldapClient()->send(
             $this->threeSeededPeople(),
@@ -199,7 +199,7 @@ trait SortControlTestsTrait
         );
         self::assertSame(
             $unsorted,
-            $this->dnsInOrder($result->getEntries()->toArray()),
+            $this->entryDNsInOrder($result->getEntries()->toArray()),
         );
         self::assertInstanceOf(
             SortingResponseControl::class,
@@ -214,7 +214,7 @@ trait SortControlTestsTrait
     public function testANonCriticalPagedSortThatCannotBePerformedReturnsTheEntriesUnsorted(): void
     {
         $this->authenticateUser();
-        $unsorted = $this->dnsInOrder($this->ldapClient()->search($this->threeSeededPeople())->toArray());
+        $unsorted = $this->entryDNsInOrder($this->ldapClient()->search($this->threeSeededPeople())->toArray());
 
         $paging = $this->ldapClient()
             ->paging(
@@ -227,7 +227,7 @@ trait SortControlTestsTrait
         while ($paging->hasEntries()) {
             array_push(
                 $paged,
-                ...$this->dnsInOrder($paging->getEntries()->toArray()),
+                ...$this->entryDNsInOrder($paging->getEntries()->toArray()),
             );
         }
 
@@ -569,7 +569,7 @@ trait SortControlTestsTrait
         );
     }
 
-    public function testSortControlOrdersByTheDnsALinkedAttributeNames(): void
+    public function testSortControlOrdersByTheDNsALinkedAttributeNames(): void
     {
         $this->seedLinkedSortEntries();
 
@@ -601,7 +601,7 @@ trait SortControlTestsTrait
         }
     }
 
-    public function testSortControlOrdersByTheDnsOfTheEntriesNamingABacklink(): void
+    public function testSortControlOrdersByTheDNsOfTheEntriesNamingABacklink(): void
     {
         $this->seedLinkedSortEntries();
 
@@ -904,7 +904,7 @@ trait SortControlTestsTrait
      *
      * @return list<string>
      */
-    private function dnsInOrder(array $entries): array
+    private function entryDNsInOrder(array $entries): array
     {
         return array_values(array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),

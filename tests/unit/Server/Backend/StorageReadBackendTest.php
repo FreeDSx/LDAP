@@ -204,22 +204,22 @@ final class StorageReadBackendTest extends TestCase
             ->useSubtreeScope();
         $entries = iterator_to_array($this->subject->search($request, SubentryVisibility::All)->entries());
 
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $entries,
         );
 
         self::assertContains(
             'dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=Alice,dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertContains(
             'cn=Bob,ou=People,dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
         self::assertCount(
             3,
@@ -420,12 +420,12 @@ final class StorageReadBackendTest extends TestCase
             ->base('dc=example,dc=com')
             ->useSubtreeScope()
             ->setDereferenceAliases(SearchRequest::DEREF_IN_SEARCHING);
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             array_values(iterator_to_array($subject->search($request, SubentryVisibility::All)->entries())),
         );
 
-        self::assertContains('cn=ref,dc=example,dc=com', $dns);
+        self::assertContains('cn=ref,dc=example,dc=com', $entryDNs);
     }
 
     public function test_search_returns_alias_in_subtree_when_deref_never(): void
@@ -436,14 +436,14 @@ final class StorageReadBackendTest extends TestCase
             ->base('dc=example,dc=com')
             ->useSubtreeScope()
             ->setDereferenceAliases(SearchRequest::DEREF_NEVER);
-        $dns = array_map(
+        $entryDNs = array_map(
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             iterator_to_array($subject->search($request, SubentryVisibility::All)->entries()),
         );
 
         self::assertContains(
             'cn=ref,dc=example,dc=com',
-            $dns,
+            $entryDNs,
         );
     }
 

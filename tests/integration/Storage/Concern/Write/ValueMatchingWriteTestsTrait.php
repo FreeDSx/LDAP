@@ -367,7 +367,7 @@ trait ValueMatchingWriteTestsTrait
         try {
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::endsWith(
+                $this->matchingDNs(Filters::endsWith(
                     'description',
                     'tailvalue',
                 )),
@@ -387,7 +387,7 @@ trait ValueMatchingWriteTestsTrait
         try {
             self::assertSame(
                 [$dn],
-                $this->dnsMatching(Filters::equal(
+                $this->matchingDNs(Filters::equal(
                     'description',
                     self::paddedDescription(),
                 )),

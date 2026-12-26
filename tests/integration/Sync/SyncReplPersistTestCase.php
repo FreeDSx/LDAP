@@ -769,14 +769,14 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         $syncRepl->request()
             ->base('')
             ->useSubtreeScope();
-        $dns = [];
+        $entryDNs = [];
         $wrote = false;
 
         $this->armListenDeadline();
         try {
-            $syncRepl->listen(function (SyncEntryResult $entry) use (&$dns, &$wrote, $other, $marker): void {
+            $syncRepl->listen(function (SyncEntryResult $entry) use (&$entryDNs, &$wrote, $other, $marker): void {
                 $dn = strtolower($entry->getEntry()->getDn()->toString());
-                $dns[] = $dn;
+                $entryDNs[] = $dn;
 
                 if (!$wrote) {
                     $wrote = true;
@@ -808,12 +808,12 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
         self::assertContains(
             $marker,
-            $dns,
+            $entryDNs,
         );
         self::assertSame(
             [],
             array_values(array_filter(
-                $dns,
+                $entryDNs,
                 static fn(string $dn): bool => str_ends_with(
                     $dn,
                     ConfigDn::Root->value,

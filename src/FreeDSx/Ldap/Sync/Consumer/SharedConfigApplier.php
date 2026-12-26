@@ -216,20 +216,20 @@ class SharedConfigApplier implements ChangeApplierInterface
     /**
      * Parks the links to each entry, as the data sync may already have delivered those meant for its successor.
      *
-     * @param list<Dn> $dns
+     * @param list<Dn> $removed
      */
-    private function removeParkingLinks(array $dns): void
+    private function removeParkingLinks(array $removed): void
     {
-        if ($dns === []) {
+        if ($removed === []) {
             return;
         }
 
-        $this->transaction->atomic(function () use ($dns): void {
-            foreach ($dns as $dn) {
+        $this->transaction->atomic(function () use ($removed): void {
+            foreach ($removed as $dn) {
                 $this->links->parkLinksTo($dn);
             }
 
-            $this->writer->removeAll($dns);
+            $this->writer->removeAll($removed);
         });
     }
 

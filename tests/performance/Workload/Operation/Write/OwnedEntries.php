@@ -25,7 +25,7 @@ final class OwnedEntries
     /**
      * @var list<string>
      */
-    private array $dns = [];
+    private array $ownedDNs = [];
 
     private int $sequence = 0;
 
@@ -36,7 +36,7 @@ final class OwnedEntries
 
     public function isEmpty(): bool
     {
-        return $this->dns === [];
+        return $this->ownedDNs === [];
     }
 
     /**
@@ -71,23 +71,23 @@ final class OwnedEntries
 
     public function own(string $dn): void
     {
-        $this->dns[] = $dn;
+        $this->ownedDNs[] = $dn;
     }
 
     public function pick(): string
     {
-        if ($this->dns === []) {
+        if ($this->ownedDNs === []) {
             throw new LogicException('A write op picked from no owned entry.');
         }
 
-        return $this->dns[array_rand($this->dns)];
+        return $this->ownedDNs[array_rand($this->ownedDNs)];
     }
 
     public function release(string $dn): void
     {
         $idx = array_search(
             $dn,
-            $this->dns,
+            $this->ownedDNs,
             true,
         );
 
@@ -96,7 +96,7 @@ final class OwnedEntries
         }
 
         array_splice(
-            $this->dns,
+            $this->ownedDNs,
             $idx,
             1,
         );
