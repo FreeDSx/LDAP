@@ -34,7 +34,7 @@ use function str_repeat;
 /**
  * Runs the shared runner suite against the PcntlServerRunner.
  */
-final class ServerRunnerPcntlTest extends ServerRunnerTestCase
+final class ServerRunnerPcntlTest extends ServerRunnerLimitsTestCase
 {
     use RawClientQueueTrait;
     use StraySignalTestsTrait;

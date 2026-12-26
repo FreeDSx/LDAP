@@ -20,18 +20,8 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaAccessTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaCredentialGroupTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaLinkedValueTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPasswordPolicyTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPasswordRotationTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaPropagationTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaRefreshTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaSharedConfigurationTestsTrait;
-use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaWriteReferralTestsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
@@ -41,18 +31,8 @@ use Throwable;
  */
 abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
-    use ProviderPasswordPolicyTrait;
     use ReplicaMonitorTrait;
     use ReplicaServingTrait;
-    use ReplicaAccessTestsTrait;
-    use ReplicaCredentialGroupTestsTrait;
-    use ReplicaLinkedValueTestsTrait;
-    use ReplicaPasswordPolicyTestsTrait;
-    use ReplicaPasswordRotationTestsTrait;
-    use ReplicaPropagationTestsTrait;
-    use ReplicaRefreshTestsTrait;
-    use ReplicaSharedConfigurationTestsTrait;
-    use ReplicaWriteReferralTestsTrait;
 
     public function setUp(): void
     {
@@ -76,7 +56,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     /**
      * Restarts both servers on the databases they hold, with the provider replaying changes the replica missed.
      */
-    private function restartAfterProviderChanges(string $changes): void
+    protected function restartAfterProviderChanges(string $changes): void
     {
         $this->createServerProcess(
             'tcp',
@@ -90,11 +70,29 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     }
 
     /**
+     * @param list<string> $args
+     */
+    protected function runReplicaWithCheckpoint(
+        string $checkpoint,
+        array $args = [],
+    ): void {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--monitor',
+                '--checkpoint=' . $checkpoint,
+                ...$args,
+            ],
+        );
+    }
+
+    /**
      * The result code the replica answers the work with on a connection of its own, success when it throws nothing.
      *
      * @param callable(LdapClient): mixed $work
      */
-    private function resultCodeOf(callable $work): int
+    protected function resultCodeOf(callable $work): int
     {
         $client = $this->buildClient('tcp');
 
@@ -113,7 +111,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         }
     }
 
-    private function replicaBinds(
+    protected function replicaBinds(
         string $dn,
         string $password,
     ): bool {
@@ -124,7 +122,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         );
     }
 
-    private function binds(
+    protected function binds(
         LdapClient $client,
         string $dn,
         string $password,
@@ -147,7 +145,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         }
     }
 
-    private function assertBind(
+    protected function assertBind(
         string $dn,
         string $password,
         bool $shouldSucceed,
@@ -171,7 +169,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
      *
      * @param list<string> $attributes
      */
-    private function waitForReplicaConfig(
+    protected function waitForReplicaConfig(
         string $dn,
         bool $gone = false,
         array $attributes = ['*', '+'],
@@ -195,7 +193,34 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         return $entry;
     }
 
-    private function providerClient(): LdapClient
+    /**
+     * Polls as the replica's manager until the entry holds the value, returning what it last held.
+     */
+    protected function waitForReplicaConfigValue(
+        string $dn,
+        string $attribute,
+        string $value,
+        float $timeoutSeconds = 15.0,
+    ): ?string {
+        $deadline = microtime(true) + $timeoutSeconds;
+
+        do {
+            $held = $this->waitForReplicaConfig(
+                $dn,
+                attributes: [$attribute],
+            )?->get($attribute)?->firstValue();
+
+            if ($held === $value) {
+                return $held;
+            }
+
+            usleep(100_000);
+        } while (microtime(true) < $deadline);
+
+        return $held;
+    }
+
+    protected function providerClient(): LdapClient
     {
         return $this->getClient(
             (new ClientOptions())
@@ -211,7 +236,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
      *
      * @return T
      */
-    private function asProviderManager(callable $work): mixed
+    protected function asProviderManager(callable $work): mixed
     {
         $manager = $this->providerClient();
         $manager->bind(
@@ -226,7 +251,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         }
     }
 
-    private function waitForReplica(
+    protected function waitForReplica(
         string $dn,
         float $timeoutSeconds = 15.0,
     ): ?Entry {
@@ -245,7 +270,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         return null;
     }
 
-    private function waitForReplicaGone(
+    protected function waitForReplicaGone(
         string $dn,
         float $timeoutSeconds = 15.0,
     ): ?Entry {
@@ -264,7 +289,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         return $entry;
     }
 
-    private function waitForReplicaUuid(
+    protected function waitForReplicaUuid(
         string $dn,
         string $uuid,
         float $timeoutSeconds = 15.0,
@@ -290,7 +315,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     /**
      * @param list<string> $attributes
      */
-    private function tryReadFromReplica(
+    protected function tryReadFromReplica(
         string $dn,
         array $attributes = [],
     ): ?Entry {
@@ -312,7 +337,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         }
     }
 
-    private function providerUuidOf(string $dn): string
+    protected function providerUuidOf(string $dn): string
     {
         $uuid = null;
 
@@ -331,7 +356,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     /**
      * @param callable(LdapClient): void $write
      */
-    private function writeToProvider(callable $write): void
+    protected function writeToProvider(callable $write): void
     {
         $provider = $this->getClient(
             (new ClientOptions())

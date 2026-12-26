@@ -441,31 +441,4 @@ trait ReplicaSharedConfigurationTestsTrait
         );
         $this->waitForReplicaServing();
     }
-
-    /**
-     * Polls as the replica's manager until the entry holds the value, returning what it last held.
-     */
-    private function waitForReplicaConfigValue(
-        string $dn,
-        string $attribute,
-        string $value,
-        float $timeoutSeconds = 15.0,
-    ): ?string {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $held = $this->waitForReplicaConfig(
-                $dn,
-                attributes: [$attribute],
-            )?->get($attribute)?->firstValue();
-
-            if ($held === $value) {
-                return $held;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $held;
-    }
 }
