@@ -11,15 +11,12 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Integration\FreeDSx\Ldap\Sync;
-
-use PHPUnit\Framework\Attributes\Group;
+namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 /**
- * A read-only replica under the PCNTL runner.
+ * Shares one read-only replica under the PCNTL runner between a class's tests.
  */
-#[Group('runner-twin-pcntl')]
-final class SyncReplPcntlReplicaTest extends SyncReplReplicaTestCase
+trait ReplicaPcntlServerTrait
 {
     public static function setUpBeforeClass(): void
     {

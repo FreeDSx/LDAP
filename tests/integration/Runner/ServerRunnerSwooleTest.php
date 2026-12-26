@@ -17,25 +17,19 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SharedRequestBudgetTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SwooleRunnerTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
-use function extension_loaded;
 use function fclose;
 
 /**
  * Runs the shared runner suite against the Swoole ServerRunner.
  */
-final class ServerRunnerSwooleTest extends ServerRunnerTestCase
+final class ServerRunnerSwooleTest extends ServerRunnerLimitsTestCase
 {
     use SharedRequestBudgetTestsTrait;
     use StraySignalTestsTrait;
-
-    public function setUp(): void
-    {
-        $this->requireSwoole();
-
-        parent::setUp();
-    }
+    use SwooleRunnerTrait;
 
     public function testConnectionsOpenedAcrossAReloadShareOneRequestBudget(): void
     {
@@ -119,18 +113,8 @@ final class ServerRunnerSwooleTest extends ServerRunnerTestCase
         );
     }
 
-    protected static function runnerArgs(): array
-    {
-        return ['--runner=swoole'];
-    }
-
     protected static function untranslatedStorageArgs(): array
     {
         return ['--storage=memory'];
-    }
-
-    protected static function isRunnerAvailable(): bool
-    {
-        return extension_loaded('swoole');
     }
 }

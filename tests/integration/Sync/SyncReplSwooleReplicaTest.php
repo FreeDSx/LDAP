@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaSwooleServerTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_map;
@@ -31,38 +32,12 @@ use const SIGKILL;
 use const SIGTERM;
 
 /**
- * A read-only replica under the Swoole runner.
+ * The worker pool and task process of a replica under the Swoole runner.
  */
 #[Group('runner-twin-swoole')]
 final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
 {
-    public static function setUpBeforeClass(): void
-    {
-        if (!extension_loaded('swoole')) {
-            return;
-        }
-
-        static::initSharedServer(
-            'ldap-replica',
-            'tcp',
-            [
-                ...static::runnerArgs(),
-                '--monitor',
-            ],
-        );
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        static::tearDownSharedServer();
-    }
-
-    public function setUp(): void
-    {
-        $this->requireSwoole();
-
-        parent::setUp();
-    }
+    use ReplicaSwooleServerTrait;
 
     public function test_a_replica_task_process_respawned_while_the_workers_wait_for_a_reload_restarts_its_tasks(): void
     {
@@ -132,14 +107,6 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
             0,
             $this->serverExitCode(),
         );
-    }
-
-    /**
-     * A pool, which runs the replica's syncs in a process of their own that every serving worker follows.
-     */
-    protected static function runnerArgs(): array
-    {
-        return ['--runner=swoole', '--workers=2'];
     }
 
     private function taskFailurePattern(TaskFailedReason $reason): string

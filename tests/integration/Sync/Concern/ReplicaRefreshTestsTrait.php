@@ -335,24 +335,6 @@ trait ReplicaRefreshTestsTrait
         );
     }
 
-    /**
-     * @param list<string> $args
-     */
-    private function runReplicaWithCheckpoint(
-        string $checkpoint,
-        array $args = [],
-    ): void {
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...static::runnerArgs(),
-                '--monitor',
-                '--checkpoint=' . $checkpoint,
-                ...$args,
-            ],
-        );
-    }
-
     private function copyProviderDatabase(): void
     {
         foreach (self::PROVIDER_DATABASE_FILES as $file) {

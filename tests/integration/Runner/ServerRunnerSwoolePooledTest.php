@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SwooleRunnerTrait;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
@@ -26,7 +27,6 @@ use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Throwable;
 
 use function count;
-use function extension_loaded;
 use function fwrite;
 use function microtime;
 use function posix_kill;
@@ -44,18 +44,12 @@ use const SIGUSR2;
 /**
  * Runs the shared runner suite against the pooled Swoole runner.
  */
-final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
+final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
 {
     use RequiresExtensionsTrait;
+    use SwooleRunnerTrait;
 
     private const WORKERS = 2;
-
-    public function setUp(): void
-    {
-        $this->requireSwoole();
-
-        parent::setUp();
-    }
 
     public function testThePoolMasterWaitsForEveryWorkerToDrainAndStop(): void
     {
@@ -479,11 +473,6 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
             '--runner=swoole',
             '--workers=' . self::WORKERS,
         ];
-    }
-
-    protected static function isRunnerAvailable(): bool
-    {
-        return extension_loaded('swoole');
     }
 
     /**
