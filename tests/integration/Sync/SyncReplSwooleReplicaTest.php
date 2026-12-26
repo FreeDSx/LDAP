@@ -17,17 +17,14 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_map;
 use function escapeshellarg;
 use function exec;
-use function file_put_contents;
 use function posix_kill;
 use function preg_quote;
 use function sprintf;
-use function sys_get_temp_dir;
-use function uniqid;
-use function unlink;
 
 use const SIGHUP;
 use const SIGKILL;
@@ -69,20 +66,13 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
 
     public function test_a_replica_task_process_respawned_while_the_workers_wait_for_a_reload_restarts_its_tasks(): void
     {
-        $flagFile = sys_get_temp_dir() . '/freedsx_replica_reload_' . uniqid(
-            '',
-            true,
-        );
-        file_put_contents(
-            $flagFile,
-            'reloaded',
-        );
+        $flagFile = FlagFile::create('reloaded');
         $this->createServerProcess(
             'tcp',
             [
                 ...static::runnerArgs(),
                 '--log',
-                '--reload-flag-file=' . $flagFile,
+                '--reload-flag-file=' . $flagFile->path,
             ],
         );
 
@@ -97,10 +87,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
                 2,
             );
 
-            file_put_contents(
-                $flagFile,
-                'invalid',
-            );
+            $flagFile->write('invalid');
             foreach ($workers as $pid) {
                 posix_kill(
                     $pid,
@@ -127,7 +114,7 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
                 $output,
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 

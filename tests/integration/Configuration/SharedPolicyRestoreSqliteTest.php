@@ -23,17 +23,12 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Restores a dump whose users are assigned a shared policy, which the dump itself leaves out, into a new database.
@@ -63,14 +58,14 @@ final class SharedPolicyRestoreSqliteTest extends TestCase
         freeDSxPasswordPolicy: cn=staff,cn=password policies,cn=shared
         LDIF;
 
-    private string $source;
+    private ThrowawaySqliteDatabase $source;
 
-    private string $target;
+    private ThrowawaySqliteDatabase $target;
 
     protected function setUp(): void
     {
-        $this->source = self::newDatabase();
-        $this->target = self::newDatabase();
+        $this->source = ThrowawaySqliteDatabase::create();
+        $this->target = ThrowawaySqliteDatabase::create();
 
         self::start($this->source);
         self::server($this->source)
@@ -80,13 +75,8 @@ final class SharedPolicyRestoreSqliteTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ([$this->source, $this->target] as $path) {
-            foreach (['', '-wal', '-shm'] as $suffix) {
-                if (file_exists($path . $suffix)) {
-                    unlink($path . $suffix);
-                }
-            }
-        }
+        $this->source->drop();
+        $this->target->drop();
     }
 
     public function test_an_assignment_is_restored_once_its_policy_is(): void
@@ -141,31 +131,20 @@ final class SharedPolicyRestoreSqliteTest extends TestCase
         return $output->getLdif();
     }
 
-    private static function newDatabase(): string
+    private static function start(ThrowawaySqliteDatabase $database): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_policy_restore_',
-        );
-        self::assertIsString($path);
-
-        return $path;
-    }
-
-    private static function start(string $path): void
-    {
-        Container::forServer(self::options($path))
+        Container::forServer(self::options($database))
             ->get(DirectoryPreparationInterface::class)
             ->prepareToServe();
     }
 
-    private static function server(string $path): LdapServer
+    private static function server(ThrowawaySqliteDatabase $database): LdapServer
     {
-        return new LdapServer(self::options($path));
+        return new LdapServer(self::options($database));
     }
 
-    private static function options(string $path): ServerOptions
+    private static function options(ThrowawaySqliteDatabase $database): ServerOptions
     {
-        return new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path)));
+        return new ServerOptions(TestServerOptions::database($database->config()));
     }
 }

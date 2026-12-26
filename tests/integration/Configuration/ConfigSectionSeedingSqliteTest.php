@@ -21,19 +21,14 @@ use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Seeds cn=config in a database each start reads afresh, as a server stores it across versions.
@@ -53,25 +48,16 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
         -
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_config_seeding_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_a_setting_an_older_version_never_stored_is_stored_on_the_next_start(): void
@@ -133,7 +119,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
     private function options(SearchLimitSettings $limits): ServerOptions
     {
         return new ServerOptions(
-            TestServerOptions::database(PdoConfig::forSqlite($this->path)),
+            TestServerOptions::database($this->database->config()),
             initialSettings: new InitialSettings(searchLimits: $limits),
         );
     }

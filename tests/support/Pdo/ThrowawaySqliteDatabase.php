@@ -15,8 +15,10 @@ namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use PDO;
 
 use function file_exists;
+use function gc_collect_cycles;
 use function sys_get_temp_dir;
 use function tempnam;
 use function unlink;
@@ -24,9 +26,9 @@ use function unlink;
 /**
  * A SQLite database file of its own, for a test that must not share one.
  */
-final class ThrowawaySqliteDatabase
+final readonly class ThrowawaySqliteDatabase
 {
-    private function __construct(private readonly string $path) {}
+    private function __construct(public string $path) {}
 
     public static function create(): self
     {
@@ -48,10 +50,20 @@ final class ThrowawaySqliteDatabase
     }
 
     /**
-     * Removes the file along with those SQLite keeps beside it.
+     * Opens the file directly, beside whatever storage is using it.
+     */
+    public function connect(): PDO
+    {
+        return new PDO('sqlite:' . $this->path);
+    }
+
+    /**
+     * Removes the file and those SQLite keeps beside it, which a finished test can hold open until it is collected.
      */
     public function drop(): void
     {
+        gc_collect_cycles();
+
         foreach (['', '-wal', '-shm'] as $suffix) {
             if (file_exists($this->path . $suffix)) {
                 unlink($this->path . $suffix);

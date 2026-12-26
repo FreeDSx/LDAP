@@ -244,6 +244,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -264,7 +265,7 @@ class ContainerTest extends TestCase
     /**
      * One database per test process, as a fixed shared file outlives the schema that wrote it.
      */
-    private static ?string $sharedStoragePath = null;
+    private static ?ThrowawaySqliteDatabase $sharedDatabase = null;
 
     private Container $subject;
 
@@ -272,13 +273,8 @@ class ContainerTest extends TestCase
     {
         parent::tearDownAfterClass();
 
-        $path = self::$sharedStoragePath;
-        self::$sharedStoragePath = null;
-        if ($path === null) {
-            return;
-        }
-
-        self::removeSqliteFiles($path);
+        self::$sharedDatabase?->drop();
+        self::$sharedDatabase = null;
     }
 
     protected function setUp(): void
@@ -518,14 +514,10 @@ class ContainerTest extends TestCase
     {
         $this->requireSwoole();
 
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'container-',
-        );
-        self::assertIsString($path);
+        $database = ThrowawaySqliteDatabase::create();
         $container = Container::forServer(
             (new ServerOptions(TestServerOptions::database(
-                PdoConfig::forSqlite($path)
+                $database->config()
                     ->setSerializeSwooleWrites(true),
             )))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
         );
@@ -536,7 +528,7 @@ class ContainerTest extends TestCase
                 $container->get(WriterQueueInterface::class),
             );
         } finally {
-            self::removeSqliteFiles($path);
+            $database->drop();
         }
     }
 
@@ -1284,19 +1276,15 @@ class ContainerTest extends TestCase
     {
         $this->requirePcntl();
         $this->requirePosix();
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_container_test_',
-        );
-        self::assertIsString($path);
-        $container = $this->containerFor(TestServerOptions::forStorage(PdoConfig::forSqlite($path)));
+        $database = ThrowawaySqliteDatabase::create();
+        $container = $this->containerFor(TestServerOptions::forStorage($database->config()));
 
         try {
             $container->get(ServerInitialization::class)->start();
 
             self::assertTrue($container->get(ReadEntryInterface::class)->exists(ConfigDn::Root->dn()));
         } finally {
-            self::removeSqliteFiles($path);
+            $database->drop();
         }
     }
 
@@ -1304,13 +1292,9 @@ class ContainerTest extends TestCase
     {
         $this->requirePcntl();
         $this->requirePosix();
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_container_test_',
-        );
-        self::assertIsString($path);
+        $database = ThrowawaySqliteDatabase::create();
         KeyedNamingContexts::in(Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
-            $path,
+            $database->path,
             [
                 'dc=example,dc=com',
                 'o=other',
@@ -1323,7 +1307,7 @@ class ContainerTest extends TestCase
             ),
         )));
         $narrowed = Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
-            $path,
+            $database->path,
             ['dc=example,dc=com'],
         )));
 
@@ -1335,7 +1319,7 @@ class ContainerTest extends TestCase
         try {
             $narrowed->get(ServerInitialization::class)->start();
         } finally {
-            self::removeSqliteFiles($path);
+            $database->drop();
         }
     }
 
@@ -2403,16 +2387,9 @@ class ContainerTest extends TestCase
      */
     private function sharedStorage(): PdoConfig
     {
-        if (self::$sharedStoragePath === null) {
-            $path = tempnam(
-                sys_get_temp_dir(),
-                'freedsx_container_test_',
-            );
-            self::assertIsString($path);
-            self::$sharedStoragePath = $path;
-        }
+        self::$sharedDatabase ??= ThrowawaySqliteDatabase::create();
 
-        return PdoConfig::forSqlite(self::$sharedStoragePath);
+        return self::$sharedDatabase->config();
     }
 
     private function journalingOptions(): ServerOptions
@@ -2432,14 +2409,10 @@ class ContainerTest extends TestCase
     private function resolveReplicaTasks(ConsumerConfig $consumer): void
     {
         $this->requireSwoole();
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'container-',
-        );
-        self::assertIsString($path);
+        $database = ThrowawaySqliteDatabase::create();
 
         try {
-            $tasks = $this->containerFor((new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
+            $tasks = $this->containerFor((new ServerOptions(TestServerOptions::database($database->config())))
                 ->setReplicationConfig(ReplicationConfig::forReplica(
                     new NodeId('replica'),
                     $consumer,
@@ -2450,7 +2423,7 @@ class ContainerTest extends TestCase
                 ($task->make)();
             }
         } finally {
-            self::removeSqliteFiles($path);
+            $database->drop();
         }
     }
 
@@ -2519,20 +2492,16 @@ class ContainerTest extends TestCase
         RunnerConfig $runnerConfig,
         RecordingLogger $logger,
     ): void {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'container-',
-        );
-        self::assertIsString($path);
+        $database = ThrowawaySqliteDatabase::create();
 
         try {
             $this->containerFor(
-                (new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite($path))))
+                (new ServerOptions(TestServerOptions::database($database->config())))
                     ->setRunnerConfig($runnerConfig)
                     ->setLogger($logger),
             )->get(ServerInitialization::class)->start();
         } finally {
-            self::removeSqliteFiles($path);
+            $database->drop();
         }
     }
 
@@ -2548,15 +2517,6 @@ class ContainerTest extends TestCase
         }
 
         return true;
-    }
-
-    private static function removeSqliteFiles(string $path): void
-    {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($path . $suffix)) {
-                unlink($path . $suffix);
-            }
-        }
     }
 
     /**

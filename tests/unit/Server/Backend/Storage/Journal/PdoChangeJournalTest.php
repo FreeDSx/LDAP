@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 
 final class PdoChangeJournalTest extends TestCase
@@ -48,9 +49,9 @@ final class PdoChangeJournalTest extends TestCase
 
     private PDO $pdo;
 
-    private ?string $databaseFile = null;
+    private ?ThrowawaySqliteDatabase $database = null;
 
-    private ?string $copyFile = null;
+    private ?ThrowawaySqliteDatabase $copy = null;
 
     protected function setUp(): void
     {
@@ -61,11 +62,8 @@ final class PdoChangeJournalTest extends TestCase
 
     protected function tearDown(): void
     {
-        foreach ([$this->databaseFile, $this->copyFile] as $file) {
-            if ($file !== null) {
-                @unlink($file);
-            }
-        }
+        $this->database?->drop();
+        $this->copy?->drop();
     }
 
     public function test_it_allocates_strictly_increasing_seq_numbers(): void
@@ -507,22 +505,19 @@ final class PdoChangeJournalTest extends TestCase
 
     public function test_a_database_restored_from_a_copy_does_not_recognize_the_history_it_lost(): void
     {
-        $this->databaseFile = (string) tempnam(
-            sys_get_temp_dir(),
-            'journal',
-        );
-        $this->copyFile = $this->databaseFile . '.copy';
-        $journal = $this->journalOn(new PDO('sqlite:' . $this->databaseFile));
+        $this->database = ThrowawaySqliteDatabase::create();
+        $this->copy = ThrowawaySqliteDatabase::create();
+        $journal = $this->journalOn($this->database->connect());
         $generation = $journal->generation();
         $journal->append($this->change('cn=a,dc=example,dc=com'));
         copy(
-            $this->databaseFile,
-            $this->copyFile,
+            $this->database->path,
+            $this->copy->path,
         );
         $journal->append($this->change('cn=lost,dc=example,dc=com'));
         $lost = $journal->head();
 
-        $restored = $this->journalOn(new PDO('sqlite:' . $this->copyFile));
+        $restored = $this->journalOn($this->copy->connect());
         $restored->append($this->change('cn=after-the-restore,dc=example,dc=com'));
 
         self::assertSame(

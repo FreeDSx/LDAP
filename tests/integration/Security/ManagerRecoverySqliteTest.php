@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
@@ -41,13 +40,9 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Recovers a lost manager password by replaying a change offline, the way an operator with the database would.
@@ -92,25 +87,16 @@ final class ManagerRecoverySqliteTest extends TestCase
         dc: foo
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_manager_recovery_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     #[DataProvider('serverProvider')]
@@ -241,7 +227,7 @@ final class ManagerRecoverySqliteTest extends TestCase
 
     private function options(bool $replica): ServerOptions
     {
-        $storage = PdoConfig::forSqlite($this->path);
+        $storage = $this->database->config();
         $options = $replica
             ? TestServerOptions::replicaOn($storage)
             : new ServerOptions(TestServerOptions::database($storage));

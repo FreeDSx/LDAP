@@ -26,17 +26,12 @@ use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function file_exists;
-use function sys_get_temp_dir;
-use function tempnam;
-use function unlink;
 
 /**
  * Registers a node offline against a database the provider has served from, as a scripted setup would.
@@ -85,26 +80,17 @@ final class NodeRegistrationSqliteTest extends TestCase
         -
         LDIF;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'freedsx_node_registration_',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
         $this->start('dc1');
     }
 
     protected function tearDown(): void
     {
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            if (file_exists($this->path . $suffix)) {
-                unlink($this->path . $suffix);
-            }
-        }
+        $this->database->drop();
     }
 
     public function test_a_node_registered_offline_is_kept_by_the_next_start(): void
@@ -147,7 +133,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
         (new LdapServer(new ServerOptions(
-            databaseConfig: TestServerOptions::database(PdoConfig::forSqlite($this->path)),
+            databaseConfig: TestServerOptions::database($this->database->config()),
             replicationConfig: TestServerOptions::replicaRole(),
         )))->applyChanges(new StringLdifLoader(self::NODE_LDIF));
     }
@@ -236,7 +222,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         ?PasswordStorage $storage = null,
     ): ServerOptions {
         return new ServerOptions(
-            databaseConfig: TestServerOptions::database(PdoConfig::forSqlite($this->path)),
+            databaseConfig: TestServerOptions::database($this->database->config()),
             replicationConfig: ReplicationConfig::forProvider(new NodeId($id)),
             passwordConfig: new PasswordConfig(
                 $limits,

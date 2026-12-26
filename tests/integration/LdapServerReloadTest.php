@@ -14,29 +14,29 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap;
 
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 final class LdapServerReloadTest extends ServerTestCase
 {
-    private string $reloadFlagFile;
+    private FlagFile $reloadFlagFile;
 
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
 
-        $this->reloadFlagFile = sys_get_temp_dir() . '/ldap_reload_flag_' . getmypid() . '.txt';
-        @unlink($this->reloadFlagFile);
+        $this->reloadFlagFile = FlagFile::absent();
 
         parent::setUp();
 
         $this->createServerProcess(
             'tcp',
-            ['--reload-flag-file=' . $this->reloadFlagFile],
+            ['--reload-flag-file=' . $this->reloadFlagFile->path],
         );
     }
 
     public function tearDown(): void
     {
-        @unlink($this->reloadFlagFile);
+        $this->reloadFlagFile->remove();
 
         parent::tearDown();
     }
@@ -48,10 +48,7 @@ final class LdapServerReloadTest extends ServerTestCase
 
     public function testSighupReloadAppliesTheFileDrivenConfiguration(): void
     {
-        file_put_contents(
-            $this->reloadFlagFile,
-            'reloaded',
-        );
+        $this->reloadFlagFile->write('reloaded');
 
         $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('configuration reloaded...');
@@ -64,10 +61,7 @@ final class LdapServerReloadTest extends ServerTestCase
 
     public function testSighupReloadRefusesAConfigurationTheServerWouldRefuseToStartWith(): void
     {
-        file_put_contents(
-            $this->reloadFlagFile,
-            'unstartable',
-        );
+        $this->reloadFlagFile->write('unstartable');
 
         $this->sendServerSignal(SIGHUP);
         $this->waitForServerOutput('configuration reloaded...');

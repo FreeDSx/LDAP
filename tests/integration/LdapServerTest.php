@@ -49,6 +49,7 @@ use Tests\Support\FreeDSx\Ldap\Protocol\EncodedFieldsControl;
 use Tests\Support\FreeDSx\Ldap\Protocol\ResponseSentAsRequest;
 use Tests\Support\FreeDSx\Ldap\Protocol\TrailingComponentRequest;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Throwable;
 
 final class LdapServerTest extends ServerTestCase
@@ -2122,11 +2123,10 @@ final class LdapServerTest extends ServerTestCase
     public function testAReloadThatIsActuallyPerformedIsCounted(): void
     {
         $this->requirePosix();
-        $flagFile = sys_get_temp_dir() . '/freedsx_reload_' . uniqid('', true);
-        touch($flagFile);
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--monitor', '--log', '--reload-flag-file=' . $flagFile],
+            ['--monitor', '--log', '--reload-flag-file=' . $flagFile->path],
         );
         $this->authenticateAdmin();
 
@@ -2143,7 +2143,7 @@ final class LdapServerTest extends ServerTestCase
             );
             $this->assertNotNull($this->monitorEntry()->get('configReloadTime'));
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 

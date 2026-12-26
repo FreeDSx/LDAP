@@ -424,6 +424,6 @@ trait SqliteReindexTestsTrait
 
     private function pdo(): PDO
     {
-        return new PDO('sqlite:' . $this->path);
+        return $this->database->connect();
     }
 }

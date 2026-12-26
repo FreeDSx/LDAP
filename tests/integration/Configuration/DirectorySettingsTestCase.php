@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 /**
  * Serves the limits from cn=config, where the first start stores them and the manager changes them.
@@ -131,20 +132,13 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
 
     public function test_a_config_reloader_is_handed_the_configured_limits_and_not_the_stored_ones(): void
     {
-        $flagFile = (string) tempnam(
-            sys_get_temp_dir(),
-            'freedsx_directory_settings_reload_',
-        );
-        file_put_contents(
-            $flagFile,
-            'advertise-search-size',
-        );
+        $flagFile = FlagFile::create('advertise-search-size');
 
         try {
             $this->startServer(
                 maxSearchSize: 7,
                 keepStorage: false,
-                extraArgs: ['--reload-flag-file=' . $flagFile],
+                extraArgs: ['--reload-flag-file=' . $flagFile->path],
             );
             $this->changeMaxSearchSize('2');
             $this->waitForServerOutput('Server configuration reloaded');
@@ -156,7 +150,7 @@ abstract class DirectorySettingsTestCase extends ServerTestCase
                 $this->advertisedAltServer(),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 

@@ -25,28 +25,23 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
-
-use function sys_get_temp_dir;
-use function uniqid;
-use function unlink;
 
 final class ReplicaUpstreamStartupTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private string $database;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $this->database = sys_get_temp_dir() . '/freedsx_replica_upstream_' . uniqid() . '.sqlite';
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach ([$this->database, $this->database . '-wal', $this->database . '-shm'] as $file) {
-            @unlink($file);
-        }
+        $this->database->drop();
     }
 
     public function test_a_replica_that_does_not_bind_as_its_own_node_is_refused_at_startup(): void
@@ -87,7 +82,7 @@ final class ReplicaUpstreamStartupTest extends TestCase
     private function start(ConsumerConfig $consumer): void
     {
         $options = (new ServerOptions(DatabaseConfig::forSqlite(
-            $this->database,
+            $this->database->path,
             ['dc=example,dc=com'],
         )))->setReplicationConfig(ReplicationConfig::forReplica(
             new NodeId('replica'),

@@ -23,6 +23,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -32,32 +33,25 @@ final class PdoStorageContainerProviderTest extends TestCase
 
     use SqliteTableNamesTrait;
 
-    private string $path;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $path = tempnam(
-            sys_get_temp_dir(),
-            'pdo-provider-',
-        );
-        self::assertIsString($path);
-        $this->path = $path;
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        if (is_file($this->path)) {
-            unlink($this->path);
-        }
+        $this->database->drop();
     }
 
     public function test_a_reconnect_does_not_apply_the_schema_again(): void
     {
         $container = Container::forServer(
-            TestServerOptions::forStorage(PdoConfig::forSqlite($this->path)),
+            TestServerOptions::forStorage($this->database->config()),
         );
         $connection = $container->get(PdoConnection::class);
-        $probe = new PDO('sqlite:' . $this->path);
+        $probe = $this->database->connect();
         $probe->exec('DROP TABLE ldap_schema_version');
 
         $connection->reset();
@@ -102,13 +96,13 @@ final class PdoStorageContainerProviderTest extends TestCase
     public function test_disabling_schema_setup_leaves_the_database_empty(): void
     {
         $connection = Container::forServer(TestServerOptions::forStorage(
-            PdoConfig::forSqlite($this->path)
+            $this->database->config()
                 ->setInitializeSchema(false),
         ))->get(PdoConnection::class);
 
         self::assertSame(
             [],
-            $this->tableNames(new PDO('sqlite:' . $this->path)),
+            $this->tableNames($this->database->connect()),
         );
         unset($connection);
     }

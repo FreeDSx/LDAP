@@ -28,9 +28,9 @@ use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
 /**
@@ -76,19 +76,21 @@ abstract class LdapReindexTestCase extends TestCase
 
         LDIF;
 
-    protected string $path;
+    protected ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
         $this->requireRunnerExtension();
 
-        $this->path = TestWorker::path($this->databaseName());
-        $this->removeDatabase();
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        $this->removeDatabase();
+        // Teardown still runs when setUp skipped before making a database.
+        if (isset($this->database)) {
+            $this->database->drop();
+        }
     }
 
     public function test_reindex_preserves_entry_attributes(): void
@@ -109,11 +111,6 @@ abstract class LdapReindexTestCase extends TestCase
             );
         });
     }
-
-    /**
-     * Names the database file, so two runners under one worker never share it.
-     */
-    abstract protected function databaseName(): string;
 
     abstract protected function storageConfig(): StorageConfigInterface;
 
@@ -163,21 +160,6 @@ abstract class LdapReindexTestCase extends TestCase
         }
 
         return $entryDNs;
-    }
-
-    protected function removeDatabase(): void
-    {
-        // Teardown still runs when setUp skipped before naming a database.
-        if (!isset($this->path)) {
-            return;
-        }
-
-        foreach (['', '-wal', '-shm'] as $suffix) {
-            $file = $this->path . $suffix;
-            if (file_exists($file)) {
-                unlink($file);
-            }
-        }
     }
 
     /**

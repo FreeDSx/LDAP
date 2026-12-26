@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 /**
  * Serves the administrators from cn=access,cn=shared, where the manager changes them for open connections too.
@@ -106,14 +107,10 @@ abstract class AccessSettingsTestCase extends ServerTestCase
 
     public function test_changed_administrators_apply_even_while_the_config_reloader_fails(): void
     {
-        $flagFile = sys_get_temp_dir() . '/freedsx_access_reload_' . getmypid();
-        file_put_contents(
-            $flagFile,
-            'invalid',
-        );
+        $flagFile = FlagFile::create('invalid');
 
         try {
-            $this->startServer('--reload-flag-file=' . $flagFile);
+            $this->startServer('--reload-flag-file=' . $flagFile->path);
             $admin = $this->openConnection(self::ADMIN_DN);
             $before = self::resetResult($admin);
 
@@ -123,7 +120,7 @@ abstract class AccessSettingsTestCase extends ServerTestCase
                 $before,
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
 
         self::assertSame(

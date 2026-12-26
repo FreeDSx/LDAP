@@ -25,29 +25,27 @@ use FreeDSx\Ldap\Server\System\Files\FileException;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
 use function sprintf;
 use function sys_get_temp_dir;
 use function uniqid;
-use function unlink;
 
 final class ReplicaCheckpointStartupTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private string $database;
+    private ThrowawaySqliteDatabase $database;
 
     protected function setUp(): void
     {
-        $this->database = sys_get_temp_dir() . '/freedsx_replica_checkpoint_' . uniqid() . '.sqlite';
+        $this->database = ThrowawaySqliteDatabase::create();
     }
 
     protected function tearDown(): void
     {
-        foreach ([$this->database, $this->database . '-wal', $this->database . '-shm'] as $file) {
-            @unlink($file);
-        }
+        $this->database->drop();
     }
 
     public function test_a_replica_whose_checkpoint_directory_is_missing_is_refused_at_startup(): void
@@ -61,7 +59,7 @@ final class ReplicaCheckpointStartupTest extends TestCase
         );
         $consumer->setRequireUpstreamConfidentiality(false);
         $options = (new ServerOptions(DatabaseConfig::forSqlite(
-            $this->database,
+            $this->database->path,
             ['dc=example,dc=com'],
         )))->setReplicationConfig(ReplicationConfig::forReplica(
             new NodeId('replica'),

@@ -24,13 +24,12 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_map;
 use function extension_loaded;
-use function file_put_contents;
 use function range;
 use function str_repeat;
-use function unlink;
 
 /**
  * Runs the shared runner suite against the PcntlServerRunner.
@@ -43,10 +42,10 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
     public function testASessionThatCannotFollowAReloadIsEndedAsUnavailable(): void
     {
         $this->requirePosix();
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile],
+            ['--log', '--reload-flag-file=' . $flagFile->path],
         );
         $queue = $this->rawQueue();
         $queue->sendMessage(new LdapMessageRequest(
@@ -59,10 +58,7 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
         $queue->getMessage(1);
 
         try {
-            file_put_contents(
-                $flagFile,
-                'deny-sn-parent-only',
-            );
+            $flagFile->write('deny-sn-parent-only');
             $this->sendServerSignal(SIGHUP);
 
             $queue->getMessage();
@@ -75,7 +71,7 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
             );
         } finally {
             $queue->close();
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
@@ -141,7 +137,7 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
 
     public function testAReloadKeepsTheServerMemoryLimitTheServerStartedWith(): void
     {
-        $flagFile = $this->makeFlagFile();
+        $flagFile = FlagFile::create();
 
         try {
             $this->createServerProcess(
@@ -151,13 +147,10 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
                     '--monitor',
                     '--server-memory-limit=260000000',
                     '--max-held-request-size=100000000',
-                    '--reload-flag-file=' . $flagFile,
+                    '--reload-flag-file=' . $flagFile->path,
                 ],
             );
-            file_put_contents(
-                $flagFile,
-                'more-server-memory',
-            );
+            $flagFile->write('more-server-memory');
             $this->sendServerSignal(SIGHUP);
             $this->waitForServerOutput(ServerEvent::ReloadApplied->messageTemplate());
 
@@ -166,7 +159,7 @@ final class ServerRunnerPcntlTest extends ServerRunnerTestCase
                 $this->readConnectionsMax(),
             );
         } finally {
-            @unlink($flagFile);
+            $flagFile->remove();
         }
     }
 
