@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -65,8 +66,8 @@ final class PasswordSectionTest extends TestCase
         self::assertSame(
             [null, [ConfigDn::DefaultPasswordPolicy->value]],
             [
-                $without->get(PasswordSection::DEFAULT_POLICY)?->getValues(),
-                $this->subject->seed($options)->get(PasswordSection::DEFAULT_POLICY)?->getValues(),
+                $without->get(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY)?->getValues(),
+                $this->subject->seed($options)->get(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY)?->getValues(),
             ],
         );
     }
@@ -79,7 +80,7 @@ final class PasswordSectionTest extends TestCase
             [$default, null],
             [
                 PasswordSection::defaultPolicyOf($this->passwordEntry([
-                    PasswordSection::DEFAULT_POLICY => [$default],
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => [$default],
                 ]))?->toString(),
                 PasswordSection::defaultPolicyOf($this->passwordEntry([])),
             ],
@@ -206,12 +207,12 @@ final class PasswordSectionTest extends TestCase
             'freeDSxPasswordReportAccountLock',
         ];
         yield 'a default policy outside the shared policies' => [
-            [PasswordSection::DEFAULT_POLICY => ['cn=policy,dc=foo,dc=bar']],
-            PasswordSection::DEFAULT_POLICY,
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => ['cn=policy,dc=foo,dc=bar']],
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
         ];
         yield 'a default policy naming the container' => [
-            [PasswordSection::DEFAULT_POLICY => [ConfigDn::PasswordPolicies->value]],
-            PasswordSection::DEFAULT_POLICY,
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => [ConfigDn::PasswordPolicies->value]],
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
         ];
         yield 'a maximum of zero' => [
             ['freeDSxPasswordMaxValues' => ['0']],

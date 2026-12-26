@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -106,7 +107,7 @@ final class DefaultPolicyInitializerTest extends TestCase
     public function test_a_default_the_manager_cleared_and_deleted_stays_gone_on_a_later_start(): void
     {
         $this->start(PasswordPolicy::standard());
-        $this->storage->store($this->settings()->reset(PasswordSection::DEFAULT_POLICY));
+        $this->storage->store($this->settings()->reset(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY));
         $this->storage->remove(ConfigDn::DefaultPasswordPolicy->dn()->normalize());
 
         $this->start(PasswordPolicy::standard());
@@ -181,7 +182,7 @@ final class DefaultPolicyInitializerTest extends TestCase
         $this->start(null);
 
         self::assertSame(
-            [ConfigDn::Password->value => [PasswordSection::DEFAULT_POLICY]],
+            [ConfigDn::Password->value => [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY]],
             $this->overridden(),
         );
     }
@@ -195,7 +196,7 @@ final class DefaultPolicyInitializerTest extends TestCase
         array $reported,
     ): void {
         $this->start(PasswordPolicy::standard());
-        $this->storage->store($this->settings()->reset(PasswordSection::DEFAULT_POLICY));
+        $this->storage->store($this->settings()->reset(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY));
 
         $this->start($configured);
 
@@ -216,14 +217,14 @@ final class DefaultPolicyInitializerTest extends TestCase
         ];
         yield 'another one' => [
             self::requiring(10),
-            [ConfigDn::Password->value => [PasswordSection::DEFAULT_POLICY]],
+            [ConfigDn::Password->value => [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY]],
         ];
     }
 
     public function test_configuring_no_policy_is_not_reported_once_the_manager_cleared_the_default(): void
     {
         $this->start(PasswordPolicy::standard());
-        $this->storage->store($this->settings()->reset(PasswordSection::DEFAULT_POLICY));
+        $this->storage->store($this->settings()->reset(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY));
 
         $this->start(null);
 
@@ -241,7 +242,7 @@ final class DefaultPolicyInitializerTest extends TestCase
     ): void {
         $this->start(PasswordPolicy::standard());
         $this->storage->store($this->settings()->set(
-            PasswordSection::DEFAULT_POLICY,
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
             $default,
         ));
 
@@ -357,7 +358,7 @@ final class DefaultPolicyInitializerTest extends TestCase
     private function storedDefault(): ?string
     {
         return $this->settings()
-            ->get(PasswordSection::DEFAULT_POLICY)
+            ->get(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY)
             ?->firstValue();
     }
 

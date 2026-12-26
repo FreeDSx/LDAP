@@ -22,8 +22,8 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -235,7 +235,7 @@ abstract class DefaultPasswordPolicyTestCase extends ServerTestCase
         return Operations::modify(
             ConfigDn::Password->value,
             Change::replace(
-                PasswordSection::DEFAULT_POLICY,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
                 ...$dn,
             ),
         );

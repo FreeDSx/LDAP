@@ -17,11 +17,11 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -76,7 +76,7 @@ final class SharedPolicyGuardTest extends TestCase
         yield 'settings naming none' => [self::settings()];
         yield 'an entry that is not the password settings' => [Entry::fromArray(
             'cn=user,dc=foo,dc=bar',
-            [PasswordSection::DEFAULT_POLICY => [self::OTHER_DN]],
+            [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => [self::OTHER_DN]],
         )];
     }
 
@@ -152,7 +152,7 @@ final class SharedPolicyGuardTest extends TestCase
             ConfigDn::Password->value,
             [
                 'cn' => ['password'],
-                PasswordSection::DEFAULT_POLICY => $default,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => $default,
             ],
         );
     }

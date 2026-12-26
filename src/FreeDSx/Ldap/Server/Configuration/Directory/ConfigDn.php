@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Entry\Dn;
 /**
  * Every entry the server keeps at a fixed name, in its own cn=config or in the cn=shared every node holds.
  *
- * @internal
+ * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

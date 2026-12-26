@@ -17,8 +17,8 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
@@ -35,8 +35,6 @@ use function sprintf;
  */
 readonly class PasswordSection implements ConfigSectionInterface
 {
-    public const DEFAULT_POLICY = 'freeDSxPasswordDefaultPolicy';
-
     private const OBJECT_CLASS = 'freeDSxPassword';
 
     private const ALLOW_PRE_HASHED = 'freeDSxPasswordAllowPreHashed';
@@ -69,7 +67,7 @@ readonly class PasswordSection implements ConfigSectionInterface
             self::REPORT_ACCOUNT_LOCK,
             self::MAX_VALUES,
             self::LAST_SUCCESS_PRECISION,
-            self::DEFAULT_POLICY,
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
         ];
     }
 
@@ -80,7 +78,7 @@ readonly class PasswordSection implements ConfigSectionInterface
         return $options->getInitialSettings()->getPasswordPolicy() === null
             ? $entry
             : $entry->set(
-                self::DEFAULT_POLICY,
+                PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
                 ConfigDn::DefaultPasswordPolicy->value,
             );
     }
@@ -97,7 +95,7 @@ readonly class PasswordSection implements ConfigSectionInterface
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
+                    ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['password'],
@@ -116,7 +114,7 @@ readonly class PasswordSection implements ConfigSectionInterface
      */
     public static function defaultPolicyOf(Entry $entry): ?Dn
     {
-        $default = (new SettingValues($entry))->dn(self::DEFAULT_POLICY);
+        $default = (new SettingValues($entry))->dn(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY);
 
         if ($default === null || PolicyEntry::isShared($default)) {
             return $default;
@@ -124,7 +122,7 @@ readonly class PasswordSection implements ConfigSectionInterface
 
         throw new InvalidArgumentException(sprintf(
             'The attribute "%s" must name an entry directly beneath %s.',
-            self::DEFAULT_POLICY,
+            PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
             ConfigDn::PasswordPolicies->value,
         ));
     }

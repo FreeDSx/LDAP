@@ -19,11 +19,11 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\OverriddenSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
@@ -103,11 +103,11 @@ readonly class DefaultPolicyInitializer implements DirectoryInitializerInterface
      */
     private static function hasNamedDefault(Entry $settings): bool
     {
-        return $settings->has(PasswordSection::DEFAULT_POLICY)
+        return $settings->has(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY)
             || $settings
                 ->get(SeededEntryInitializer::SEEDED_SETTING)
                 ?->has(
-                    PasswordSection::DEFAULT_POLICY,
+                    PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY,
                     caseSensitive: false,
                 ) === true;
     }
@@ -182,7 +182,7 @@ readonly class DefaultPolicyInitializer implements DirectoryInitializerInterface
             : self::entryOf($this->configured)->toArray() !== self::entryOf($shipped)->toArray();
 
         return $isAskedFor
-            ? [PasswordSection::DEFAULT_POLICY]
+            ? [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY]
             : [];
     }
 

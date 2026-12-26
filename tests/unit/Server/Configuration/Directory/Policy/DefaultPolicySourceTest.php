@@ -16,11 +16,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Policy;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use PHPUnit\Framework\TestCase;
@@ -112,7 +112,7 @@ final class DefaultPolicySourceTest extends TestCase
             ConfigDn::Password->value,
             [
                 'cn' => ['password'],
-                ...($default === null ? [] : [PasswordSection::DEFAULT_POLICY => [$default]]),
+                ...($default === null ? [] : [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => [$default]]),
             ],
         );
     }

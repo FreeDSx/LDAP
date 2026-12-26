@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -56,7 +55,7 @@ readonly class SaslEntry implements SeededEntryInterface
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
+                    ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
                     self::OBJECT_CLASS,
                 ],
                 'cn' => [ConfigDn::Sasl->dn()->getRdn()->getValue()],
