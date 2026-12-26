@@ -14,10 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Subject;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Token\NodeToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Matches any identity, authenticated or anonymous.
+ * Matches any identity but a registered node, authenticated or anonymous.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -27,6 +28,6 @@ final class AnySubjectMatcher implements TokenDecidedSubjectInterface
         TokenInterface $token,
         ?Dn $targetDn,
     ): bool {
-        return true;
+        return !$token instanceof NodeToken;
     }
 }

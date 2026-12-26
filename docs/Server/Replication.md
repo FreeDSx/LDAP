@@ -398,6 +398,7 @@ anything written locally.
 Access control is enforced on each side, and FreeDSx ACL is server configuration that does not replicate:
 
 * On the provider, what the node may search bounds what reaches the replica. An entry moved out of it is removed there.
+  Only a rule that names nodes applies to a node. An entry hidden from `Subject::anyone()` still reaches the replica.
 * On the replica, its own rules bound what its clients see. A looser policy there can expose what the provider
   would not.
 
@@ -422,6 +423,6 @@ A replica takes its [default policy](Password-Policy.md#the-default-policy) from
 own initial settings. It applies the provider's lockout, expiry and grace state, and its bind failures and grace logins
 count across the whole cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
-The default rules grant registered nodes what this needs. Access rules built with `AclRules::fromEmpty()` must add it
-with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind connection rate limiting, as
-cluster-wide lockout is not instantaneous.
+The default rules grant registered nodes what this and their sync need. Access rules built with `AclRules::fromEmpty()`
+must add it with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind
+connection rate limiting, as cluster-wide lockout is not instantaneous.

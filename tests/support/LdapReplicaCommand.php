@@ -63,6 +63,11 @@ final class LdapReplicaCommand extends Command
     public const HIDDEN_FROM_SYNC = 'ou=hidden,ou=people,dc=foo,dc=bar';
 
     /**
+     * A subtree the provider hides from every user, but not from a registered node.
+     */
+    public const HIDDEN_FROM_ANYONE = 'ou=private,ou=people,dc=foo,dc=bar';
+
+    /**
      * Tests assert on forwarded bind state, so they should not wait a production drain for it.
      */
     private const FORWARD_INTERVAL = 0.05;
@@ -554,6 +559,7 @@ final class LdapReplicaCommand extends Command
             '--storage=sqlite',
             '--allow-sync',
             '--hide-from-sync=' . self::HIDDEN_FROM_SYNC,
+            '--hide-from-anyone=' . self::HIDDEN_FROM_ANYONE,
             ...$this->providerArgs($input),
         ];
     }

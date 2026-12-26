@@ -297,7 +297,7 @@ or on a policy built from `fromEmpty()`.
 | `fullAccess($subject, $target = new AnyTargetMatcher())`  | Every operation, every attribute write, and relocation over the target            |
 | `selfServiceWrites($attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
 | `credentialProtection($administrators = null)`            | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
-| `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | The content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
+| `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | Search of the target, the content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `passwordPolicyStateAccess($subject)`                     | Reading the password policy state attributes, alongside any grant already made    |
 | `accountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
 | `withheldAttributes($subject, $attribute, ...$attributes)` | Withholding the attributes from the subject in reads, filters and sort keys (see [Attribute Rules](#attribute-rules)) |
@@ -416,6 +416,9 @@ Use the `Subject` factory to build subject matchers.
 | `Subject::replicaNodes()`                                                                            | Any [registered](Configuration.md#registered-nodes) read-only node    |
 | `Subject::node(string $id)`                                                                          | The registered node with the given id (case-insensitive)              |
 | `Subject::callback(Closure $fn)`                                                                     | Delegates to `fn(TokenInterface $token, Dn $targetDn): bool`          |
+
+A registered node is matched only by `replicaNodes()`, `node()` or a callback. No other subject covers it, not even
+`anyone()`, and naming its DN is refused.
 
 **Group membership caching**: `Subject::group()` re-reads the group entry at most once per `$cacheTtl` seconds
 (default: 5, or 0 to read every time). Membership is checked for every entry a search returns, so reading it each

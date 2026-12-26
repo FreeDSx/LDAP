@@ -74,6 +74,12 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'A subtree cn=user, the sync identity, and registered read-only nodes may not search or compare',
             )
             ->addOption(
+                'hide-from-anyone',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'A subtree no user may search or compare, which leaves registered nodes to receive it',
+            )
+            ->addOption(
                 'unreadable-to-sync',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -151,6 +157,17 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                     $hiddenFromSync,
                 ),
             ));
+        }
+
+        $hiddenFromAnyone = $this->getStringOption(
+            $input,
+            'hide-from-anyone',
+        );
+        if ($hiddenFromAnyone !== '') {
+            $options->setAclRules($options->getAclRules()->prepend($this->hiddenFrom(
+                Subject::anyone(),
+                $hiddenFromAnyone,
+            )));
         }
 
         $deniedForward = $this->getStringOption(

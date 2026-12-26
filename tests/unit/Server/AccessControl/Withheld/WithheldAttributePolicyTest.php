@@ -32,7 +32,7 @@ final class WithheldAttributePolicyTest extends TestCase
     {
         $this->subject = new WithheldAttributePolicy(
             new RuleBasedAccessControl(AclRules::fromEmpty(
-                confidential: [ConfidentialAccessRule::allowAny(Subject::authenticated())],
+                confidential: [ConfidentialAccessRule::allowAny(Subject::node('edge1'))],
             )),
             SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load()),
         );

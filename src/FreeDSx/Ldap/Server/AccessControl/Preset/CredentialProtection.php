@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Subject\EveryIdentitySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -121,21 +122,23 @@ final readonly class CredentialProtection implements AclPresetInterface
      */
     private static function denials(): array
     {
+        $everyone = new EveryIdentitySubjectMatcher();
+
         return [
             OperationRule::deny(
-                Subject::anyone(),
+                $everyone,
                 new AnyTargetMatcher(),
                 OperationType::PasswordModify,
             ),
             AttributeRule::deny(
-                Subject::anyone(),
+                $everyone,
                 new AnyTargetMatcher(),
                 'userPassword',
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
             )->forWrite(),
             AttributeRule::deny(
-                Subject::anyone(),
+                $everyone,
                 new AnyTargetMatcher(),
                 'userPassword',
                 PasswordPolicyOid::NAME_PWD_HISTORY,

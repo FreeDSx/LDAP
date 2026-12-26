@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Subject;
 
 use Closure;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
  * Factory for common subject matchers.
@@ -29,7 +31,7 @@ final class Subject
     private function __construct() {}
 
     /**
-     * Matches any identity, authenticated or anonymous.
+     * Matches any identity but a registered node, authenticated or anonymous.
      */
     public static function anyone(): SubjectMatcherInterface
     {
@@ -45,7 +47,7 @@ final class Subject
     }
 
     /**
-     * Matches any successfully authenticated identity.
+     * Matches any successfully authenticated identity but a registered node.
      */
     public static function authenticated(): SubjectMatcherInterface
     {
@@ -62,17 +64,25 @@ final class Subject
 
     /**
      * Matches a specific bound DN (case-insensitive).
+     *
+     * @throws InvalidArgumentException when the DN is a registered node's, which only node() and replicaNodes() match
      */
     public static function dn(string $dn): SubjectMatcherInterface
     {
+        self::assertNotNodes($dn);
+
         return new DnSubjectMatcher($dn);
     }
 
     /**
      * Matches when the bound DN is within a given subtree (case-insensitive).
+     *
+     * @throws InvalidArgumentException when the subtree holds registered nodes, which only node() and replicaNodes() match
      */
     public static function dnSubtree(string $dn): SubjectMatcherInterface
     {
+        self::assertNotNodes($dn);
+
         return new DnSubtreeSubjectMatcher($dn);
     }
 
@@ -122,5 +132,21 @@ final class Subject
     public static function callback(Closure $callback): SubjectMatcherInterface
     {
         return new CallbackSubjectMatcher($callback);
+    }
+
+    /**
+     * Nodes are the only identities beneath the shared configuration, and a deny naming one this way would never apply.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function assertNotNodes(string $dn): void
+    {
+        if (!ConfigDn::Shared->contains(new Dn($dn))) {
+            return;
+        }
+
+        throw new InvalidArgumentException(
+            'A DN beneath cn=shared matches no identity. Match registered nodes with Subject::node() or Subject::replicaNodes().',
+        );
     }
 }
