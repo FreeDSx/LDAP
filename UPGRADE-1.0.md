@@ -35,8 +35,11 @@ $client->bindSasl($options, MechanismName::DIGEST_MD5);
 $client->bindSasl($options); // auto-select (null)
 ```
 
-The DIGEST-MD5 integrity and privacy security layers are removed. A bind using `setUseIntegrity(true)` or
-`setUsePrivacy(true)` is refused with a `BindException`. Use TLS to protect the connection instead.
+Auto-selecting now prefers SCRAM over DIGEST-MD5 and CRAM-MD5. Pass `ScramOptions` when the server offers SCRAM, or name
+the mechanism to use.
+
+The DIGEST-MD5 integrity and privacy security layers are removed, along with the `use_integrity` and `use_privacy`
+options. Use TLS to protect the connection instead.
 
 ### Client Options
 

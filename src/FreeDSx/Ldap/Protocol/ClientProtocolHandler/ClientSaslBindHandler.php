@@ -30,7 +30,6 @@ use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\MechanismInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
-use FreeDSx\Sasl\Options\DigestMD5Options;
 use FreeDSx\Sasl\Sasl;
 use FreeDSx\Sasl\SaslContext;
 use FreeDSx\Sasl\SaslInterface;
@@ -67,7 +66,6 @@ class ClientSaslBindHandler implements RequestHandlerInterface
     {
         /** @var SaslBindRequest $request */
         $request = $message->getRequest();
-        $this->refuseSecurityLayer($request);
         $this->controls = $message->controls()->toArray();
 
         # If we are selecting a mechanism from the RootDSE, we must check for a downgrade afterwards.
@@ -228,22 +226,6 @@ class ClientSaslBindHandler implements RequestHandlerInterface
         }
 
         return $response;
-    }
-
-    /**
-     * Refuses a DIGEST-MD5 bind that asks for an integrity or privacy layer, which is not supported.
-     *
-     * @throws BindException
-     */
-    private function refuseSecurityLayer(SaslBindRequest $request): void
-    {
-        $options = $request->getOptions();
-        if (!$options instanceof DigestMD5Options) {
-            return;
-        }
-        if ($options->isUseIntegrity() || $options->isUsePrivacy()) {
-            throw new BindException('The SASL integrity and privacy layers are not supported. Use TLS instead.');
-        }
     }
 
     private function sendRequestGetResponse(

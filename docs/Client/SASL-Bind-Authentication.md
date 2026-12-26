@@ -9,12 +9,13 @@ using the `bindSasl()` method on the client.
 
 ## Auto-selecting a Mechanism
 
-Omit the mechanism to let the library select the strongest one advertised by the server:
+Omit the mechanism to let the library select the strongest one advertised by the server. The options must be for the
+mechanism that gets selected, which is SCRAM when the server offers it:
 
 ```php
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
-use FreeDSx\Sasl\Options\DigestMD5Options;
+use FreeDSx\Sasl\Options\ScramOptions;
 
 $ldap = new LdapClient(
     (new ClientOptions)
@@ -23,7 +24,7 @@ $ldap = new LdapClient(
 );
 
 $ldap->bindSasl(
-    (new DigestMD5Options)
+    (new ScramOptions)
         ->setUsername('user')
         ->setPassword('12345'),
 );
@@ -104,7 +105,7 @@ $ldap->bindSasl(
 ```
 
 Use `setHost()` to override the host in the DIGEST-MD5 digest-uri. The integrity and privacy security layers are not
-supported, and a bind that asks for one is refused. Use TLS to protect the connection instead.
+supported. Use TLS to protect the connection instead.
 
 ### SCRAM
 
