@@ -55,7 +55,7 @@ various RFCs and drafts:
 
 # Requirements
 
-PHP 8.2 or newer is required. The `openssl` extension is optional and enables TLS and some SASL mechanisms.
+PHP 8.2 or newer is required. The `openssl` extension is optional and enables TLS.
 
 The server also needs one runner and one storage backend, each with its own requirements:
 

@@ -18,7 +18,7 @@
     "php": ">=8.2",
     "freedsx/asn1": "dev-main#ad76fca",
     "freedsx/socket": "dev-main#ed3fa35",
-    "freedsx/sasl": "dev-main#cc5f5f1",
+    "freedsx/sasl": "dev-main#9dcba11",
     "psr/log": "^3"
   },
   "require-dev": {
@@ -38,7 +38,7 @@
   "minimum-stability": "dev",
   "prefer-stable": true,
   "suggest": {
-    "ext-openssl": "For SSL/TLS support and some SASL mechanisms.",
+    "ext-openssl": "For SSL/TLS support.",
     "ext-pcntl": "For the LDAP server PcntlServerRunner functionality. Process forking based connection handling.",
     "ext-posix": "For the LDAP server PcntlServerRunner functionality. Required alongside ext-pcntl.",
     "ext-swoole": "For the LDAP server SwooleServerRunner functionality. Coroutine-based connection handling.",

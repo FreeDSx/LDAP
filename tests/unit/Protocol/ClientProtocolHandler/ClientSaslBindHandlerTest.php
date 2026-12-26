@@ -28,10 +28,8 @@ use FreeDSx\Sasl\Challenge\ChallengeInterface;
 use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\MechanismInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
-use FreeDSx\Sasl\Options\DigestMD5Options;
 use FreeDSx\Sasl\SaslContext;
 use FreeDSx\Sasl\SaslInterface;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -315,34 +313,6 @@ final class ClientSaslBindHandlerTest extends TestCase
             $this->saslComplete,
             $this->subject->handleRequest($messageRequest),
         );
-    }
-
-    #[DataProvider('securityLayerOptions')]
-    public function test_it_refuses_a_digest_md5_bind_that_asks_for_a_security_layer(DigestMD5Options $options): void
-    {
-        $this->mockQueue
-            ->expects(self::never())
-            ->method('sendMessage');
-
-        $this->expectException(BindException::class);
-        $this->expectExceptionMessage('The SASL integrity and privacy layers are not supported. Use TLS instead.');
-
-        $this->subject->handleRequest(new LdapMessageRequest(
-            1,
-            Operations::bindSasl(
-                $options,
-                MechanismName::DIGEST_MD5,
-            ),
-        ));
-    }
-
-    /**
-     * @return iterable<string, array{DigestMD5Options}>
-     */
-    public static function securityLayerOptions(): iterable
-    {
-        yield 'integrity' => [(new DigestMD5Options())->setUseIntegrity(true)];
-        yield 'privacy' => [(new DigestMD5Options())->setUsePrivacy(true)];
     }
 
     public function test_it_sends_the_initial_response_and_completes_in_a_single_round(): void
