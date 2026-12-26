@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReloadableReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -253,6 +254,18 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         return $this->policy()->mayFilterOnAttribute(
             $token,
             $attribute,
+        );
+    }
+
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string {
+        return $this->policy()->ruleBehind(
+            $right,
+            $token,
+            $name,
         );
     }
 

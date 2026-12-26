@@ -51,6 +51,7 @@ final readonly class AttributeModifyRule implements OperationRuleInterface
         private SubjectMatcherInterface $subject,
         private TargetMatcherInterface $target,
         array $attributes,
+        private ?string $name = null,
     ) {
         // A rule covering every attribute is an OperationRule, and reading an empty list that way would widen the grant.
         if ($attributes === []) {
@@ -65,6 +66,17 @@ final readonly class AttributeModifyRule implements OperationRuleInterface
             Attribute::normalizeName(...),
             $attributes,
         ));
+    }
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->target,
+            $this->attributes,
+            $name,
+        );
     }
 
     public function getTarget(): TargetMatcherInterface

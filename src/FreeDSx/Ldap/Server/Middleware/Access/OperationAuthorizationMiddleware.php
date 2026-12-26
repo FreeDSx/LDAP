@@ -193,11 +193,12 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             $dn,
             $denied,
         );
-        foreach ($denied as $oid) {
+        foreach ($denied as $oid => $denial) {
             $this->ignoreControl(
                 $context,
                 $dn,
                 $oid,
+                $denial,
             );
         }
 
@@ -205,9 +206,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     }
 
     /**
-     * The privileged controls on the request that the server serves and the identity may not use.
-     *
-     * @return list<string>
+     * @return array<string, OperationException> The denials by control OID.
      * @throws OperationException
      */
     private function deniedControls(
@@ -221,8 +220,14 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             if (!$controls->has($oid) || !$this->isServed($oid)) {
                 continue;
             }
-            if (!$this->isControlGranted($context, $dn, $oid)) {
-                $denied[] = $oid;
+            $denial = $this->controlDenial(
+                $context,
+                $dn,
+                $oid,
+            );
+
+            if ($denial !== null) {
+                $denied[$oid] = $denial;
             }
         }
 
@@ -232,7 +237,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     /**
      * Refuse the request when any control the identity may not use is critical, before any other is recorded as ignored.
      *
-     * @param list<string> $denied
+     * @param array<string, OperationException> $denied
      * @throws OperationException
      */
     private function refuseAnyCritical(
@@ -240,12 +245,13 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         Dn $dn,
         array $denied,
     ): void {
-        foreach ($denied as $oid) {
+        foreach ($denied as $oid => $denial) {
             if ($this->isCritical($context->message->controls(), $oid)) {
                 $this->refuseControl(
                     $context,
                     $dn,
                     $oid,
+                    $denial,
                 );
             }
         }
@@ -261,15 +267,13 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     }
 
     /**
-     * Whether a rule grants the identity the control on the target, any failure other than a denial propagating.
-     *
      * @throws OperationException
      */
-    private function isControlGranted(
+    private function controlDenial(
         ServerRequestContext $context,
         Dn $dn,
         string $oid,
-    ): bool {
+    ): ?OperationException {
         try {
             $this->accessControl->authorizeControl(
                 $context->tokenOrFail(),
@@ -281,10 +285,10 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 throw $e;
             }
 
-            return false;
+            return $e;
         }
 
-        return true;
+        return null;
     }
 
     /**
@@ -312,6 +316,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         ServerRequestContext $context,
         Dn $dn,
         string $oid,
+        OperationException $denial,
     ): never {
         $exception = new OperationException(
             sprintf(
@@ -327,6 +332,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 $dn,
                 $oid,
                 'refused',
+                $denial,
             ),
             subject: $context->tokenOrFail(),
             message: $context->message,
@@ -342,6 +348,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         ServerRequestContext $context,
         Dn $dn,
         string $oid,
+        OperationException $denial,
     ): void {
         $context->message->controls()->remove($oid);
         $this->eventLogger->record(
@@ -350,6 +357,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 $dn,
                 $oid,
                 'ignored',
+                $denial,
             ),
             subject: $context->tokenOrFail(),
             message: $context->message,
@@ -365,11 +373,13 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         Dn $dn,
         string $oid,
         string $reason,
+        OperationException $denial,
     ): array {
         return [
             EventContext::TARGET => [EventContext::DN => $dn->toString()],
             EventContext::CONTROL_OIDS => [$oid],
             EventContext::REASON => $reason,
+            ...EventLogger::ruleContext($denial),
         ];
     }
 

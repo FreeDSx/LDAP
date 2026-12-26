@@ -31,9 +31,13 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  */
 final readonly class FullAccess implements AclPresetInterface
 {
+    /**
+     * @param ?string $name The name a denial reports the rules by, or null for none.
+     */
     public function __construct(
         private SubjectMatcherInterface $subject,
         private TargetMatcherInterface $target = new AnyTargetMatcher(),
+        private ?string $name = null,
     ) {}
 
     public function applyTo(AclRules $rules): AclRules
@@ -42,15 +46,15 @@ final readonly class FullAccess implements AclPresetInterface
             OperationRule::allow(
                 $this->subject,
                 $this->target,
-            ),
+            )->named($this->name),
             AttributeRule::allow(
                 $this->subject,
                 $this->target,
-            )->forWrite(),
+            )->forWrite()->named($this->name),
             RelocationRule::allow(
                 $this->subject,
                 $this->target,
-            ),
+            )->named($this->name),
         );
     }
 }

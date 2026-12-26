@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Authorization;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
@@ -55,26 +56,68 @@ final class ProxyGrantTest extends TestCase
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
             ));
 
-        self::assertFalse($this->subject->covers(
+        $this->expectException(AccessDeniedException::class);
+
+        $this->subject->assertCovers(
             BindToken::fromDn(self::ACTOR_DN),
             new Dn(self::TARGET_DN),
-        ));
+        );
+    }
+
+    public function test_a_policy_that_cannot_be_read_is_not_taken_for_a_refusal(): void
+    {
+        $unreadable = new OperationException(
+            'The access control policy cannot be read.',
+            ResultCode::UNAVAILABLE,
+        );
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willThrowException($unreadable);
+
+        $this->expectExceptionObject($unreadable);
+
+        $this->subject->assertStillHolds(
+            new Dn(self::ACTOR_DN),
+            new Dn(self::TARGET_DN),
+        );
+    }
+
+    public function test_a_policy_that_cannot_be_read_for_the_target_is_not_taken_for_a_refusal(): void
+    {
+        $unreadable = new OperationException(
+            'The access control policy cannot be read.',
+            ResultCode::UNAVAILABLE,
+        );
+        $this->accessControl
+            ->method('mayUseControl')
+            ->willReturn(true);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException($unreadable);
+
+        $this->expectExceptionObject($unreadable);
+
+        $this->subject->assertStillHolds(
+            new Dn(self::ACTOR_DN),
+            new Dn(self::TARGET_DN),
+        );
     }
 
     public function test_a_grant_still_holds_while_the_rules_allow_it(): void
     {
+        $this->expectNotToPerformAssertions();
+
         $this->accessControl
             ->method('mayUseControl')
-            ->with(
-                self::anything(),
-                Control::OID_PROXY_AUTHORIZATION,
-            )
-            ->willReturn(true);
+            ->willReturnCallback(static fn(
+                TokenInterface $token,
+                string $oid,
+            ): bool => $oid === Control::OID_PROXY_AUTHORIZATION);
 
-        self::assertTrue($this->subject->stillHolds(
+        $this->subject->assertStillHolds(
             new Dn(self::ACTOR_DN),
             new Dn(self::TARGET_DN),
-        ));
+        );
     }
 
     public function test_a_grant_no_longer_holds_once_the_identity_may_not_use_it(): void
@@ -83,10 +126,12 @@ final class ProxyGrantTest extends TestCase
             ->method('mayUseControl')
             ->willReturn(false);
 
-        self::assertFalse($this->subject->stillHolds(
+        $this->expectException(AccessDeniedException::class);
+
+        $this->subject->assertStillHolds(
             new Dn(self::ACTOR_DN),
             new Dn(self::TARGET_DN),
-        ));
+        );
     }
 
     public function test_the_grant_is_judged_for_the_dn_given(): void
@@ -100,7 +145,7 @@ final class ProxyGrantTest extends TestCase
                 return true;
             });
 
-        $this->subject->stillHolds(
+        $this->subject->assertStillHolds(
             new Dn(self::ACTOR_DN),
             new Dn(self::TARGET_DN),
         );
@@ -126,7 +171,7 @@ final class ProxyGrantTest extends TestCase
                 return true;
             });
 
-        $this->subject->stillHolds(
+        $this->subject->assertStillHolds(
             ConfigDn::Manager->dn(),
             new Dn(self::TARGET_DN),
         );

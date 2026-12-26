@@ -41,7 +41,19 @@ final readonly class RelocationRule implements AclRuleInterface
         private SubjectMatcherInterface $subject,
         private TargetMatcherInterface $target,
         private RelocationAccess $access = RelocationAccess::Both,
+        private ?string $name = null,
     ) {}
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->target,
+            $this->access,
+            $name,
+        );
+    }
 
     public function getTarget(): TargetMatcherInterface
     {

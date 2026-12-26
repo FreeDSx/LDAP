@@ -14,10 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl\Withheld;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
-use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\MatchesBoundIdentity;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -56,11 +55,13 @@ final readonly class WithheldValueModifyGuard
                 continue;
             }
 
-            if ($this->policy->isWithheldFromFilter($change->getAttribute()->getName(), $token)) {
-                throw new OperationException(
-                    AccessControlInterface::ACCESS_DENIED,
-                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                );
+            $attribute = $change->getAttribute()->getName();
+
+            if ($this->policy->isWithheldFromFilter($attribute, $token)) {
+                throw new AccessDeniedException($this->policy->ruleWithholdingFromFilter(
+                    $attribute,
+                    $token,
+                ));
             }
         }
     }

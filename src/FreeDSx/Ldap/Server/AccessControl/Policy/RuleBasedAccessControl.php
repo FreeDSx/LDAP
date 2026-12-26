@@ -16,20 +16,26 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\RuleReadScope;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
@@ -98,9 +104,14 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         TokenInterface $token,
         Dn $dn,
     ): void {
-        if (!$this->isAllowed($operation, $token, $dn)) {
-            $this->deny();
-        }
+        self::assertAllowed(
+            $this->operationRuleFor(
+                $operation,
+                $token,
+                $dn,
+            ),
+            Effect::Deny,
+        );
     }
 
     /**
@@ -127,9 +138,11 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
             return;
         }
 
-        if (!$this->isModifyAllowed($undecided, $token, $dn)) {
-            $this->deny();
-        }
+        $this->assertModifyAllowed(
+            $undecided,
+            $token,
+            $dn,
+        );
     }
 
     /**
@@ -140,9 +153,16 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $container,
         RelocationAccess $direction,
     ): void {
-        if (!$this->isRelocationAllowed($token, $container, $direction)) {
-            $this->deny();
-        }
+        self::assertAllowed(
+            $this->ruleFor(
+                $this->rules->getRelocationRules(),
+                $this->relocationMatches(...),
+                $direction,
+                $token,
+                $container,
+            ),
+            Effect::Deny,
+        );
     }
 
     /**
@@ -154,18 +174,16 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $attribute,
         AttributeAccess $access,
     ): void {
-        $effect = $this->resolveAttributeEffect(
-            $token,
-            $dn,
-            // Options are stripped here, so a rule on the base type cannot be sidestepped by naming one.
-            Attribute::normalizeName($attribute),
-            $access,
+        self::assertAllowed(
+            $this->attributeRuleFor(
+                $token,
+                $dn,
+                // Options are stripped here, so a rule on the base type cannot be sidestepped by naming one.
+                Attribute::normalizeName($attribute),
+                $access,
+            ),
             $this->defaultEffectFor($access),
         );
-
-        if ($effect === Effect::Deny) {
-            $this->deny();
-        }
     }
 
     /**
@@ -176,9 +194,16 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
         string $controlOid,
     ): void {
-        if (!$this->isControlAllowed($controlOid, $token, $dn)) {
-            $this->deny();
-        }
+        self::assertAllowed(
+            $this->ruleFor(
+                $this->rules->getControlRules(),
+                $this->controlMatches(...),
+                $controlOid,
+                $token,
+                $dn,
+            ),
+            Effect::Deny,
+        );
     }
 
     /**
@@ -188,22 +213,27 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         TokenInterface $token,
         string $oid,
     ): void {
-        if (!$this->isExtendedOperationAllowed($oid, $token)) {
-            $this->deny();
-        }
+        self::assertAllowed(
+            $this->entrylessRuleFor(
+                $this->rules->getExtendedOperationRules(),
+                $this->extendedOperationMatches(...),
+                $oid,
+                $token,
+            ),
+            Effect::Deny,
+        );
     }
 
     public function mayUseControl(
         TokenInterface $token,
         string $controlOid,
     ): bool {
-        return $this->resolveSubjectEffect(
-            $this->rules->getControlRules(),
-            $this->controlMatches(...),
-            $controlOid,
+        $rule = $this->controlRuleFor(
             $token,
-            Effect::Deny,
-        ) === Effect::Allow;
+            $controlOid,
+        );
+
+        return $rule?->getEffect() === Effect::Allow;
     }
 
     /**
@@ -213,33 +243,52 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         TokenInterface $token,
         string $attribute,
     ): bool {
-        return $this->resolveSubjectEffect(
-            $this->rules->getConfidentialAccessRules(),
-            $this->confidentialMatches(...),
-            $attribute,
+        $rule = $this->confidentialRuleFor(
             $token,
-            Effect::Deny,
-        ) === Effect::Allow;
+            $attribute,
+        );
+
+        return $rule?->getEffect() === Effect::Allow;
     }
 
     public function mayFilterOnAttribute(
         TokenInterface $token,
         string $attribute,
     ): bool {
-        // Unlike the grant-style questions this defaults to allow, so an anonymous identity is bound by a deny too.
-        foreach ($this->rules->getFilterAccessRules() as $rule) {
-            if (!$this->namesAttribute($rule->getAttributes(), $attribute)) {
-                continue;
-            }
+        $rule = $this->filterRuleFor(
+            $token,
+            $attribute,
+        );
 
-            if (!$this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, null)) {
-                continue;
-            }
+        return $rule?->getEffect() !== Effect::Deny;
+    }
 
-            return $rule->getEffect() === Effect::Allow;
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string {
+        $rule = match ($right) {
+            EntrylessRight::Control => $this->controlRuleFor(
+                $token,
+                $name,
+            ),
+            EntrylessRight::ReadConfidential => $this->confidentialRuleFor(
+                $token,
+                $name,
+            ),
+            EntrylessRight::Filter => $this->filterRuleFor(
+                $token,
+                $name,
+            ),
+        };
+
+        // A subject lookup that failed at the refusal may succeed now and find a grant.
+        if ($rule?->getEffect() === Effect::Allow) {
+            return null;
         }
 
-        return true;
+        return self::nameOf($rule);
     }
 
     public function readScope(TokenInterface $token): ReadScopeInterface
@@ -261,24 +310,27 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         Dn $dn,
         string $name,
     ): bool {
-        return $this->resolveAttributeEffect(
+        $rule = $this->attributeRuleFor(
             $token,
             $dn,
             $name,
             AttributeAccess::Read,
-            Effect::Allow,
-        ) !== Effect::Deny;
+        );
+
+        return $rule?->getEffect() !== Effect::Deny;
     }
 
     public function isEntryVisible(
         TokenInterface $token,
         Entry $entry,
     ): bool {
-        return $this->isAllowed(
+        $rule = $this->operationRuleFor(
             OperationType::Search,
             $token,
             $entry->getDn(),
         );
+
+        return $rule?->getEffect() === Effect::Allow;
     }
 
     /**
@@ -311,12 +363,14 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
      * Each attribute is decided by the first Modify rule covering it whose target and subject match; any deny refuses.
      *
      * @param non-empty-list<string> $undecided
+     *
+     * @throws AccessDeniedException
      */
-    private function isModifyAllowed(
+    private function assertModifyAllowed(
         array $undecided,
         TokenInterface $token,
         Dn $dn,
-    ): bool {
+    ): void {
         foreach ($this->index->modifyRules() as $rule) {
             $covered = $rule->covering($undecided);
 
@@ -329,7 +383,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
             }
 
             if ($rule->getEffect() === Effect::Deny) {
-                return false;
+                self::deny($rule);
             }
 
             $undecided = array_values(array_diff(
@@ -338,21 +392,18 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
             ));
 
             if ($undecided === []) {
-                return true;
+                return;
             }
         }
 
-        return false;
+        self::deny(null);
     }
 
-    /**
-     * The first rule for the operation whose target and subject match decides; otherwise it is denied.
-     */
-    private function isAllowed(
+    private function operationRuleFor(
         OperationType $operation,
         TokenInterface $token,
         Dn $dn,
-    ): bool {
+    ): ?OperationRuleInterface {
         foreach ($this->index->operationRules($operation) as $rule) {
             if (!$rule->getTarget()->matches($dn)) {
                 continue;
@@ -362,25 +413,10 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            return $rule->getEffect() === Effect::Allow;
+            return $rule;
         }
 
-        return false;
-    }
-
-    private function isRelocationAllowed(
-        TokenInterface $token,
-        Dn $container,
-        RelocationAccess $direction,
-    ): bool {
-        return $this->resolveEffect(
-            $this->rules->getRelocationRules(),
-            $this->relocationMatches(...),
-            $direction,
-            $token,
-            $container,
-            Effect::Deny,
-        ) === Effect::Allow;
+        return null;
     }
 
     private function relocationMatches(
@@ -390,19 +426,48 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         return $rule->getAccess()->includes($direction);
     }
 
-    private function isControlAllowed(
-        string $controlOid,
+    private function controlRuleFor(
         TokenInterface $token,
-        Dn $dn,
-    ): bool {
-        return $this->resolveEffect(
+        string $controlOid,
+    ): ?ControlRule {
+        return $this->entrylessRuleFor(
             $this->rules->getControlRules(),
             $this->controlMatches(...),
             $controlOid,
             $token,
-            $dn,
-            Effect::Deny,
-        ) === Effect::Allow;
+        );
+    }
+
+    private function confidentialRuleFor(
+        TokenInterface $token,
+        string $attribute,
+    ): ?ConfidentialAccessRule {
+        return $this->entrylessRuleFor(
+            $this->rules->getConfidentialAccessRules(),
+            $this->confidentialMatches(...),
+            $attribute,
+            $token,
+        );
+    }
+
+    /**
+     * Unlike a grant, a deny binds an anonymous identity too.
+     */
+    private function filterRuleFor(
+        TokenInterface $token,
+        string $attribute,
+    ): ?FilterAccessRule {
+        foreach ($this->rules->getFilterAccessRules() as $rule) {
+            if (!$this->namesAttribute($rule->getAttributes(), $attribute)) {
+                continue;
+            }
+
+            if ($this->subjectMatches($rule->getSubject(), $rule->getEffect(), $token, null)) {
+                return $rule;
+            }
+        }
+
+        return null;
     }
 
     private function controlMatches(
@@ -450,23 +515,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     }
 
     /**
-     * Extended operations are target-independent, so the subject is matched against the token's own resolved DN.
-     */
-    private function isExtendedOperationAllowed(
-        string $oid,
-        TokenInterface $token,
-    ): bool {
-        return $this->resolveSubjectEffect(
-            $this->rules->getExtendedOperationRules(),
-            $this->extendedOperationMatches(...),
-            $oid,
-            $token,
-            Effect::Deny,
-        ) === Effect::Allow;
-    }
-
-    /**
-     * The {@see resolveEffect} counterpart for rules carrying no target, so subjects that need one never match.
+     * The {@see ruleFor} counterpart for rules carrying no target, so subjects that need one never match.
      * Anonymous identities never match, as they cannot hold a grant.
      *
      * @template TRule of ConfidentialAccessRule|ControlRule|ExtendedOperationRule
@@ -474,16 +523,16 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
      * @param TRule[] $rules
      * @param callable(TRule, TValue): bool $selectorMatches
      * @param TValue $selectorValue
+     * @return ?TRule
      */
-    private function resolveSubjectEffect(
+    private function entrylessRuleFor(
         array $rules,
         callable $selectorMatches,
         mixed $selectorValue,
         TokenInterface $token,
-        Effect $default,
-    ): Effect {
+    ): ?AclRuleInterface {
         if (!$token instanceof AuthenticatedTokenInterface) {
-            return Effect::Deny;
+            return null;
         }
 
         foreach ($rules as $rule) {
@@ -495,10 +544,10 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            return $rule->getEffect();
+            return $rule;
         }
 
-        return $default;
+        return null;
     }
 
     private function extendedOperationMatches(
@@ -514,22 +563,19 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     }
 
     /**
-     * Returns the effect of the first rule whose selector, target, and subject all match; otherwise $default.
-     *
      * @template TRule of ControlRule|RelocationRule
      * @template TValue
      * @param TRule[] $rules
      * @param callable(TRule, TValue): bool $selectorMatches
      * @param TValue $selectorValue
      */
-    private function resolveEffect(
+    private function ruleFor(
         array $rules,
         callable $selectorMatches,
         mixed $selectorValue,
         TokenInterface $token,
         Dn $dn,
-        Effect $default,
-    ): Effect {
+    ): ?AclRuleInterface {
         foreach ($rules as $rule) {
             if (!$selectorMatches($rule, $selectorValue)) {
                 continue;
@@ -543,19 +589,18 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            return $rule->getEffect();
+            return $rule;
         }
 
-        return $default;
+        return null;
     }
 
-    private function resolveAttributeEffect(
+    private function attributeRuleFor(
         TokenInterface $token,
         Dn $dn,
         string $attrName,
         AttributeAccess $access,
-        Effect $default,
-    ): Effect {
+    ): ?AttributeRule {
         foreach ($this->index->attributeRules($access, $attrName) as $rule) {
             if (!$rule->getTarget()->matches($dn)) {
                 continue;
@@ -565,20 +610,38 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
                 continue;
             }
 
-            return $rule->getEffect();
+            return $rule;
         }
 
-        return $default;
+        return null;
     }
 
     /**
-     * @throws OperationException
+     * @throws AccessDeniedException
      */
-    private function deny(): never
+    private static function assertAllowed(
+        ?AclRuleInterface $rule,
+        Effect $default,
+    ): void {
+        $effect = $rule?->getEffect() ?? $default;
+
+        if ($effect === Effect::Deny) {
+            self::deny($rule);
+        }
+    }
+
+    /**
+     * @throws AccessDeniedException
+     */
+    private static function deny(?AclRuleInterface $rule): never
     {
-        throw new OperationException(
-            self::ACCESS_DENIED,
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-        );
+        throw new AccessDeniedException(self::nameOf($rule));
+    }
+
+    private static function nameOf(?AclRuleInterface $rule): ?string
+    {
+        return $rule === null
+            ? BuiltInRule::NoRule->value
+            : $rule->getName();
     }
 }

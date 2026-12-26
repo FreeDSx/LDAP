@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Authorization;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnexpectedValueException;
@@ -100,12 +101,10 @@ final readonly class AuthzIdResolver
         }
 
         // A proxy request for any other identity needs the grant before its target is resolved.
-        if (!$this->grant->mayActAsAnother($token)) {
-            $this->deny(
-                $token,
-                $authzId->toString(),
-            );
-        }
+        $this->assertMayActAsAnother(
+            $token,
+            $authzId,
+        );
         $entry = $this->resolve($authzId);
         if ($entry === null) {
             $this->deny(
@@ -153,11 +152,14 @@ final readonly class AuthzIdResolver
     /**
      * Record the denial (with the attempted authzId for audit) and throw a generic denial to the client.
      *
+     * @param ?AccessDeniedException $refusal The access rule's refusal, or null when something else denied it.
+     *
      * @throws OperationException
      */
     public function deny(
         TokenInterface $token,
         string $authzId,
+        ?AccessDeniedException $refusal = null,
     ): never {
         $exception = new OperationException(
             'Proxied authorization denied.',
@@ -169,6 +171,7 @@ final readonly class AuthzIdResolver
             [
                 EventContext::CONTROL_OIDS => [Control::OID_PROXY_AUTHORIZATION],
                 EventContext::AUTHZ_ID => $authzId,
+                ...EventLogger::ruleContext($refusal),
             ],
             subject: $token,
         );
@@ -205,12 +208,10 @@ final readonly class AuthzIdResolver
         AuthenticatedTokenInterface $token,
         AuthzId $authzId,
     ): TokenInterface {
-        if (!$this->grant->mayActAsAnother($token)) {
-            $this->deny(
-                $token,
-                $authzId->toString(),
-            );
-        }
+        $this->assertMayActAsAnother(
+            $token,
+            $authzId,
+        );
         $this->authorize(
             $token,
             new Dn(''),
@@ -273,20 +274,39 @@ final readonly class AuthzIdResolver
     /**
      * @throws OperationException
      */
+    private function assertMayActAsAnother(
+        AuthenticatedTokenInterface $token,
+        AuthzId $authzId,
+    ): void {
+        try {
+            $this->grant->assertMayActAsAnother($token);
+        } catch (AccessDeniedException $e) {
+            $this->deny(
+                $token,
+                $authzId->toString(),
+                $e,
+            );
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
     private function authorize(
         AuthenticatedTokenInterface $token,
         Dn $proxiedDn,
         AuthzId $authzId,
     ): void {
-        $isCovered = $this->grant->covers(
-            $token,
-            $proxiedDn,
-        );
-
-        if (!$isCovered) {
+        try {
+            $this->grant->assertCovers(
+                $token,
+                $proxiedDn,
+            );
+        } catch (AccessDeniedException $e) {
             $this->deny(
                 $token,
                 $authzId->toString(),
+                $e,
             );
         }
     }

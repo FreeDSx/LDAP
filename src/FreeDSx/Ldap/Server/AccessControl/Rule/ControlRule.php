@@ -38,7 +38,19 @@ final readonly class ControlRule implements AclRuleInterface
         private SubjectMatcherInterface $subject,
         private TargetMatcherInterface $target,
         private array $controlOids,
+        private ?string $name = null,
     ) {}
+
+    public function named(?string $name): static
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->target,
+            $this->controlOids,
+            $name,
+        );
+    }
 
     public function getTarget(): TargetMatcherInterface
     {

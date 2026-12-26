@@ -29,4 +29,16 @@ interface AclRuleInterface
     public function getEffect(): Effect;
 
     public function getSubject(): SubjectMatcherInterface;
+
+    /**
+     * The name a denial reports the rule by, or null when it has none.
+     */
+    public function getName(): ?string;
+
+    /**
+     * The same rule under the given name.
+     *
+     * @internal
+     */
+    public function named(?string $name): static;
 }

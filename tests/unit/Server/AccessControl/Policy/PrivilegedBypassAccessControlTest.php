@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -192,6 +193,35 @@ final class PrivilegedBypassAccessControlTest extends TestCase
             $this->user,
             $dn,
             ['title'],
+        );
+    }
+
+    public function test_only_a_right_of_a_non_privileged_identity_has_a_rule_behind_it(): void
+    {
+        $this->inner
+            ->expects(self::once())
+            ->method('ruleBehind')
+            ->with(
+                EntrylessRight::Filter,
+                $this->user,
+                'mail',
+            )
+            ->willReturn('no mail');
+
+        self::assertSame(
+            ['no mail', null],
+            [
+                $this->subject->ruleBehind(
+                    EntrylessRight::Filter,
+                    $this->user,
+                    'mail',
+                ),
+                $this->subject->ruleBehind(
+                    EntrylessRight::Filter,
+                    $this->manager,
+                    'mail',
+                ),
+            ],
         );
     }
 

@@ -16,13 +16,15 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -166,6 +168,18 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
         );
     }
 
+    public function ruleBehind(
+        EntrylessRight $right,
+        TokenInterface $token,
+        string $name,
+    ): ?string {
+        return $this->inner->ruleBehind(
+            $right,
+            $token,
+            $name,
+        );
+    }
+
     public function readScope(TokenInterface $token): ReadScopeInterface
     {
         return $this->inner->readScope($token);
@@ -211,9 +225,9 @@ final readonly class ReservedContextAccessControl implements AccessControlInterf
             return;
         }
 
-        throw new OperationException(
+        throw new AccessDeniedException(
+            BuiltInRule::ServerOwnedEntries->value,
             'Access to a server-owned naming context is not permitted.',
-            ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
         );
     }
 }

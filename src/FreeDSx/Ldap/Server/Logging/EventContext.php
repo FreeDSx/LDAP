@@ -50,6 +50,8 @@ final class EventContext
 
     public const REASON = 'reason';
 
+    public const RULE = 'rule';
+
     public const VALIDATION_MODE = 'validation_mode';
 
     public const REASON_CODE = 'reason_code';

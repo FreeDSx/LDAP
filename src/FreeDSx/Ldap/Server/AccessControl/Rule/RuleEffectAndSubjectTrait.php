@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 
 /**
- * The effect and subject every rule carries, read from the $effect and $subject properties its constructor promotes.
+ * Reads the $effect, $subject and $name properties every rule's constructor promotes.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -30,5 +30,10 @@ trait RuleEffectAndSubjectTrait
     public function getSubject(): SubjectMatcherInterface
     {
         return $this->subject;
+    }
+
+    public function getName(): ?string
+    {
+        return $this->name;
     }
 }

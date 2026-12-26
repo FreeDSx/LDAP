@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -45,7 +46,7 @@ final readonly class ReplicaGrants implements AclPresetInterface
     public function applyTo(AclRules $rules): AclRules
     {
         return $rules
-            ->append(
+            ->append(...BuiltInRule::Replicas->naming(
                 // A rule for users reaches no node, which would leave a replica nothing to copy.
                 OperationRule::allow(
                     $this->replica,
@@ -61,15 +62,15 @@ final readonly class ReplicaGrants implements AclPresetInterface
                     $this->replica,
                     ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
                 ),
-            )
+            ))
             // Bounds the entries the targetless forward may reach, ahead of the credential protection's deny on the lock.
-            ->prepend(AttributeRule::allow(
+            ->prepend(...BuiltInRule::Replicas->naming(AttributeRule::allow(
                 $this->replica,
                 $this->target,
                 PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
                 PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-            )->forWrite());
+            )->forWrite()));
     }
 }

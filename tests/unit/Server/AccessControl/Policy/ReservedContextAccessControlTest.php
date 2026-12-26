@@ -16,12 +16,14 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReservedContextAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -60,6 +62,45 @@ final class ReservedContextAccessControlTest extends TestCase
             OperationType::Search,
             BindToken::fromDn('cn=user,dc=foo,dc=bar'),
             new Dn('cn=server,cn=config'),
+        );
+    }
+
+    public function test_a_refusal_within_a_reserved_context_is_named_as_built_in(): void
+    {
+        try {
+            $this->subject->authorizeOperation(
+                OperationType::Search,
+                BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+                new Dn('cn=server,cn=config'),
+            );
+            self::fail('The search should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                'built-in:server-owned-entries',
+                AccessDeniedException::ruleBehind($e),
+            );
+        }
+    }
+
+    public function test_the_rule_behind_a_right_comes_from_the_inner_policy(): void
+    {
+        $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $this->inner
+            ->method('ruleBehind')
+            ->with(
+                EntrylessRight::Control,
+                $token,
+                Control::OID_PROXY_AUTHORIZATION,
+            )
+            ->willReturn('no proxies');
+
+        self::assertSame(
+            'no proxies',
+            $this->subject->ruleBehind(
+                EntrylessRight::Control,
+                $token,
+                Control::OID_PROXY_AUTHORIZATION,
+            ),
         );
     }
 

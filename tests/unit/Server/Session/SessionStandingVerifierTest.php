@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Session;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
@@ -153,12 +154,12 @@ final class SessionStandingVerifierTest extends TestCase
                 );
 
                 if (!$isCovered) {
-                    throw new OperationException(
-                        'Insufficient access rights.',
-                        ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                    );
+                    throw new AccessDeniedException('not for this one');
                 }
             });
+        $accessControl
+            ->method('ruleBehind')
+            ->willReturn('no proxies');
         $this->subject = new SessionStandingVerifier(
             $this->entries,
             new AccountStateEvaluator(
@@ -376,10 +377,42 @@ final class SessionStandingVerifierTest extends TestCase
             $this->subject->standingOf($token),
         );
         self::assertSame(
-            [SessionEndedReason::NotAuthorized->value],
+            [
+                [SessionEndedReason::NotAuthorized->value],
+                ['no proxies'],
+            ],
+            [
+                $this->logger->valuesOf(
+                    ServerEvent::SessionEnded,
+                    EventContext::REASON,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::SessionEnded,
+                    EventContext::RULE,
+                ),
+            ],
+        );
+    }
+
+    public function test_a_proxied_identity_the_grant_no_longer_covers_is_refused_naming_the_rule(): void
+    {
+        $token = $this->pinnedActingFor();
+        $this->grantedTargets = [];
+
+        try {
+            $this->subject->proxiedStandingOf($token);
+            self::fail('The proxied identity should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                'Proxied authorization denied.',
+                $e->getMessage(),
+            );
+        }
+        self::assertSame(
+            ['not for this one'],
             $this->logger->valuesOf(
-                ServerEvent::SessionEnded,
-                EventContext::REASON,
+                ServerEvent::ProxyAuthorizationDenied,
+                EventContext::RULE,
             ),
         );
     }

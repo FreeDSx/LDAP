@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
@@ -833,6 +834,69 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
                 ],
             );
         }
+    }
+
+    public function test_each_ignored_control_is_logged_with_the_rule_that_denied_it(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willReturnCallback(static fn(
+                TokenInterface $token,
+                Dn $dn,
+                string $oid,
+            ) => throw new AccessDeniedException('no ' . $oid));
+
+        $this->subject->process(
+            $this->contextFor(
+                new DeleteRequest('cn=foo,dc=bar'),
+                Controls::relaxRules(false),
+                Controls::subtreeDelete(false),
+            ),
+            $this->next,
+        );
+
+        self::assertEqualsCanonicalizing(
+            [
+                'no ' . Control::OID_RELAX_RULES,
+                'no ' . Control::OID_SUBTREE_DELETE,
+            ],
+            $this->logger->valuesOf(
+                ServerEvent::ControlAuthorizationDenied,
+                EventContext::RULE,
+            ),
+        );
+    }
+
+    public function test_a_refused_control_is_logged_with_the_rule_that_denied_it_and_kept_from_the_client(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->method('authorizeControl')
+            ->willThrowException(new AccessDeniedException('no tree deletes'));
+
+        try {
+            $this->subject->process(
+                $this->contextFor(
+                    new DeleteRequest('cn=foo,dc=bar'),
+                    Controls::subtreeDelete(),
+                ),
+                $this->next,
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertStringNotContainsString(
+                'no tree deletes',
+                $e->getMessage(),
+            );
+        }
+        self::assertSame(
+            ['no tree deletes'],
+            $this->logger->valuesOf(
+                ServerEvent::ControlAuthorizationDenied,
+                EventContext::RULE,
+            ),
+        );
     }
 
     public function test_a_request_refused_for_a_critical_control_logs_no_other_control_as_ignored(): void

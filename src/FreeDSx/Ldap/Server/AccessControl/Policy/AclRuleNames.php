@@ -151,10 +151,13 @@ readonly class AclRuleNames
                 : [$this->subject($rule->getSubject())];
 
             foreach ($subjects as $subject) {
-                $all[] = $spelled(
+                $spelledRule = $spelled(
                     $rule,
                     $subject,
                 );
+                $all[] = $spelledRule === $rule
+                    ? $rule
+                    : $spelledRule->named($rule->getName());
             }
         }
 
