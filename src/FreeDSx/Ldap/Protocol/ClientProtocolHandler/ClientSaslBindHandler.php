@@ -34,6 +34,7 @@ use FreeDSx\Sasl\Options\DigestMD5Options;
 use FreeDSx\Sasl\Sasl;
 use FreeDSx\Sasl\SaslContext;
 use FreeDSx\Sasl\SaslInterface;
+use Throwable;
 
 /**
  * Logic for handling a SASL bind.
@@ -81,6 +82,42 @@ class ClientSaslBindHandler implements RequestHandlerInterface
             $request->getOptions(),
         );
 
+        try {
+            $response = $this->performBind(
+                $request,
+                $challenge,
+                $context,
+            );
+            if ($detectDowngrade && $this->isSuccess($response)) {
+                $this->checkDowngradeAttempt();
+            }
+        } catch (Throwable $e) {
+            // The server may already have accepted a bind that fails here, and its identity must not stay in use.
+            $this->queue->closeAfterFailure();
+
+            throw $e;
+        }
+
+        return $response;
+    }
+
+    private function isSuccess(LdapMessageResponse $message): bool
+    {
+        $response = $message->getResponse();
+
+        return $response instanceof BindResponse
+            && $response->getResultCode() === ResultCode::SUCCESS;
+    }
+
+    /**
+     * @throws BindException
+     * @throws SaslException
+     */
+    private function performBind(
+        SaslBindRequest $request,
+        ChallengeInterface $challenge,
+        SaslContext $context,
+    ): LdapMessageResponse {
         $response = $this->sendInitialBind(
             $request,
             $context,
@@ -93,24 +130,16 @@ class ClientSaslBindHandler implements RequestHandlerInterface
             ));
         }
 
-        if ($saslResponse->getResultCode() === ResultCode::SASL_BIND_IN_PROGRESS) {
-            $response = $this->processSaslChallenge(
-                $request,
-                $this->queue,
-                $saslResponse,
-                $challenge,
-            );
+        if ($saslResponse->getResultCode() !== ResultCode::SASL_BIND_IN_PROGRESS) {
+            return $response;
         }
 
-        if (
-            $detectDowngrade
-            && $response->getResponse() instanceof BindResponse
-            && $response->getResponse()->getResultCode() === ResultCode::SUCCESS
-        ) {
-            $this->checkDowngradeAttempt();
-        }
-
-        return $response;
+        return $this->processSaslChallenge(
+            $request,
+            $this->queue,
+            $saslResponse,
+            $challenge,
+        );
     }
 
     /**
@@ -190,7 +219,7 @@ class ClientSaslBindHandler implements RequestHandlerInterface
             }
         } while (!$this->isChallengeComplete($context, $saslResponse));
 
-        if (!$context->isComplete()) {
+        if (!$context->isComplete() && $this->isSuccess($response)) {
             // The server's final message is still verified, such as the DIGEST-MD5 rspauth.
             $challenge->challenge(
                 $saslResponse->getSaslCredentials(),

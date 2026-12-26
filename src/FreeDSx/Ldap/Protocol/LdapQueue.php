@@ -100,7 +100,6 @@ class LdapQueue extends Asn1MessageQueue
         $this->socket->close();
         $this->buffer = '';
         $this->toConsume = '';
-        $this->id = 0;
     }
 
     /**

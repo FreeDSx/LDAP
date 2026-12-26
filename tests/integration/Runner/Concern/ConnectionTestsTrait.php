@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use Closure;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Response\AddResponse;
@@ -24,6 +26,7 @@ use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Socket\Exception\IdleTimeoutException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -85,6 +88,52 @@ trait ConnectionTestsTrait
         $this->ldapClient()->unbind();
 
         self::assertFalse($this->ldapClient()->isConnected());
+    }
+
+    public function testRequestsAfterOneThatTimedOutGetTheirOwnAnswers(): void
+    {
+        $this->ldapClient()->getOptions()->setTimeoutRead(2);
+        $this->authenticateUser();
+        $this->timeOut(fn(): mixed => $this->ldapClient()->read());
+
+        self::assertSame(
+            [
+                'dn:cn=user,dc=foo,dc=bar',
+                'dn:cn=user,dc=foo,dc=bar',
+            ],
+            [
+                $this->ldapClient()->whoami(),
+                $this->ldapClient()->whoami(),
+            ],
+        );
+    }
+
+    public function testRequestsAfterABindThatTimedOutUseANewConnection(): void
+    {
+        $this->ldapClient()->getOptions()->setTimeoutRead(2);
+        $this->ldapClient()->whoami();
+        $this->timeOut(fn() => $this->authenticateUser());
+        $identities = [$this->ldapClient()->whoami()];
+        $this->authenticateUser();
+        $identities[] = $this->ldapClient()->whoami();
+
+        self::assertSame(
+            [
+                '',
+                'dn:cn=user,dc=foo,dc=bar',
+            ],
+            $identities,
+        );
+    }
+
+    public function testStartTlsCanBeSentAgainAfterItTimedOut(): void
+    {
+        $this->ldapClient()->getOptions()->setTimeoutRead(2);
+        $this->ldapClient()->whoami();
+        $this->timeOut(fn(): mixed => $this->ldapClient()->startTls());
+        $this->ldapClient()->startTls();
+
+        self::assertTrue($this->ldapClient()->isEncrypted());
     }
 
     public function testAWriteInFlightAtShutdownIsAnsweredBeforeTheNoticeOfDisconnection(): void
@@ -348,6 +397,30 @@ trait ConnectionTestsTrait
         } while (microtime(true) < $deadline);
 
         return $counted;
+    }
+
+    /**
+     * Runs an operation that a paused server leaves unanswered until the client gave up on it.
+     *
+     * @param Closure(): mixed $operation
+     */
+    private function timeOut(Closure $operation): void
+    {
+        $failure = null;
+        $this->pauseServer();
+
+        try {
+            $operation();
+        } catch (ConnectionException $e) {
+            $failure = $e->getPrevious();
+        } finally {
+            $this->resumeServer();
+        }
+
+        self::assertInstanceOf(
+            IdleTimeoutException::class,
+            $failure,
+        );
     }
 
     private function expectNoticeOfShutdown(ClientQueue $queue): void

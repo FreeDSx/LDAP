@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Protocol\RootDseLoader;
 use FreeDSx\Sasl\Challenge\ChallengeInterface;
+use FreeDSx\Sasl\Exception\SaslException;
 use FreeDSx\Sasl\Mechanism\MechanismInterface;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\DigestMD5Options;
@@ -176,6 +177,9 @@ final class ClientSaslBindHandlerTest extends TestCase
                     'supportedSaslMechanisms' => ['DIGEST-MD5', 'CRAM-MD5'],
                 ]),
             );
+        $this->mockQueue
+            ->expects($this->once())
+            ->method('closeAfterFailure');
 
         self::expectException(BindException::class);
         self::expectExceptionMessageMatches(
@@ -183,6 +187,92 @@ final class ClientSaslBindHandlerTest extends TestCase
         );
 
         $this->subject->handleRequest($messageRequest);
+    }
+
+    public function test_it_should_close_the_connection_when_the_answer_to_an_accepted_bind_is_not_valid(): void
+    {
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->saslChallenge,
+                $this->saslComplete,
+            );
+        $this->mockSasl
+            ->method('get')
+            ->willReturn($this->mockMech);
+        $this->mockMech
+            ->method('getName')
+            ->willReturn(MechanismName::DIGEST_MD5);
+        $this->mockMech
+            ->method('challenge')
+            ->willReturn($this->mockChallenge);
+        $this->mockChallenge
+            ->method('challenge')
+            ->willReturnOnConsecutiveCalls(
+                new SaslContext(),
+                (new SaslContext())->setResponse('foo'),
+                $this->throwException(new SaslException('foo')),
+            );
+        $this->mockQueue
+            ->expects($this->once())
+            ->method('closeAfterFailure');
+
+        $this->expectException(SaslException::class);
+
+        $this->subject->handleRequest(new LdapMessageRequest(
+            1,
+            Operations::bindSasl(
+                null,
+                MechanismName::DIGEST_MD5,
+            ),
+        ));
+    }
+
+    public function test_it_should_keep_the_connection_when_the_server_refuses_the_last_step(): void
+    {
+        $refused = new LdapMessageResponse(
+            2,
+            new BindResponse(
+                new LdapResult(ResultCode::INVALID_CREDENTIALS),
+                'e=invalid-proof',
+            ),
+        );
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnOnConsecutiveCalls(
+                $this->saslChallenge,
+                $refused,
+            );
+        $this->mockSasl
+            ->method('get')
+            ->willReturn($this->mockMech);
+        $this->mockMech
+            ->method('getName')
+            ->willReturn(MechanismName::SCRAM_SHA256);
+        $this->mockMech
+            ->method('challenge')
+            ->willReturn($this->mockChallenge);
+        $this->mockChallenge
+            ->method('challenge')
+            ->willReturnOnConsecutiveCalls(
+                new SaslContext(),
+                (new SaslContext())->setResponse('foo'),
+                $this->throwException(new SaslException('foo')),
+            );
+        $this->mockQueue
+            ->expects($this->never())
+            ->method('closeAfterFailure');
+
+        self::assertSame(
+            $refused,
+            $this->subject->handleRequest(new LdapMessageRequest(
+                1,
+                Operations::bindSasl(
+                    null,
+                    MechanismName::SCRAM_SHA256,
+                ),
+            )),
+        );
     }
 
     public function test_it_should_not_query_the_rootdse_if_the_mechanism_was_explicitly_specified(): void
