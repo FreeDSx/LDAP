@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\ClientProtocolHandler;
 
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
@@ -33,12 +34,16 @@ class ClientUnbindHandler implements RequestHandlerInterface
     /**
      * {@inheritDoc}
      * @throws EncoderException
-     * @throws ConnectionException
      */
     public function handleRequest(LdapMessageRequest $message): ?LdapMessageResponse
     {
-        $this->queue->sendMessage($message);
-        $this->queue->close();
+        try {
+            $this->queue->sendMessage($message);
+        } catch (ConnectionException|UnsolicitedNotificationException) {
+            // The session the caller asked to end is over, whoever ended it.
+        } finally {
+            $this->queue->close();
+        }
 
         return null;
     }

@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
+use FreeDSx\Socket\Exception\WriteTimeoutException;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Throwable;
 
@@ -65,6 +66,37 @@ trait TlsTestsTrait
         $this->assertSame(
             ResultCode::SUCCESS,
             $response->getResultCode(),
+        );
+    }
+
+    public function testARequestThatAPausedServerStopsReadingFailsInsteadOfBeingCutShort(): void
+    {
+        $this->ldapClient()->getOptions()->setTimeoutRead(2);
+        $this->ldapClient()->startTls();
+        $this->pauseServer();
+        $failure = null;
+
+        try {
+            $this->ldapClient()->sendAndReceive(
+                Operations::whoami(),
+                new Control(
+                    '1.3.6.1.4.1.99999.1',
+                    false,
+                    str_repeat(
+                        'a',
+                        8_000_000,
+                    ),
+                ),
+            );
+        } catch (Throwable $e) {
+            $failure = $e->getPrevious();
+        } finally {
+            $this->resumeServer();
+        }
+
+        $this->assertInstanceOf(
+            WriteTimeoutException::class,
+            $failure,
         );
     }
 

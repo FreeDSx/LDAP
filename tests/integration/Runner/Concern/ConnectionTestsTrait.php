@@ -75,6 +75,18 @@ trait ConnectionTestsTrait
         }
     }
 
+    public function testUnbindingFromAServerThatHasShutDownClosesTheClient(): void
+    {
+        $this->createServerProcess('unix');
+        $this->authenticateUser();
+        $this->sendServerSignal(SIGTERM);
+        $this->waitForServerExit(10.0);
+
+        $this->ldapClient()->unbind();
+
+        self::assertFalse($this->ldapClient()->isConnected());
+    }
+
     public function testAWriteInFlightAtShutdownIsAnsweredBeforeTheNoticeOfDisconnection(): void
     {
         $cueFile = $this->makeFlagFile();

@@ -755,6 +755,31 @@ final class LdapServerTest extends ServerTestCase
         );
     }
 
+    public function testUnbindingALostConnectionSecuredWithStartTlsAllowsANewOne(): void
+    {
+        $client = $this->buildClient('tcp');
+        $client->startTls();
+        $this->createServerProcess('tcp');
+        $isLost = $this->connectionFails(static fn(): mixed => $client->whoami());
+
+        // An explicit unbind accepts the loss, as a disconnect does, and ends the refusal to reconnect in the clear.
+        $client->unbind();
+        $client->startTls();
+
+        self::assertSame(
+            [
+                true,
+                true,
+                '',
+            ],
+            [
+                $isLost,
+                $client->isEncrypted(),
+                $client->whoami(),
+            ],
+        );
+    }
+
     public function testAWhoAmIRequestCarryingAValueIsAnsweredWithoutEndingTheSession(): void
     {
         try {

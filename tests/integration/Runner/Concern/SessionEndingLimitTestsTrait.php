@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -141,6 +143,26 @@ trait SessionEndingLimitTestsTrait
         } finally {
             $queue->close();
         }
+    }
+
+    public function testAClientStillSendingARequestPastTheSizeLimitIsToldWhyTheSessionEnded(): void
+    {
+        $this->authenticateUser();
+
+        $this->expectException(NoticeOfDisconnectException::class);
+        $this->expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+
+        $this->ldapClient()->sendAndReceive(
+            Operations::whoami(),
+            new Control(
+                '1.3.6.1.4.1.99999.1',
+                false,
+                str_repeat(
+                    'x',
+                    6_000_000,
+                ),
+            ),
+        );
     }
 
     private function assertASearchPastTheAnonymousSizeEndsTheSession(

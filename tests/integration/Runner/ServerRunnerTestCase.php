@@ -35,6 +35,7 @@ use function array_values;
 use function escapeshellarg;
 use function exec;
 use function extension_loaded;
+use function implode;
 use function sprintf;
 
 /**
@@ -164,6 +165,22 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         ));
     }
 
+    /**
+     * Stops every process that serves clients, which a shell resumes after a while if the test never does.
+     */
+    protected function pauseServer(): void
+    {
+        exec(sprintf(
+            'kill -STOP %1$s; (sleep 20; kill -CONT %1$s) > /dev/null 2>&1 &',
+            $this->servingPids(),
+        ));
+    }
+
+    protected function resumeServer(): void
+    {
+        exec('kill -CONT ' . $this->servingPids());
+    }
+
     protected function reloadServer(): void
     {
         $this->sendServerSignal(SIGHUP);
@@ -212,6 +229,17 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         }
 
         return true;
+    }
+
+    private function servingPids(): string
+    {
+        return implode(
+            ' ',
+            [
+                $this->serverPid(),
+                ...$this->serverChildPids(),
+            ],
+        );
     }
 
     /**

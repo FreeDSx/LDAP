@@ -160,6 +160,7 @@ class LdapQueue extends Asn1MessageQueue
      *
      * @param iterable<LdapMessage> $messages
      * @throws EncoderException
+     * @throws ConnectionException
      */
     protected function sendLdapMessage(iterable $messages): static
     {

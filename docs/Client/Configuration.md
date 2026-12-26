@@ -93,7 +93,8 @@ The timeout period (in seconds) when connecting to an LDAP server initially.
 ------------------
 #### setTimeoutRead
 
-The timeout period (in seconds) when reading data from a server.
+The timeout period (in seconds) when reading data from a server. It can also end a request that the server stops reading
+for this long.
 
 **Default**: `10`
 

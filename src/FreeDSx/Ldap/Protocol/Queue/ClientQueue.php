@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\LdapQueue;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\PartialMessageException;
+use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Queue\Message;
 use FreeDSx\Socket\SocketPool;
 
@@ -98,11 +99,22 @@ class ClientQueue extends LdapQueue
     /**
      * @throws ConnectionException
      * @throws EncoderException
+     * @throws UnsolicitedNotificationException when the send failed since the server ended the session and said why.
      */
     public function sendMessage(LdapMessageRequest ...$messages): self
     {
         $this->initSocket();
-        $this->sendLdapMessage($messages);
+
+        try {
+            $this->sendLdapMessage($messages);
+        } catch (WriteTimeoutException $e) {
+            // The server is still connected, and reading from it could wait for the timeout again.
+            throw $e;
+        } catch (ConnectionException $e) {
+            $this->throwPendingDisconnectNotice();
+
+            throw $e;
+        }
 
         return $this;
     }
@@ -220,6 +232,26 @@ class ClientQueue extends LdapQueue
         if ($this->shouldReconnect) {
             $this->socket = $this->socketPool->connect();
             $this->shouldReconnect = false;
+        }
+    }
+
+    /**
+     * RFC 4511 §4.4.1: a server that ends the session may say why first, which the failed send would otherwise hide.
+     *
+     * @throws UnsolicitedNotificationException
+     */
+    private function throwPendingDisconnectNotice(): void
+    {
+        try {
+            while ($this->hasPendingData()) {
+                $this->getMessage();
+            }
+        } catch (UnsolicitedNotificationException $e) {
+            if ($e->isNoticeOfDisconnection()) {
+                throw $e;
+            }
+        } catch (ConnectionException|ProtocolException) {
+            // Without a notice to read, the failure of the send is the one to report.
         }
     }
 
