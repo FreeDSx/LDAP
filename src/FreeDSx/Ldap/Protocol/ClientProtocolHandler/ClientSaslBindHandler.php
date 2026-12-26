@@ -129,6 +129,13 @@ class ClientSaslBindHandler implements RequestHandlerInterface
         }
 
         if ($saslResponse->getResultCode() !== ResultCode::SASL_BIND_IN_PROGRESS) {
+            $this->verifyServerProof(
+                $request,
+                $saslResponse,
+                $challenge,
+                $context,
+            );
+
             return $response;
         }
 
@@ -217,15 +224,54 @@ class ClientSaslBindHandler implements RequestHandlerInterface
             }
         } while (!$this->isChallengeComplete($context, $saslResponse));
 
-        if (!$context->isComplete() && $this->isSuccess($response)) {
-            // The server's final message is still verified, such as the DIGEST-MD5 rspauth.
-            $challenge->challenge(
-                $saslResponse->getSaslCredentials(),
+        $this->verifyServerProof(
+            $request,
+            $saslResponse,
+            $challenge,
+            $context,
+        );
+
+        return $response;
+    }
+
+    /**
+     * Refuses an accepted bind when the server should have proved that it knows the password, but did not.
+     *
+     * @throws BindException
+     * @throws SaslException
+     */
+    private function verifyServerProof(
+        SaslBindRequest $request,
+        BindResponse $response,
+        ChallengeInterface $challenge,
+        SaslContext $context,
+    ): void {
+        $mechanism = MechanismName::from($request->getMechanism());
+
+        if ($response->getResultCode() !== ResultCode::SUCCESS || !$this->hasServerProof($mechanism)) {
+            return;
+        }
+
+        $credentials = $response->getSaslCredentials();
+        if (!$context->isComplete() && $credentials !== null) {
+            $context = $challenge->challenge(
+                $credentials,
                 $request->getOptions(),
             );
         }
 
-        return $response;
+        if (!$context->isAuthenticated()) {
+            throw new BindException('The server accepted the SASL bind without proving that it knows the password.');
+        }
+    }
+
+    /**
+     * Whether the server ends the mechanism by proving that it knows the password (RFC 5802 §5, RFC 2831 §2.1.3).
+     */
+    private function hasServerProof(MechanismName $mechanism): bool
+    {
+        return $mechanism->isScram()
+            || $mechanism === MechanismName::DIGEST_MD5;
     }
 
     private function sendRequestGetResponse(

@@ -2,6 +2,8 @@ Upgrading from 0.x to 1.0
 =======================
 
 * [Client Changes](#client-changes)
+    * [SASL Bind](#sasl-bind)
+    * [SASL Mechanisms](#sasl-mechanisms)
     * [Client Options](#client-options)
     * [Escaping Values](#escaping-values)
     * [VLV Typedown](#vlv-typedown)
@@ -35,8 +37,13 @@ $client->bindSasl($options, MechanismName::DIGEST_MD5);
 $client->bindSasl($options); // auto-select (null)
 ```
 
+### SASL Mechanisms
+
 Auto-selecting now prefers SCRAM over DIGEST-MD5 and CRAM-MD5. Pass `ScramOptions` when the server offers SCRAM, or name
 the mechanism to use.
+
+A SCRAM or DIGEST-MD5 bind now throws a `BindException` when the server accepts it without proving that it knows the
+password. A wrong proof throws a `SaslException`. The connection is closed in both cases.
 
 The DIGEST-MD5 integrity and privacy security layers are removed, along with the `use_integrity` and `use_privacy`
 options. Use TLS to protect the connection instead.
