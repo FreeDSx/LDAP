@@ -50,14 +50,15 @@ use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
-use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ConfidentialAttributeAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\Policy\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReservedContextAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\StoredAccessPolicy;
+use FreeDSx\Ldap\Server\AccessControl\Subject\InstalledAdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
@@ -70,6 +71,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
@@ -166,7 +168,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageServices;
-use FreeDSx\Ldap\Server\Initialization\Advisory\AdministratorsRefuseEveryoneAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
@@ -223,10 +224,12 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SystemPolicyEntry;
@@ -323,13 +326,17 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ServerOptions::class)->getSchema(),
                 $c->get(AttributeTypeSpelling::class),
             ),
-            ReloadableAccessControl::class => static fn(Container $c): ReloadableAccessControl => new ReloadableAccessControl(
-                new RuleBasedAccessControl($c->get(AclRuleNames::class)->canonicalize(
-                    $c->get(ServerOptions::class)->getAclRules(),
-                )),
+            AccessPolicyFactory::class => static fn(): AccessPolicyFactory => new AccessPolicyFactory(),
+            ReloadableAccessControl::class => $this->makeReloadableAccessControl(...),
+            StoredAccessSettings::class => static fn(Container $c): StoredAccessSettings => new StoredAccessSettings(
+                $c->get(ReadEntryInterface::class),
+                $c->get(CommittedReadsInterface::class),
+                $c->get(AccessSection::class),
             ),
             AccessControlReloader::class => static fn(Container $c): AccessControlReloader => new AccessControlReloader(
                 $c->get(ReloadableAccessControl::class),
+                $c->get(AccessPolicyFactory::class),
+                $c->get(StoredAccessSettings::class),
             ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             ProxyGrant::class => static fn(Container $c): ProxyGrant => new ProxyGrant(
@@ -408,7 +415,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 new AuthSection($c->get(ListenerProtection::class)),
                 new PasswordSection(),
                 $c->get(ReplicationSection::class),
+                $c->get(AccessSection::class),
             ]),
+            AccessSection::class => static fn(): AccessSection => new AccessSection(),
             ReplicationSection::class => static fn(): ReplicationSection => new ReplicationSection(),
             ReplicationSettingsSourceInterface::class => static fn(Container $c): StoredReplicationSettings
                 => new StoredReplicationSettings(
@@ -848,22 +857,38 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeStoredPasswordGuard(Container $container): StoredPasswordGuard
     {
         $passwords = $container->get(ServedSettings::class)->passwords;
-        $administrators = $container->get(ServerOptions::class)->getAdministrators();
-
-        if ($administrators !== null) {
-            $administrators = $container->get(AclRuleNames::class)->subject($administrators);
-        }
+        $accessControl = $container->get(ReloadableAccessControl::class);
 
         // A group of administrators reads its members through the same backend access control does.
-        if ($administrators instanceof BackendAwareInterface) {
-            $administrators->setBackend($container->get(ReadBackendInterface::class));
-        }
+        $accessControl->setBackend($container->get(ReadBackendInterface::class));
 
         return new StoredPasswordGuard(
             $container->get(PasswordStorageService::class),
             $passwords->getMaxPasswordValues(),
             $passwords->isAllowPreHashedPasswords(),
-            $administrators,
+            new InstalledAdministratorsSubjectMatcher($accessControl),
+        );
+    }
+
+    private function makeReloadableAccessControl(Container $container): ReloadableAccessControl
+    {
+        $options = $container->get(ServerOptions::class);
+        $access = $container->get(ServedSettings::class)->access;
+        $policies = $container->get(AccessPolicyFactory::class);
+
+        return new ReloadableAccessControl(
+            $policies->make(
+                $options->getAclRules(),
+                $options->getSchema(),
+                $access,
+            ),
+            $access,
+            new StoredAccessPolicy(
+                $options->getAclRules(),
+                $options->getSchema(),
+                $container->get(StoredAccessSettings::class),
+                $policies,
+            ),
         );
     }
 
@@ -1305,7 +1330,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DirectoryListenerContributor(
             $resettable,
             $instances,
-            $storageConfig,
+            $container->get(ServerOptions::class),
+            $container->get(ServedSettings::class),
             $container->get(AccessControlReloader::class),
             new ConfigurationChecks(
                 $this->makeRequirements($container),
@@ -1327,7 +1353,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         $settings = $container->get(ServedSettings::class);
         $requirement = $settings->auth->getRequireConfidentiality();
         $protection = $container->get(ListenerProtection::class);
-        $advisories = [
+
+        return [
             new CleartextBindAdvisory(
                 $requirement,
                 $protection,
@@ -1341,19 +1368,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $protection,
             ),
         ];
-
-        if ($options->getConsumerConfig() === null) {
-            return $advisories;
-        }
-
-        // A reload is adopted before its rules are installed, which leaves the generation's own rules to judge.
-        $advisories[] = new AdministratorsRefuseEveryoneAdvisory(
-            $options->getAclRules()->getAdministrators(),
-            $container->get(DataSyncReadiness::class)->scope()->base,
-            $container->get(AclRuleNames::class),
-        );
-
-        return $advisories;
     }
 
     /**

@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -51,18 +50,11 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     private ?PasswordAuthenticatableInterface $passwordAuthenticator = null;
 
-    private ?SubjectMatcherInterface $administrators = null;
-
     private ?BindNameResolverInterface $identityResolver = null;
 
     private ?ExternalCredentialMapperInterface $externalCredentialMapper = null;
 
     private ?AclRules $aclRules = null;
-
-    /**
-     * Memoized default rules, rebuilt when the administrator subject changes so they never go stale.
-     */
-    private ?AclRules $defaultAclRules = null;
 
     private ?SearchLimitRules $searchLimitRules = null;
 
@@ -162,23 +154,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
         return $this;
     }
 
-    public function getAdministrators(): ?SubjectMatcherInterface
-    {
-        return $this->administrators;
-    }
-
-    /**
-     * The directory-resident administrator subject (a DN or group) granted password-reset and privileged-op rights.
-     */
-    public function setAdministrators(?SubjectMatcherInterface $administrators): self
-    {
-        $this->administrators = $administrators;
-        // Drop any memoized default rules so they are rebuilt with the new administrator instead of a stale one.
-        $this->defaultAclRules = null;
-
-        return $this;
-    }
-
     /**
      * The resolver tried after a bind name fails to resolve as a DN, by default an attribute search on `uid`.
      */
@@ -245,8 +220,8 @@ final class ServerOptions implements ServerListenerOptionsInterface
 
     public function getAclRules(): AclRules
     {
-        return $this->aclRules ?? ($this->defaultAclRules ??= AclRules::default($this->administrators)
-            ->with(RulePresets::subschemaAccess(Subject::authenticated())));
+        return $this->aclRules ??= AclRules::default()
+            ->with(RulePresets::subschemaAccess(Subject::authenticated()));
     }
 
     public function getPasswordConfig(): PasswordConfig

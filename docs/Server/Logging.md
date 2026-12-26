@@ -153,7 +153,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 
 | Event                               | Key                                                         | Notes                                                     |
 |-------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------|
-| `server.config.refuses_credentials` | `reason`                                                    | `confidentiality_unsatisfiable` or `replication_confidentiality_unsatisfiable` when binds or replication require TLS that no listener offers, `hash_below_floor` when the password scheme hashes below the manager and node minimum, or `administrators_match_everyone` when a node's administrators include every account, which its [credential policy](Replication.md#credential-policy) then refuses. |
+| `server.config.refuses_credentials` | `reason`                                                    | `confidentiality_unsatisfiable` or `replication_confidentiality_unsatisfiable` when binds or replication require TLS that no listener offers, or `hash_below_floor` when the password scheme hashes below the manager and node minimum. |
 | `server.config.overridden`          | `dn`, `settings`                                            | The stored entry whose values are served instead, and the attributes that differ, never their values. |
 | `server.concurrency_limited`        | `reason`                                                    | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits). |
 | `server.concurrency_limited`        | `requested_workers`                                         | The worker count that was configured.                     |
@@ -202,7 +202,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.client.error`           | error   | An unhandled error ended a client connection              |
 | `server.client.notify_failed`   | warning | Telling a client that the server is going away failed     |
 | `server.client.closed`          | info    | A client connection closed                                |
-| `server.client.reload_followed` | info    | An open client connection applied a reloaded configuration (PCNTL; under Swoole, open connections follow their worker's reload) |
+| `server.client.reload_followed` | info    | An open client connection was told to follow a reloaded configuration (PCNTL; under Swoole, open connections follow their worker's reload) |
 
 | Event                     | Key               | Notes                                                     |
 |---------------------------|-------------------|-----------------------------------------------------------|

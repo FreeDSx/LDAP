@@ -176,6 +176,28 @@ final class SearchLimitResolverTest extends TestCase
         );
     }
 
+    public function test_a_rule_whose_subject_cannot_be_decided_gives_way_to_the_next_one(): void
+    {
+        $resolver = new SearchLimitResolver(
+            (new SearchLimitRules())->withRules(
+                SearchLimitRule::for(
+                    Subject::administrators(),
+                    new SearchLimits(maxSearchSize: 10),
+                ),
+                SearchLimitRule::for(
+                    Subject::authenticated(),
+                    new SearchLimits(maxSearchSize: 20),
+                ),
+            ),
+            $this->default,
+        );
+
+        self::assertSame(
+            20,
+            $resolver->resolve($this->authenticatedToken())->maxSearchSize(),
+        );
+    }
+
     private function authenticatedToken(): BindToken
     {
         return BindToken::fromDn(

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
@@ -43,6 +44,7 @@ final class InitialSettings
         private SearchLimitSettings $searchLimits = new SearchLimitSettings(),
         private EntryLimitSettings $entryLimits = new EntryLimitSettings(),
         private ReplicationSettings $replication = new ReplicationSettings(),
+        private AccessSettings $access = new AccessSettings(),
     ) {
         $this->passwordPolicy = PasswordPolicy::standard();
     }
@@ -132,6 +134,18 @@ final class InitialSettings
     public function setReplication(ReplicationSettings $replication): self
     {
         $this->replication = $replication;
+
+        return $this;
+    }
+
+    public function getAccess(): AccessSettings
+    {
+        return $this->access;
+    }
+
+    public function setAccess(AccessSettings $access): self
+    {
+        $this->access = $access;
 
         return $this;
     }

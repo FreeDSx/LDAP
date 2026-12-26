@@ -282,7 +282,7 @@ A StartTLS certificate change applies to new connections only.
 
 **On failure:** if the reloader throws, the error is logged and the server keeps its current configuration. The bad
 reload is discarded rather than taking the server down. A reloaded configuration the server would refuse to start with
-is refused the same way.
+is refused the same way. A change to the [stored administrators](Configuration.md#stored-access-settings) still applies.
 
 ## Creating a Proxy Server
 

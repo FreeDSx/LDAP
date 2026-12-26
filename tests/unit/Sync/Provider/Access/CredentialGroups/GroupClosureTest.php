@@ -15,12 +15,14 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Provider\Access\CredentialGroups;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\AccountMemberships;
@@ -271,6 +273,28 @@ final class GroupClosureTest extends TestCase
         self::assertTrue($watched->isWatched($this->uuidOf(self::DENY)));
     }
 
+    public function test_administrators_that_cannot_be_read_are_not_taken_for_none(): void
+    {
+        $source = $this->createStub(AccessPolicySourceInterface::class);
+        $source
+            ->method('policy')
+            ->willThrowException(new OperationException(
+                'unread',
+                ResultCode::UNAVAILABLE,
+            ));
+        $accessControl = $this->accessControl();
+        $accessControl->follow($source);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $this->subject($accessControl)->close(
+            new CredentialPolicy(),
+            new Dn(self::BASE),
+            false,
+        );
+    }
+
     public function test_the_groups_alone_are_read_without_their_members(): void
     {
         $watched = $this->close(new CredentialPolicy(denyGroups: [new Dn(self::DENY)]));
@@ -470,7 +494,7 @@ final class GroupClosureTest extends TestCase
     private function accessControl(?SubjectMatcherInterface $administrators = null): ReloadableAccessControl
     {
         $accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators)),
+            AclRules::fromEmpty()->replaceAdministrators(...array_filter([$administrators])),
         ));
         $accessControl->setBackend($this->backend);
 

@@ -17,10 +17,11 @@ use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -29,6 +30,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 final class DirectoryListenerContributorTest extends TestCase
 {
     private ServerOptions $options;
+
+    private AccessSettings $access;
 
     private AccessControlReloader&MockObject $accessControlReloader;
 
@@ -41,6 +44,7 @@ final class DirectoryListenerContributorTest extends TestCase
     protected function setUp(): void
     {
         $this->options = TestServerOptions::forStorage(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
+        $this->access = new AccessSettings(['cn=admin,dc=foo,dc=bar']);
         $this->accessControlReloader = $this->createMock(AccessControlReloader::class);
         $this->checks = new ConfigurationChecks([$this->createStub(RequirementInterface::class)]);
         $this->directorySettings = $this->createStub(DirectorySettingsInterface::class);
@@ -48,7 +52,8 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->subject = new DirectoryListenerContributor(
             new NonResettable(),
             [],
-            $this->options->getDatabaseConfig()->getStorageConfig(),
+            $this->options,
+            new ServedSettings(access: $this->access),
             $this->accessControlReloader,
             $this->checks,
             $this->directorySettings,
@@ -71,22 +76,24 @@ final class DirectoryListenerContributorTest extends TestCase
         );
     }
 
-    public function test_a_reloaded_directory_configuration_hands_its_access_policy_to_open_connections(): void
+    public function test_an_adopted_configuration_installs_its_access_policy_for_open_connections(): void
     {
-        $reloaded = clone $this->options;
         $this->accessControlReloader->expects(self::once())
-            ->method('apply')
-            ->with($reloaded);
+            ->method('install')
+            ->with(
+                $this->options,
+                $this->access,
+            );
 
-        $this->subject->applyReload($reloaded);
+        $this->subject->adopt();
     }
 
-    public function test_a_reloaded_configuration_of_another_server_type_changes_no_access_policy(): void
+    public function test_open_connections_follow_the_access_policy(): void
     {
-        $this->accessControlReloader->expects(self::never())
-            ->method('apply');
-
-        $this->subject->applyReload($this->createStub(ServerListenerOptionsInterface::class));
+        self::assertSame(
+            $this->accessControlReloader,
+            $this->subject->followed(),
+        );
     }
 
     public function test_each_client_holds_its_socket_plus_its_storage_connection(): void

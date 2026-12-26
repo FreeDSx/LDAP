@@ -15,6 +15,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -170,9 +171,9 @@ final class LdapPasswordPolicyCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-            initialSettings: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy()
+                ->setAccess(new AccessSettings([self::ADMIN_DN])),
         ))
-            ->setAdministrators(Subject::dn(self::ADMIN_DN))
             ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 

@@ -99,6 +99,30 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
         }
     }
 
+    public function apart(Closure $read): mixed
+    {
+        $cid = $this->requireCoroutineId();
+        $pdo = $this->connections[$cid] ?? null;
+        $txState = $this->txStates[$cid] ?? null;
+
+        if ($pdo === null || $txState === null) {
+            return $read();
+        }
+
+        unset(
+            $this->connections[$cid],
+            $this->txStates[$cid],
+        );
+
+        try {
+            return $read();
+        } finally {
+            $this->release($cid);
+            $this->connections[$cid] = $pdo;
+            $this->txStates[$cid] = $txState;
+        }
+    }
+
     private function release(int $cid): void
     {
         $pdo = $this->connections[$cid] ?? null;

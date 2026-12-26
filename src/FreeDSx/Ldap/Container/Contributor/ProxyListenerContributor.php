@@ -17,8 +17,9 @@ use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
+use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
  * A proxy serves no local directory, so it has nothing to reset per fork and carries nothing across a reload.
@@ -55,7 +56,12 @@ final readonly class ProxyListenerContributor implements ListenerContributorInte
         return [];
     }
 
-    public function applyReload(ServerListenerOptionsInterface $reloaded): void {}
+    public function adopt(): void {}
+
+    public function followed(): FollowedConfigurationInterface
+    {
+        return new NoFollowedConfiguration();
+    }
 
     public function directorySettings(): DirectorySettingsInterface
     {

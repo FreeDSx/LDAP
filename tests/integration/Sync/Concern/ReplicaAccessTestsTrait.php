@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
-use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Sasl\Mechanism\MechanismName;
@@ -107,23 +107,6 @@ trait ReplicaAccessTestsTrait
                     "reason='" . NodeRefusedReason::OnReplica->value . "'",
                 ),
             ],
-        );
-    }
-
-    public function test_a_replica_warns_at_startup_when_its_administrators_refuse_every_account(): void
-    {
-        $output = $this->createServerProcess(
-            'tcp',
-            [
-                ...static::runnerArgs(),
-                '--log',
-                '--authenticated-administrators',
-            ],
-        );
-
-        self::assertStringContainsString(
-            "reason='" . ConfigRefusesCredentialsReason::AdministratorsMatchEveryone->value . "'",
-            $output,
         );
     }
 
@@ -440,6 +423,40 @@ trait ReplicaAccessTestsTrait
         );
     }
 
+    public function test_a_replica_holds_no_hash_of_an_account_while_the_provider_names_it_an_administrator(): void
+    {
+        $this->changeProviderAdministrators(Change::add(
+            AccessSection::ADMINISTRATOR,
+            self::POLICY_ACCOUNT,
+        ));
+        $withheld = $this->pollUntil(fn(): bool => !$this->replicaHoldsPasswordOf(self::POLICY_ACCOUNT));
+        $refused = $this->bindResultOf(self::POLICY_ACCOUNT);
+        $admitted = $this->bindResultOf(self::ADMITTED_ACCOUNT);
+
+        $this->changeProviderAdministrators(Change::delete(
+            AccessSection::ADMINISTRATOR,
+            self::POLICY_ACCOUNT,
+        ));
+        $restored = $this->pollUntil(
+            fn(): bool => $this->bindResultOf(self::POLICY_ACCOUNT) === ResultCode::SUCCESS,
+        );
+
+        self::assertSame(
+            [
+                true,
+                ResultCode::INVALID_CREDENTIALS,
+                ResultCode::SUCCESS,
+                true,
+            ],
+            [
+                $withheld,
+                $refused,
+                $admitted,
+                $restored,
+            ],
+        );
+    }
+
     public function test_a_replica_holds_no_hash_of_an_account_its_credential_policy_refuses_until_it_is_lifted(): void
     {
         $this->setReplicaCredentialPolicy(
@@ -492,6 +509,14 @@ trait ReplicaAccessTestsTrait
 
         $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
             SyncOptionGroup::REPLICA_DN,
+            $change,
+        )));
+    }
+
+    private function changeProviderAdministrators(Change $change): void
+    {
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            ConfigDn::Access->value,
             $change,
         )));
     }

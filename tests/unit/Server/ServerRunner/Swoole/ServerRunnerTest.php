@@ -41,7 +41,6 @@ final class ServerRunnerTest extends TestCase
                 TestServerOptions::defaults(),
                 $factory,
                 static fn(ServerListenerOptionsInterface $options) => $factory,
-                static function (ServerListenerOptionsInterface $options): void {},
             ),
             socketServerFactory: $this->createMock(SocketServerFactory::class),
         );

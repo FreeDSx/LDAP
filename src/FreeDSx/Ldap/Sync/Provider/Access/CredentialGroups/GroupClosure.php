@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
@@ -41,7 +42,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use Generator;
-use Throwable;
 
 use function array_chunk;
 use function array_fill_keys;
@@ -194,7 +194,7 @@ class GroupClosure implements GroupClosureInterface
     {
         try {
             $administrators = $this->accessControl->administrators();
-        } catch (Throwable) {
+        } catch (SubjectEvaluationException) {
             return [];
         }
         $roots = [];

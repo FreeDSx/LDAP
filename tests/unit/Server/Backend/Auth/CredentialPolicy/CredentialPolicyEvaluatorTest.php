@@ -19,10 +19,8 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialMemberSets;
@@ -218,11 +216,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             $subject,
             self::BOB,
         );
-        $reloaded = (clone $this->serverOptions())->setAclRules(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::ADMINS))),
-        );
 
-        (new AccessControlReloader($accessControl))->apply($reloaded);
+        $accessControl->replace(new RuleBasedAccessControl(
+            AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::ADMINS)),
+        ));
 
         self::assertSame(
             [CredentialPolicyReason::Allowed, CredentialPolicyReason::Administrator],
@@ -238,9 +235,9 @@ final class CredentialPolicyEvaluatorTest extends TestCase
 
     public function test_an_account_held_nowhere_here_is_refused_as_an_administrator_a_later_matcher_names(): void
     {
-        $rules = AclRules::fromEmpty()->with(
-            RulePresets::credentialProtection(Subject::group(self::ADMINS)),
-            RulePresets::credentialProtection(Subject::dn(self::GHOST)),
+        $rules = AclRules::fromEmpty()->replaceAdministrators(
+            Subject::group(self::ADMINS),
+            Subject::dn(self::GHOST),
         );
 
         $this->assertDecision(
@@ -755,7 +752,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     public function test_an_administrators_group_is_read_again_on_each_resolve(): void
     {
         $subject = $this->evaluator($this->accessControl(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::SITE))),
+            AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::SITE)),
         ));
         $before = $this->decideBy(
             $subject,
@@ -802,7 +799,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         $backend
             ->method('isGroupMember')
             ->willThrowException(new OperationException('unreadable'));
-        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::SITE)));
+        $rules = AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::SITE));
 
         $this->assertDecision(
             CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
@@ -830,10 +827,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
                 self::callback(static fn(EntryProjection $projection): bool => $projection->linkCap === $linkCap),
             )
             ->willReturn(Entry::create(self::SITE));
-        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(
+        $rules = AclRules::fromEmpty()->replaceAdministrators(Subject::group(
             self::SITE,
             $memberAttribute,
-        )));
+        ));
 
         $this->evaluator(
             $this->accessControl($rules),
@@ -857,9 +854,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
 
     public function test_the_shape_changes_only_when_what_resolves_changes(): void
     {
-        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()->with(
-            RulePresets::credentialProtection(),
-        )));
+        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()));
         $policy = new CredentialPolicy(denyGroups: [new Dn(self::SITE), new Dn(self::ADMINS)]);
         $reordered = new CredentialPolicy(denyGroups: [new Dn(self::ADMINS), new Dn(self::SITE)]);
         $before = $subject->resolve(
@@ -945,7 +940,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
     public function test_member_sets_decide_the_allow_and_administrators_groups(): void
     {
         $subject = $this->evaluator($this->accessControl(
-            AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group(self::ADMINS))),
+            AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::ADMINS)),
         ));
         $policy = $subject->resolve(
             new CredentialPolicy(allowGroups: [new Dn(self::SITE)]),
@@ -989,9 +984,9 @@ final class CredentialPolicyEvaluatorTest extends TestCase
 
     public function test_the_shape_changes_when_an_administrators_group_goes_missing(): void
     {
-        $subject = $this->evaluator($this->accessControl(AclRules::fromEmpty()->with(
-            RulePresets::credentialProtection(Subject::group(self::FAR)),
-        )));
+        $subject = $this->evaluator($this->accessControl(
+            AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::FAR)),
+        ));
         $before = $subject->resolve(
             new CredentialPolicy(),
             new Dn(self::BASE),
@@ -1005,6 +1000,28 @@ final class CredentialPolicyEvaluatorTest extends TestCase
                 new CredentialPolicy(),
                 new Dn(self::BASE),
             )->shape(),
+        );
+    }
+
+    public function test_the_shape_changes_with_the_administrators_named(): void
+    {
+        $shapes = [];
+
+        foreach ([self::ALICE, self::BOB, self::ALICE] as $administrator) {
+            $shapes[] = $this->evaluator($this->accessControl(
+                AclRules::fromEmpty()->replaceAdministrators(Subject::dn($administrator)),
+            ))->resolve(
+                new CredentialPolicy(),
+                new Dn(self::BASE),
+            )->shape();
+        }
+
+        self::assertSame(
+            [false, true],
+            [
+                $shapes[0] === $shapes[1],
+                $shapes[0] === $shapes[2],
+            ],
         );
     }
 
@@ -1028,7 +1045,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         ?SubjectMatcherInterface $administrators = null,
         string $base = self::BASE,
     ): CredentialPolicyDecision {
-        $rules = AclRules::fromEmpty()->with(RulePresets::credentialProtection($administrators));
+        $rules = AclRules::fromEmpty()->replaceAdministrators(...array_filter([$administrators]));
 
         return $this->decideBy(
             $this->evaluator($this->accessControl($rules)),
@@ -1083,7 +1100,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             ->willReturn([$attribute]);
 
         return $this->evaluator(
-            $this->accessControl(AclRules::fromEmpty()->with(RulePresets::credentialProtection())),
+            $this->accessControl(AclRules::fromEmpty()),
             references: $references,
         );
     }

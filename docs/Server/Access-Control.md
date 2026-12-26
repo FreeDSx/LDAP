@@ -77,9 +77,7 @@ list of its kind, so one call can add rules of several kinds:
 `append()` is what you want when composing on `default()`:
 
 ```php
-$rules = AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
-
-$rules = $rules->append(ControlRule::allow(
+$rules = AclRules::default()->append(ControlRule::allow(
     Subject::dn('cn=consumer,dc=example,dc=com'),
     Target::subtree('dc=example,dc=com'),
     Control::OID_SYNC_REQUEST,
@@ -108,21 +106,29 @@ policy you build from scratch, use `RulePresets::credentialProtection()`:
 ```php
 AclRules::fromEmpty()
     ->replaceOperationRules(/* your rules */)
-    ->with(RulePresets::credentialProtection(Subject::group('cn=admins,ou=groups,dc=example,dc=com')));
+    ->with(RulePresets::credentialProtection());
 ```
 
 ### Administrators
 
-`setAdministrators()` designates a directory administrator that the default rules grant password-reset and
-privileged-operation rights. Point it at a DN or a group.
+The default rules grant the administrators password-reset and privileged-operation rights. They are single entries or the
+members of a group, kept in the directory as the [access settings](Configuration.md#stored-access-settings). The
+[initial settings](Configuration.md#initial-settings) give the first ones:
 
 ```php
-$options->setAdministrators(Subject::dn('uid=admin,ou=people,dc=example,dc=com'));
-$options->setAdministrators(Subject::group('cn=admins,ou=groups,dc=example,dc=com'));
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+
+$options->getInitialSettings()
+    ->setAccess(new AccessSettings(
+        administrators: ['uid=admin,ou=people,dc=example,dc=com'],
+        administratorGroups: ['cn=admins,ou=groups,dc=example,dc=com'],
+    ));
 ```
 
-Group membership is read from the group entry in the directory. With no administrator set, only self-service password
-change works. Administrative resets then require the [manager](#manager).
+A group's members are read from its `member` values, nested groups included. With no administrators, only self-service
+password change works. Administrative resets then require the [manager](#manager).
+
+`Subject::administrators()` names them in a rule of your own.
 
 ### Manager
 
@@ -296,7 +302,7 @@ or on a policy built from `fromEmpty()`.
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `fullAccess($subject, $target = new AnyTargetMatcher())`  | Every operation, every attribute write, and relocation over the target            |
 | `selfServiceWrites($attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
-| `credentialProtection($administrators = null)`            | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
+| `credentialProtection()` | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
 | `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | Search of the target, the content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `passwordPolicyStateAccess($subject)`                     | Reading the password policy state attributes, alongside any grant already made    |
 | `accountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
@@ -304,7 +310,7 @@ or on a policy built from `fromEmpty()`.
 | `monitorAccess($subject)`, `subschemaAccess($subject)`    | Searches of a server-generated entry (see [Server-Generated Entries](#server-generated-entries)) |
 
 `AclRules::default()` is built from `fullAccess()` for the administrator, `monitorAccess()`,
-`credentialProtection()` and `replicaGrants()`. `fullAccess()` is what it applies to the configured
+`credentialProtection()` and `replicaGrants()`. `fullAccess()` is what it applies to each
 [administrator](#administrators), so reaching for it directly is how you grant a second identity the same rights.
 
 It covers operations, attribute writes, and [relocation](#relocation-rules) only. Controls, extended operations, and
@@ -316,7 +322,7 @@ for the administrator, and `accountUnlock()` grants the lock to others.
 
 ```php
 // A provisioning account with full rights over one subtree.
-AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default()
     ->with(RulePresets::fullAccess(
         Subject::dn('cn=provisioning,dc=example,dc=com'),
         Target::subtree('ou=people,dc=example,dc=com'),
@@ -338,13 +344,13 @@ Three entries are generated by the server rather than read from storage, and eac
 |---|---|---|
 | Root DSE (base `""`) | readable by anyone, including anonymous | not deniable, see below |
 | Subschema (`cn=Subschema`) | any authenticated identity | `RulePresets::subschemaAccess()` |
-| `cn=monitor` | the configured administrator only | `RulePresets::monitorAccess()` |
+| `cn=monitor` | the administrators only | `RulePresets::monitorAccess()` |
 
 `cn=monitor` is restricted by default because it exposes connection counts, operation counts, traffic
 volume, the host name and uptime. To open it to every authenticated identity:
 
 ```php
-AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default()
     ->with(RulePresets::monitorAccess(Subject::authenticated()));
 ```
 
@@ -388,11 +394,11 @@ Pass a list to change the set. Spread the constant to keep the shipped set and a
 
 ```php
 // The shipped set.
-AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default()
     ->with(RulePresets::selfServiceWrites());
 
 // The shipped set, plus one more.
-AclRules::default(Subject::group('cn=admins,ou=groups,dc=example,dc=com'))
+AclRules::default()
     ->with(RulePresets::selfServiceWrites([...RulePresets::SELF_WRITABLE_ATTRIBUTES, 'preferredLanguage']));
 ```
 
@@ -413,6 +419,7 @@ Use the `Subject` factory to build subject matchers.
 | `Subject::dn(string $dn)`                                                                            | A client bound as the specific DN (case-insensitive)                  |
 | `Subject::dnSubtree(string $dn)`                                                                     | A client whose bound DN is within the given subtree                   |
 | `Subject::group(string $groupDn, string $memberAttribute = 'member', int $cacheTtl = 5)`             | A member of the group, directly or through any group nested in it     |
+| `Subject::administrators()`                                                                          | The stored [administrators](#administrators)                          |
 | `Subject::replicaNodes()`                                                                            | Any [registered](Configuration.md#registered-nodes) read-only node    |
 | `Subject::node(string $id)`                                                                          | The registered node with the given id (case-insensitive)              |
 | `Subject::callback(Closure $fn)`                                                                     | Delegates to `fn(TokenInterface $token, Dn $targetDn): bool`          |
@@ -530,7 +537,7 @@ Unlike the other rules this carries no target. A filter is answered before a sea
 it can only depend on the subject. A subject that needs an entry, such as `Subject::self()`, is refused.
 
 ```php
-$rules = AclRules::default($admins)->prepend(
+$rules = AclRules::default()->prepend(
     FilterAccessRule::deny(
         Subject::anyone(),
         'telephoneNumber',
@@ -577,7 +584,7 @@ expires. It learns that the account is locked only with
 the state attributes as well:
 
 ```php
-AclRules::default($administrators)
+AclRules::default()
     ->with(RulePresets::passwordPolicyStateAccess(Subject::group('cn=helpdesk,dc=example,dc=com')))
 ```
 

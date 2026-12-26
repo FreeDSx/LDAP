@@ -79,7 +79,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     }
 
     /**
-     * The administrators the credential protection was given, which a read-only node never admits.
+     * The stored administrators the rules were completed with, which a read-only node never admits.
      *
      * @internal
      *

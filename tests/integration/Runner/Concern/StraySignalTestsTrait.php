@@ -13,12 +13,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+
+use function defined;
 use function posix_kill;
 use function usleep;
 
 trait StraySignalTestsTrait
 {
-    public function testASigusr1SentToEveryServerProcessKeepsServingItsSessionsAndNewClients(): void
+    #[DataProvider('straySignalProvider')]
+    public function testAUserSignalSentToEveryServerProcessKeepsServingItsSessionsAndNewClients(int $signal): void
     {
         $this->requirePosix();
         $this->createServerProcess('tcp');
@@ -31,14 +35,14 @@ trait StraySignalTestsTrait
         foreach ([$this->serverPid(), ...$this->serverChildPids()] as $pid) {
             posix_kill(
                 $pid,
-                SIGUSR1,
+                $signal,
             );
         }
         usleep(250_000);
 
         self::assertTrue(
             $this->isServerRunning(),
-            'The server must remain running after SIGUSR1.',
+            'The server must remain running after the signal.',
         );
         self::assertSame(
             'dn:cn=user,dc=foo,dc=bar',
@@ -54,5 +58,17 @@ trait StraySignalTestsTrait
             'dn:cn=user,dc=foo,dc=bar',
             $newClient->whoami(),
         );
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function straySignalProvider(): array
+    {
+        // Named by constant only where the signal extension exists, which the test itself requires.
+        return [
+            'SIGUSR1' => [defined('SIGUSR1') ? SIGUSR1 : 0],
+            'SIGUSR2' => [defined('SIGUSR2') ? SIGUSR2 : 0],
+        ];
     }
 }

@@ -13,29 +13,74 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 
-use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
+use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Swaps a reloaded access policy into the one that connections already open decide with.
+ * Swaps a changed access policy into the one that connections already open decide with.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class AccessControlReloader
+readonly class AccessControlReloader implements FollowedConfigurationInterface
 {
-    public function __construct(private ReloadableAccessControl $accessControl) {}
+    public function __construct(
+        private ReloadableAccessControl $accessControl,
+        private AccessPolicyFactory $policies,
+        private StoredAccessSettings $settings,
+    ) {}
 
-    public function apply(ServerOptions $reloaded): void
-    {
-        // Spelled by the reloaded schema, as it can name types the schema the server started with does not.
-        $schema = $reloaded->getSchema();
-        $names = new AclRuleNames(
-            $schema,
-            new AttributeTypeSpelling($schema),
+    /**
+     * Installs the policy of a configuration that is now served.
+     */
+    public function install(
+        ServerOptions $options,
+        AccessSettings $access,
+    ): void {
+        $this->accessControl->replace(
+            $this->policies->make(
+                $options->getAclRules(),
+                $options->getSchema(),
+                $access,
+            ),
+            $access,
+            $this->sourceOf($options),
         );
+    }
 
-        $this->accessControl->replace(new RuleBasedAccessControl($names->canonicalize($reloaded->getAclRules())));
+    public function revision(): int
+    {
+        return $this->accessControl->settingsRevision();
+    }
+
+    public function follow(ServerListenerOptionsInterface $options): void
+    {
+        if (!$options instanceof ServerOptions) {
+            return;
+        }
+
+        $this->accessControl->follow($this->sourceOf($options));
+    }
+
+    public function reread(): void
+    {
+        $this->accessControl->reread();
+    }
+
+    /**
+     * Takes the rules out of the options now, since a reloader that fails later may have changed the options in place.
+     */
+    private function sourceOf(ServerOptions $options): StoredAccessPolicy
+    {
+        return new StoredAccessPolicy(
+            $options->getAclRules(),
+            $options->getSchema(),
+            $this->settings,
+            $this->policies,
+        );
     }
 }

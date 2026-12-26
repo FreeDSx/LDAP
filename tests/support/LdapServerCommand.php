@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap;
 
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -63,13 +63,14 @@ final class LdapServerCommand extends Command
 
     private function makeServerOptions(): ServerOptions
     {
-        return (new ServerOptions(
+        return new ServerOptions(
             new DatabaseConfig(
                 new InMemoryStorageConfig(),
                 self::NAMING_CONTEXTS,
             ),
-            initialSettings: TestServerOptions::withoutPolicy(),
-        ))->setAdministrators(Subject::dn(self::ADMIN_DN));
+            initialSettings: TestServerOptions::withoutPolicy()
+                ->setAccess(new AccessSettings([self::ADMIN_DN])),
+        );
     }
 
     private function launcher(): ServerLauncher

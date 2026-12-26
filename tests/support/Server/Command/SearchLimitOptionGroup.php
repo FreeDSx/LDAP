@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
@@ -82,6 +83,13 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
                 (string) $this->defaults->getMaxPagingSessions(),
             )
             ->addOption(
+                'administrators-lookthrough',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'When > 0, a per-identity rule giving the administrators this lookthrough',
+                '0',
+            )
+            ->addOption(
                 'authenticated-lookthrough',
                 null,
                 InputOption::VALUE_REQUIRED,
@@ -117,19 +125,40 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
             ),
         ));
 
-        $authenticatedLookthrough = $this->getCountOption(
-            $input,
-            'authenticated-lookthrough',
-        );
-        if ($authenticatedLookthrough === 0) {
-            return;
-        }
-
         $options->setSearchLimitRules((new SearchLimitRules())->withRules(
-            SearchLimitRule::for(
+            ...$this->lookthroughRule(
+                $input,
+                'administrators-lookthrough',
+                Subject::administrators(),
+            ),
+            ...$this->lookthroughRule(
+                $input,
+                'authenticated-lookthrough',
                 Subject::authenticated(),
-                new SearchLimits(maxSearchLookthrough: $authenticatedLookthrough),
             ),
         ));
+    }
+
+    /**
+     * @return list<SearchLimitRule> none when the option is not given
+     */
+    private function lookthroughRule(
+        InputInterface $input,
+        string $option,
+        SubjectMatcherInterface $subject,
+    ): array {
+        $lookthrough = $this->getCountOption(
+            $input,
+            $option,
+        );
+
+        if ($lookthrough === 0) {
+            return [];
+        }
+
+        return [SearchLimitRule::for(
+            $subject,
+            new SearchLimits(maxSearchLookthrough: $lookthrough),
+        )];
     }
 }

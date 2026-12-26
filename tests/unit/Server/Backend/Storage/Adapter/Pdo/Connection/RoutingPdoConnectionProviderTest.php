@@ -141,6 +141,31 @@ final class RoutingPdoConnectionProviderTest extends TestCase
         }
     }
 
+    public function test_the_writer_reads_apart_from_the_writes_connection(): void
+    {
+        $this->requireSwoole();
+
+        $this->writes
+            ->expects(self::once())
+            ->method('apart')
+            ->willReturn('read');
+        $this->reads
+            ->expects(self::never())
+            ->method('apart');
+
+        $this->scope->enter();
+        try {
+            $read = $this->subject->apart(static fn(): string => 'unused');
+        } finally {
+            $this->scope->leave();
+        }
+
+        self::assertSame(
+            'read',
+            $read,
+        );
+    }
+
     public function test_reset_resets_both_connections(): void
     {
         $this->reads

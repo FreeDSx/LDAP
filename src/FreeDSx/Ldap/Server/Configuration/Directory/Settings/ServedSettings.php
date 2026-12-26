@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
@@ -38,6 +39,7 @@ readonly class ServedSettings
         public SearchLimitSettings $searchLimits = new SearchLimitSettings(),
         public EntryLimitSettings $entryLimits = new EntryLimitSettings(),
         public ReplicationSettings $replication = new ReplicationSettings(),
+        public AccessSettings $access = new AccessSettings(),
         public ?SharedConfigAdoption $adoption = null,
     ) {}
 
@@ -54,6 +56,7 @@ readonly class ServedSettings
             $initial->getSearchLimits(),
             $initial->getEntryLimits(),
             $initial->getReplication(),
+            $initial->getAccess(),
         );
     }
 
@@ -66,6 +69,7 @@ readonly class ServedSettings
         ?SearchLimitSettings $searchLimits = null,
         ?EntryLimitSettings $entryLimits = null,
         ?ReplicationSettings $replication = null,
+        ?AccessSettings $access = null,
         ?SharedConfigAdoption $adoption = null,
     ): self {
         return new self(
@@ -74,6 +78,7 @@ readonly class ServedSettings
             $searchLimits ?? $this->searchLimits,
             $entryLimits ?? $this->entryLimits,
             $replication ?? $this->replication,
+            $access ?? $this->access,
             $adoption ?? $this->adoption,
         );
     }

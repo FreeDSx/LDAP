@@ -29,6 +29,7 @@ use const SIGINT;
 use const SIGQUIT;
 use const SIGTERM;
 use const SIGUSR1;
+use const SIGUSR2;
 
 /**
  * The pool process that runs the server's background tasks, apart from the workers serving clients.
@@ -140,11 +141,13 @@ class TaskProcess
             SIGHUP,
             fn(): null => $this->handleReloadSignal(),
         );
-        // Unused here, and its default action would end the process.
-        Process::signal(
-            SIGUSR1,
-            static fn(): null => null,
-        );
+        // Unused here, and their default action would end the process.
+        foreach ([SIGUSR1, SIGUSR2] as $signal) {
+            Process::signal(
+                $signal,
+                static fn(): null => null,
+            );
+        }
     }
 
     private function handleShutdownSignal(): null

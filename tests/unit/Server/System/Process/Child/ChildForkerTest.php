@@ -24,7 +24,9 @@ use function pcntl_sigprocmask;
 
 use const SIG_UNBLOCK;
 use const SIGTERM;
+use const SIGUSR1;
 use const SIGUSR2;
+use const SIGWINCH;
 
 final class ChildForkerTest extends TestCase
 {
@@ -89,17 +91,35 @@ final class ChildForkerTest extends TestCase
         );
     }
 
+    public function test_the_signals_that_tell_a_child_of_a_reload_are_held(): void
+    {
+        $held = $this->subject->withSignalsHeld(fn(): array => [
+            $this->isBlocked(SIGUSR1),
+            $this->isBlocked(SIGUSR2),
+        ]);
+
+        self::assertSame(
+            [true, true],
+            $held,
+        );
+    }
+
     private function isTermBlocked(): bool
+    {
+        return $this->isBlocked(SIGTERM);
+    }
+
+    private function isBlocked(int $signal): bool
     {
         $current = [];
         pcntl_sigprocmask(
             SIG_UNBLOCK,
-            [SIGUSR2],
+            [SIGWINCH],
             $current,
         );
 
         return is_array($current) && in_array(
-            SIGTERM,
+            $signal,
             $current,
             true,
         );

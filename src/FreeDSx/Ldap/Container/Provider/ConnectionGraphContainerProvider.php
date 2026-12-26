@@ -31,6 +31,9 @@ use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Subject\AdministratorsSubjectMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Subject\InstalledAdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldFilterRewriter;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldValueModifyGuard;
@@ -52,8 +55,6 @@ use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
-
-use function array_map;
 
 /**
  * Registers the connection-independent collaborators the per-connection graph composes: stateless middleware,
@@ -105,14 +106,22 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
         $names = $container->get(AclRuleNames::class);
+
+        // Asked of the policy in force, which can change while this resolver serves a connection.
+        $administrators = new InstalledAdministratorsSubjectMatcher($container->get(ReloadableAccessControl::class));
+        $rules = [];
+
+        foreach ($options->getSearchLimitRules()->rules as $rule) {
+            $rules[] = SearchLimitRule::for(
+                $rule->subject instanceof AdministratorsSubjectMatcher
+                    ? $administrators
+                    : $names->subject($rule->subject),
+                $rule->limits,
+            );
+        }
+
         $resolver = new SearchLimitResolver(
-            new SearchLimitRules(array_map(
-                static fn(SearchLimitRule $rule): SearchLimitRule => SearchLimitRule::for(
-                    $names->subject($rule->subject),
-                    $rule->limits,
-                ),
-                $options->getSearchLimitRules()->rules,
-            )),
+            new SearchLimitRules($rules),
             $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
         );
         $resolver->setBackend($container->get(ReadBackendInterface::class));

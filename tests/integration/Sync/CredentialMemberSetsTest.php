@@ -17,7 +17,9 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyDecision;
@@ -167,11 +169,16 @@ final class CredentialMemberSetsTest extends TestCase
         $options = $store === 'mysql'
             ? TestServerOptions::forStorage($this->mysql()->config())
             : TestServerOptions::sqlite();
-        $container = KeyedNamingContexts::in(Container::forServer($options->setAdministrators(Subject::group(
+        $container = KeyedNamingContexts::in(Container::forServer($options));
+        $container->get(LdapImporter::class)->importEntries($this->directory());
+        // Stored administrator groups hold their members in "member", which never holds the tagged values decided here.
+        $administrators = Subject::group(
             'cn=admins,ou=groups,' . self::BASE,
             'uniqueMember',
-        ))));
-        $container->get(LdapImporter::class)->importEntries($this->directory());
+        );
+        $container->get(ReloadableAccessControl::class)->replace(new RuleBasedAccessControl(
+            AclRules::default()->replaceAdministrators($administrators),
+        ));
 
         return $container;
     }

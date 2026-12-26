@@ -162,6 +162,27 @@ readonly class SettingValues
     }
 
     /**
+     * @return list<string> Each value, in the order stored.
+     *
+     * @throws InvalidArgumentException when the attribute holds a value that is not a DN
+     */
+    public function dnValues(string $attribute): array
+    {
+        $values = $this->all($attribute);
+
+        foreach ($values as $value) {
+            if (!Dn::isValid($value)) {
+                self::refuse(
+                    $attribute,
+                    'only DNs',
+                );
+            }
+        }
+
+        return $values;
+    }
+
+    /**
      * The word as the list spells it, matched whatever its case.
      *
      * @param non-empty-list<string> $words

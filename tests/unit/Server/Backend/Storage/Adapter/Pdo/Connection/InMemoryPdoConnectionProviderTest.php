@@ -93,6 +93,14 @@ final class InMemoryPdoConnectionProviderTest extends TestCase
         );
     }
 
+    public function test_a_read_apart_uses_the_only_connection(): void
+    {
+        self::assertSame(
+            $this->pdo,
+            $this->subject->apart(fn(): PDO => $this->subject->get()),
+        );
+    }
+
     /**
      * Leaves the state the transactor does when it cannot confirm a broken transaction closed.
      */

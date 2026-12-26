@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 final class SharedPdoConnectionProviderTest extends TestCase
 {
@@ -89,5 +90,51 @@ final class SharedPdoConnectionProviderTest extends TestCase
             $released,
         );
         self::assertFalse($this->subject->txState()->lost);
+    }
+
+    public function test_a_read_apart_uses_a_connection_and_transaction_state_released_after_it(): void
+    {
+        $released = [];
+        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
+            $released[] = $pdo;
+        });
+        $this->subject->txState()->depth = 1;
+
+        $during = $this->subject->apart(fn(): array => [
+            $this->subject->get(),
+            $this->subject->txState()->depth,
+        ]);
+
+        self::assertSame(
+            [
+                [$this->second, 0],
+                [$this->second],
+                $this->first,
+                1,
+            ],
+            [
+                $during,
+                $released,
+                $this->subject->get(),
+                $this->subject->txState()->depth,
+            ],
+        );
+    }
+
+    public function test_the_connection_is_restored_when_a_read_apart_fails(): void
+    {
+        try {
+            $this->subject->apart(function (): never {
+                $this->subject->get();
+
+                throw new RuntimeException('the read failed');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            $this->first,
+            $this->subject->get(),
+        );
     }
 }

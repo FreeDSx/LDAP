@@ -343,12 +343,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $generation = $buildGeneration($options);
         $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
         $generation->get(ServerInitialization::class)->adopt();
+        $generation->get(ListenerContributorInterface::class)->adopt();
 
         return new RunnerConfiguration(
             $options,
             $protocolFactory,
             self::makeReloadedProtocolFactoryProvider($buildGeneration),
-            $contributor->applyReload(...),
+            $contributor->followed(),
             new ReloadCoordinator($contributor->directorySettings()),
         );
     }
@@ -476,6 +477,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // Warned about only once it has built, since a configuration that fails to build is never served.
             $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
             $initialization->adopt();
+            $generation->get(ListenerContributorInterface::class)->adopt();
 
             return $protocolFactory;
         };

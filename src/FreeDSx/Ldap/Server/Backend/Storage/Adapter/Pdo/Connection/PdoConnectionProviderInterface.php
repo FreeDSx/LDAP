@@ -43,4 +43,13 @@ interface PdoConnectionProviderInterface
      * Marks the connection as dropped by the database; its next use outside a transaction replaces or recovers it.
      */
     public function discard(): void;
+
+    /**
+     * Runs the read on a connection of its own, away from any transaction or open result the current one holds.
+     *
+     * @template TResult
+     * @param Closure(): TResult $read
+     * @return TResult
+     */
+    public function apart(Closure $read): mixed;
 }

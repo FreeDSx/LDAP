@@ -332,11 +332,13 @@ class Worker
             SIGHUP,
             fn(): null => $this->handleReloadSignal(),
         );
-        // Unused here, and its default action would end the process.
-        Process::signal(
-            SIGUSR1,
-            static fn(): null => null,
-        );
+        // Unused here, and their default action would end the process.
+        foreach ([SIGUSR1, SIGUSR2] as $signal) {
+            Process::signal(
+                $signal,
+                static fn(): null => null,
+            );
+        }
     }
 
     /**

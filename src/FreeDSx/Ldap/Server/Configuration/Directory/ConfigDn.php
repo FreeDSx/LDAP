@@ -42,6 +42,8 @@ enum ConfigDn: string
 
     case Shared = 'cn=shared';
 
+    case Access = 'cn=access,cn=shared';
+
     case Limits = 'cn=limits,cn=shared';
 
     case Auth = 'cn=auth,cn=shared';

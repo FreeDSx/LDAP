@@ -41,6 +41,8 @@ use function unlink;
 use function usleep;
 
 use const SIGTERM;
+use const SIGUSR1;
+use const SIGUSR2;
 
 /**
  * Runs the shared runner suite against the pooled Swoole runner.
@@ -462,6 +464,32 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerTestCase
                     $output,
                     ServerEvent::TaskRestarted->messageTemplate(),
                 ),
+            ],
+        );
+    }
+
+    public function testUserSignalsSentToTheTaskProcessLeaveItRunning(): void
+    {
+        $this->requirePosix();
+        $this->createServerProcess('tcp');
+        $before = $this->settledTaskProcessPids();
+
+        foreach ($before as $pid) {
+            posix_kill(
+                $pid,
+                SIGUSR1,
+            );
+            posix_kill(
+                $pid,
+                SIGUSR2,
+            );
+        }
+
+        self::assertSame(
+            [1, $before],
+            [
+                count($before),
+                $this->settledTaskProcessPids(),
             ],
         );
     }

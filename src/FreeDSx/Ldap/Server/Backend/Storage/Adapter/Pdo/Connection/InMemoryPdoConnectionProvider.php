@@ -72,6 +72,14 @@ class InMemoryPdoConnectionProvider implements PdoConnectionProviderInterface
     }
 
     /**
+     * Read on the only connection, as another one would find an empty database.
+     */
+    public function apart(Closure $read): mixed
+    {
+        return $read();
+    }
+
+    /**
      * @throws StorageIoException when a transaction is still open after rolling it back
      */
     private function recover(): void

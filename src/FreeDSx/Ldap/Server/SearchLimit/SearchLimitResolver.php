@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\SearchLimit;
 
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\SearchLimits;
@@ -40,8 +41,7 @@ final class SearchLimitResolver implements SearchLimitResolverInterface, Backend
     public function resolve(TokenInterface $token): SearchLimits
     {
         foreach ($this->rules->rules as $rule) {
-            // Limit rules carry no target entry, so a subject needing one cannot match.
-            if (!$rule->subject->matches($token, null)) {
+            if (!$this->applies($rule, $token)) {
                 continue;
             }
 
@@ -50,5 +50,23 @@ final class SearchLimitResolver implements SearchLimitResolverInterface, Backend
         }
 
         return $this->default;
+    }
+
+    /**
+     * A subject that cannot be decided never matches, as failing instead would refuse every request of every identity.
+     */
+    private function applies(
+        SearchLimitRule $rule,
+        TokenInterface $token,
+    ): bool {
+        try {
+            // Limit rules carry no target entry, so a subject needing one cannot match.
+            return $rule->subject->matches(
+                $token,
+                null,
+            );
+        } catch (SubjectEvaluationException) {
+            return false;
+        }
     }
 }

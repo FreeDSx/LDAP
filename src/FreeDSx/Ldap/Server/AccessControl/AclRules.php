@@ -51,7 +51,7 @@ final readonly class AclRules
      * @param ConfidentialAccessRule[] $confidential Evaluated per confidential attribute in order; first match wins.
      * @param RelocationRule[] $relocations Evaluated per container and direction in order; first match wins.
      * @param FilterAccessRule[] $filters Evaluated per filter attribute in order; first match wins.
-     * @param list<SubjectMatcherInterface> $administrators The administrators the credential protection was given.
+     * @param list<SubjectMatcherInterface> $administrators The stored administrators the rules were completed with.
      */
     private function __construct(
         private array $operations = [],
@@ -154,7 +154,7 @@ final readonly class AclRules
     }
 
     /**
-     * The administrators the credential protection was given.
+     * The stored administrators the rules were completed with, none before a server does so.
      *
      * @return list<SubjectMatcherInterface>
      */
@@ -289,7 +289,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards the administrators recorded so far, for respelling them alongside the rules.
+     * Records the stored administrators the rules were completed with.
      *
      * @internal
      */
@@ -354,8 +354,9 @@ final readonly class AclRules
      *
      * @see RulePresets
      */
-    public static function default(?SubjectMatcherInterface $administrators = null): self
+    public static function default(): self
     {
+        $administrators = Subject::administrators();
         $rules = self::fromEmpty(
             operations: [
                 OperationRule::allow(
@@ -367,14 +368,11 @@ final readonly class AclRules
             ],
         );
 
-        if ($administrators !== null) {
-            $rules = $rules->with(RulePresets::fullAccess($administrators));
-        }
-
         // The replica grants come after the credential protection, whose deny on the lock would otherwise come first.
         return $rules->with(
+            RulePresets::fullAccess($administrators),
             RulePresets::monitorAccess($administrators),
-            RulePresets::credentialProtection($administrators),
+            RulePresets::credentialProtection(),
             RulePresets::replicaGrants(),
         );
     }

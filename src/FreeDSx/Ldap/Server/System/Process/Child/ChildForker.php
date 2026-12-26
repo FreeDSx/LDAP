@@ -38,6 +38,7 @@ use const SIGKILL;
 use const SIGQUIT;
 use const SIGTERM;
 use const SIGUSR1;
+use const SIGUSR2;
 
 /**
  * Starts a child process with signals held blocked across the fork.
@@ -57,6 +58,7 @@ class ChildForker
         SIGQUIT,
         SIGHUP,
         SIGUSR1,
+        SIGUSR2,
     ];
 
     /**

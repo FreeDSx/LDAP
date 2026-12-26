@@ -41,7 +41,8 @@ use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
@@ -57,6 +58,7 @@ use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
@@ -396,9 +398,10 @@ class ContainerTest extends TestCase
 
     public function test_an_administrator_named_by_an_alias_may_store_a_pre_hashed_password(): void
     {
-        $container = Container::forServer(
-            TestServerOptions::defaults()->setAdministrators(Subject::dn('commonName=admin,dc=foo,dc=bar')),
-        );
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()
+            ->setAccess(new AccessSettings(['commonName=admin,dc=foo,dc=bar']));
+        $container = Container::forServer($options);
 
         $this->expectNotToPerformAssertions();
 
@@ -445,6 +448,34 @@ class ContainerTest extends TestCase
     {
         yield 'an alias' => ['commonName=user,dc=foo,dc=bar'];
         yield 'an OID' => ['2.5.4.3=user,dc=foo,dc=bar'];
+    }
+
+    public function test_a_search_limit_rule_for_the_administrators_follows_the_policy_in_force(): void
+    {
+        $container = Container::forServer(
+            TestServerOptions::defaults()->setSearchLimitRules((new SearchLimitRules())->withRules(
+                SearchLimitRule::for(
+                    Subject::administrators(),
+                    new SearchLimits(maxSearchSize: 3),
+                ),
+            )),
+        );
+        $resolver = $container->get(SearchLimitResolver::class);
+        $user = BindToken::fromDn('cn=user,dc=foo,dc=bar');
+        $before = $resolver->resolve($user)->maxSearchSize();
+
+        $container->get(ReloadableAccessControl::class)->replace(new RuleBasedAccessControl(
+            AclRules::fromEmpty()->replaceAdministrators(Subject::dn('cn=user,dc=foo,dc=bar')),
+        ));
+
+        self::assertNotSame(
+            3,
+            $before,
+        );
+        self::assertSame(
+            3,
+            $resolver->resolve($user)->maxSearchSize(),
+        );
     }
 
     public function test_a_pdo_config_reads_and_lists_in_place_but_writes_through_the_serializing_writer(): void
@@ -816,12 +847,16 @@ class ContainerTest extends TestCase
         $accessControl = $container->get(AccessControlInterface::class);
         $allowedBefore = self::allowsTheExtendedOperation($accessControl);
 
-        $container->get(ListenerContributorInterface::class)->applyReload((clone $options)->setAclRules(
-            AclRules::fromEmpty(extendedOps: [ExtendedOperationRule::allow(
-                Subject::anyone(),
-                self::EXTENDED_OPERATION_OID,
-            )]),
-        ));
+        $generation = $container->get(ContainerReloadFactory::class)->rebuild(
+            (clone $options)->setAclRules(AclRules::fromEmpty(
+                extendedOps: [ExtendedOperationRule::allow(
+                    Subject::anyone(),
+                    self::EXTENDED_OPERATION_OID,
+                )],
+            )),
+            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+        );
+        $generation->get(ListenerContributorInterface::class)->adopt();
 
         self::assertSame(
             [false, true],
@@ -878,10 +913,11 @@ class ContainerTest extends TestCase
     public function test_the_credential_policy_evaluator_resolved_first_reads_a_nested_group_of_administrators(): void
     {
         $member = 'cn=bob,dc=foo,dc=bar';
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()
+            ->setAccess(new AccessSettings(administratorGroups: ['cn=admins,dc=foo,dc=bar']));
         $container = Container::forServer(
-            TestServerOptions::defaults()->setAclRules(
-                AclRules::fromEmpty()->with(RulePresets::credentialProtection(Subject::group('cn=admins,dc=foo,dc=bar'))),
-            ),
+            $options,
             [InMemoryStorage::class => EntryFixture::inMemoryStorage(
                 Entry::fromArray(
                     'dc=foo,dc=bar',
