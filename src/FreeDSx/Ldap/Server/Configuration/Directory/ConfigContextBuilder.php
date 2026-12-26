@@ -27,8 +27,6 @@ use function array_map;
  */
 readonly class ConfigContextBuilder
 {
-    public const OBJECT_CLASS = 'freeDSxServerConfig';
-
     /**
      * @param bool $holdsShared Whether the server builds cn=shared, which a replica receives instead.
      */
@@ -63,7 +61,7 @@ readonly class ConfigContextBuilder
         return Entry::fromArray(
             $dn->value,
             [
-                'objectClass' => [ObjectClassOid::NAME_TOP, self::OBJECT_CLASS],
+                'objectClass' => [ObjectClassOid::NAME_TOP, ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG],
                 'cn' => [$dn->dn()->getRdn()->getValue()],
             ],
         );

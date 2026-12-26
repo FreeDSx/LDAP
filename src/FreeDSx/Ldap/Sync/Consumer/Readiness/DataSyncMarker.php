@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
@@ -95,7 +94,7 @@ class DataSyncMarker
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
+                    ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
                     self::OBJECT_CLASS,
                 ],
                 'cn' => [ConfigDn::DataSync->dn()->getRdn()->getValue()],

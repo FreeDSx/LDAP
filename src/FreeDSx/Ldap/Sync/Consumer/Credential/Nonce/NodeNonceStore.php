@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use SensitiveParameter;
@@ -136,7 +135,7 @@ readonly class NodeNonceStore
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
+                    ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
                     self::OBJECT_CLASS,
                 ],
                 'cn' => [ConfigDn::NodeCredential->dn()->getRdn()->getValue()],

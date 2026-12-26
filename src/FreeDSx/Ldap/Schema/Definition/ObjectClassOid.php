@@ -104,5 +104,14 @@ final class ObjectClassOid
 
     public const DESC_SUBENTRY = 'entry holding administrative information for part of a subtree';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .4 object classes, .1 the class each configuration entry builds on.
+     */
+    public const OID_FREEDSX_SERVER_CONFIG = '1.3.6.1.4.1.66207.1.4.1';
+
+    public const NAME_FREEDSX_SERVER_CONFIG = 'freeDSxServerConfig';
+
+    public const DESC_FREEDSX_SERVER_CONFIG = 'an entry in the server configuration tree';
+
     private function __construct() {}
 }

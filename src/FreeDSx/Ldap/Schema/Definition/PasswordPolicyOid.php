@@ -160,6 +160,15 @@ final class PasswordPolicyOid
 
     public const DESC_FREEDSX_PASSWORD_POLICY = 'DN of the pwdPolicy entry assigned to this entry';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .2 attribute types, .38 the policy of each entry without another.
+     */
+    public const OID_FREEDSX_PASSWORD_DEFAULT_POLICY = '1.3.6.1.4.1.66207.1.2.38';
+
+    public const NAME_FREEDSX_PASSWORD_DEFAULT_POLICY = 'freeDSxPasswordDefaultPolicy';
+
+    public const DESC_FREEDSX_PASSWORD_DEFAULT_POLICY = 'DN of the pwdPolicy entry governing each entry no other policy does';
+
     public const OID_PWD_FAILURE_TIME = '1.3.6.1.4.1.42.2.27.8.1.19';
 
     public const NAME_PWD_FAILURE_TIME = 'pwdFailureTime';

@@ -43,7 +43,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -1581,7 +1580,7 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         $synced = [
             Entry::fromArray(
                 ConfigDn::Password->value,
-                [PasswordSection::DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
+                [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
             ),
             PolicyEntry::build(
                 ConfigDn::DefaultPasswordPolicy,

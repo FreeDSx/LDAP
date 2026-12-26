@@ -42,7 +42,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicySource;
-use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -428,7 +427,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 [
                     ConfigDn::Password->value => Entry::fromArray(
                         ConfigDn::Password->value,
-                        [PasswordSection::DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
+                        [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_DEFAULT_POLICY => ConfigDn::DefaultPasswordPolicy->value],
                     ),
                 ],
             )->authenticate(

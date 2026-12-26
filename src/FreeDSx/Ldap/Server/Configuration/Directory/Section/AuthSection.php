@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
@@ -96,7 +95,7 @@ readonly class AuthSection implements ConfigSectionInterface
             [
                 'objectClass' => [
                     ObjectClassOid::NAME_TOP,
-                    ConfigContextBuilder::OBJECT_CLASS,
+                    ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['auth'],
