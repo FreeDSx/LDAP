@@ -72,4 +72,17 @@ enum ConfigDn: string
     {
         return $dn->isDescendantOf($this->dn());
     }
+
+    /**
+     * Whether the value is the DN of an entry outside cn=config and cn=shared.
+     *
+     * @internal
+     */
+    public static function isOutside(string $dn): bool
+    {
+        return $dn !== ''
+            && Dn::isValid($dn)
+            && !self::Root->contains(new Dn($dn))
+            && !self::Shared->contains(new Dn($dn));
+    }
 }

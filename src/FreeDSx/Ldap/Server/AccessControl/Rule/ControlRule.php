@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
@@ -29,6 +30,17 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 final readonly class ControlRule implements AclRuleInterface
 {
     use RuleEffectAndSubjectTrait;
+
+    /**
+     * The controls refused unless a rule allows them, fixed because each conveys authority no other check covers.
+     *
+     * @internal
+     */
+    public const PRIVILEGED = [
+        Control::OID_RELAX_RULES,
+        Control::OID_SYNC_REQUEST,
+        Control::OID_SUBTREE_DELETE,
+    ];
 
     /**
      * @param string[] $controlOids Control type OIDs. Empty matches all controls.

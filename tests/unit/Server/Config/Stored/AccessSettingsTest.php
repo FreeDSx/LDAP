@@ -14,6 +14,13 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -46,6 +53,47 @@ final class AccessSettingsTest extends TestCase
         );
     }
 
+    public function test_the_administrators_are_kept_when_rules_are_given(): void
+    {
+        $rule = self::rule('staff');
+
+        $subject = (new AccessSettings(['cn=admin,dc=foo,dc=bar']))->withRules($rule);
+
+        self::assertSame(
+            [
+                ['cn=admin,dc=foo,dc=bar'],
+                [$rule],
+            ],
+            [$subject->getAdministrators(), $subject->getRules()],
+        );
+    }
+
+    public function test_rules_are_held_by_order_then_a_deny_first_then_by_name(): void
+    {
+        $expected = [
+            self::rule(
+                'z',
+                5,
+            ),
+            self::rule(
+                'y',
+                effect: Effect::Deny,
+            ),
+            self::rule('b'),
+            self::rule('c'),
+            self::rule(
+                'a',
+                20,
+                Effect::Deny,
+            ),
+        ];
+
+        self::assertSame(
+            $expected,
+            (new AccessSettings())->withRules(...array_reverse($expected))->getRules(),
+        );
+    }
+
     #[DataProvider('refusedDnProvider')]
     public function test_an_administrator_must_name_an_entry_of_the_directory(string $dn): void
     {
@@ -73,5 +121,22 @@ final class AccessSettingsTest extends TestCase
             'the manager' => ['cn=manager,cn=config'],
             'a registered node' => ['cn=site-a,cn=nodes,cn=shared'],
         ];
+    }
+
+    private static function rule(
+        string $name,
+        int $order = 10,
+        Effect $effect = Effect::Allow,
+    ): AccessRule {
+        return new AccessRule(
+            $name,
+            $order,
+            $effect,
+            [AccessSubject::identity(AccessSubjectKind::Authenticated)],
+            new AccessScope(
+                [AccessRight::Delete],
+                [AccessTarget::everyEntry()],
+            ),
+        );
     }
 }
