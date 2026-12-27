@@ -15,6 +15,9 @@ namespace FreeDSx\Ldap\Sync\Provider\Source;
 
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -26,6 +29,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\ReadDeadline;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use FreeDSx\Ldap\Server\Token\TokenInterface;
+use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResult;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultBatcher;
 use FreeDSx\Ldap\Sync\Provider\Result\SyncResultProjector;
@@ -78,6 +83,8 @@ readonly class SyncRefresher
      * Every live entry in scope the identity may see, as an add.
      *
      * @return Generator<SyncResult>
+     *
+     * @throws OperationException when the access rules hide every entry a node's refresh would send
      */
     public function refresh(
         SyncQuery $query,
@@ -104,6 +111,10 @@ readonly class SyncRefresher
             ),
         );
 
+        $token = $query->audience->token;
+        $isAnySent = false;
+        $firstHidden = null;
+
         foreach ($result->entries() as $entry) {
             $synced = $this->projector->projectSearched(
                 $entry,
@@ -111,10 +122,60 @@ readonly class SyncRefresher
                 $query->audience,
             );
 
-            if ($synced !== null) {
-                yield $synced;
+            if ($synced === null) {
+                $firstHidden ??= $this->hiddenDn(
+                    $token,
+                    $entry,
+                );
+
+                continue;
             }
+
+            $isAnySent = true;
+
+            yield $synced;
         }
+
+        // Only a node may learn that entries it cannot see matched.
+        if ($isAnySent || $firstHidden === null || SyncAudience::isAclRestricted($token)) {
+            return;
+        }
+
+        $this->refuseAllHidden(
+            $token,
+            $firstHidden,
+        );
+    }
+
+    private function hiddenDn(
+        TokenInterface $token,
+        Entry $entry,
+    ): ?Dn {
+        $dn = $entry->getDn();
+        $isVisible = $this->projector->isVisibleAt(
+            $token,
+            $dn,
+        );
+
+        return $isVisible
+            ? null
+            : $dn;
+    }
+
+    /**
+     * @throws AccessDeniedException
+     */
+    private function refuseAllHidden(
+        TokenInterface $token,
+        Dn $hidden,
+    ): never {
+        throw new AccessDeniedException(
+            $this->projector->ruleHidingAt(
+                $token,
+                $hidden,
+            ),
+            'The access rules hide every entry this synchronization found.',
+        );
     }
 
     /**

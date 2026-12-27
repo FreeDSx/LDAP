@@ -18,7 +18,9 @@ use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
@@ -49,6 +51,7 @@ use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
 use Generator;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Sync\SyncQueryFixture;
 
@@ -107,6 +110,9 @@ final class SyncRefresherTest extends TestCase
                 TokenInterface $token,
                 Entry $entry,
             ): bool => $entry->getDn()->toString() !== self::HIDDEN);
+        $accessControl
+            ->method('authorizeOperation')
+            ->willThrowException(new AccessDeniedException('hide-people'));
         $filterEvaluator = $this->createStub(FilterEvaluatorInterface::class);
         $filterEvaluator
             ->method('evaluate')
@@ -211,6 +217,80 @@ final class SyncRefresherTest extends TestCase
         );
     }
 
+    public function test_a_node_is_refused_a_refresh_that_found_only_hidden_entries_naming_the_rule(): void
+    {
+        $this->storeOnlyHidden();
+
+        try {
+            $this->refreshAs(NodeFixture::token(NodeFixture::entry()));
+        } catch (AccessDeniedException $e) {
+            self::assertSame(
+                [
+                    ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                    'hide-people',
+                ],
+                [
+                    $e->getCode(),
+                    AccessDeniedException::ruleBehind($e),
+                ],
+            );
+
+            return;
+        }
+
+        self::fail('The refresh was not refused.');
+    }
+
+    public function test_a_node_is_refused_when_the_only_visible_entry_found_before_a_hidden_one_cannot_be_sent(): void
+    {
+        $this->stored = [
+            Entry::create(
+                'cn=no-uuid,dc=example,dc=com',
+                ['cn' => 'no-uuid'],
+            ),
+            $this->entry(
+                self::HIDDEN,
+                self::UUID_B,
+            ),
+        ];
+
+        $this->expectException(AccessDeniedException::class);
+
+        $this->refreshAs(NodeFixture::token(NodeFixture::entry()));
+    }
+
+    public function test_any_other_identity_is_sent_an_empty_refresh_when_it_found_only_hidden_entries(): void
+    {
+        $this->storeOnlyHidden();
+
+        self::assertSame(
+            [],
+            $this->refresh(),
+        );
+    }
+
+    public function test_a_node_is_sent_an_empty_refresh_when_it_found_nothing(): void
+    {
+        self::assertSame(
+            [],
+            $this->refreshAs(NodeFixture::token(NodeFixture::entry())),
+        );
+    }
+
+    public function test_a_node_is_sent_the_visible_entries_of_a_refresh_that_found_a_hidden_one_first(): void
+    {
+        $this->storeOnlyHidden();
+        $this->stored[] = $this->entry(
+            'cn=a,dc=example,dc=com',
+            self::UUID_A,
+        );
+
+        self::assertCount(
+            1,
+            $this->refreshAs(NodeFixture::token(NodeFixture::entry())),
+        );
+    }
+
     public function test_entries_are_read_without_the_attributes_computed_per_read(): void
     {
         $this->refresh();
@@ -269,6 +349,29 @@ final class SyncRefresherTest extends TestCase
         SearchLimits $limits = new SearchLimits(),
         string ...$attributes,
     ): array {
+        return $this->refreshAs(
+            BindToken::fromDn('cn=user,dc=example,dc=com'),
+            $limits,
+            ...$attributes,
+        );
+    }
+
+    private function storeOnlyHidden(): void
+    {
+        $this->stored = [$this->entry(
+            self::HIDDEN,
+            self::UUID_B,
+        )];
+    }
+
+    /**
+     * @return list<SyncResult>
+     */
+    private function refreshAs(
+        TokenInterface $token,
+        SearchLimits $limits = new SearchLimits(),
+        string ...$attributes,
+    ): array {
         $request = (new SearchRequest(
             Filters::present('objectClass'),
             ...$attributes,
@@ -280,7 +383,7 @@ final class SyncRefresherTest extends TestCase
                     ChangeScope::wholeSubtree(new Dn('dc=example,dc=com')),
                     SyncBase::root(),
                     $request,
-                    BindToken::fromDn('cn=user,dc=example,dc=com'),
+                    $token,
                     1,
                 ),
                 new ControlBag(),

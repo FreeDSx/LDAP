@@ -259,6 +259,43 @@ trait ReplicaRefreshTestsTrait
         );
     }
 
+    public function test_a_replica_whose_provider_hides_every_entry_from_it_keeps_its_copy_and_logs_the_failure(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--keep-db',
+                '--sync-base=',
+                '--hide-all-from-sync',
+                '--reconnect-backoff=0.1',
+                '--log',
+            ],
+        );
+        $failed = ServerEvent::ReplicaSyncFailed->messageTemplate();
+        $output .= $this->waitForServerOutputCount(
+            $failed,
+            2,
+        );
+        $this->waitForReplicaServing();
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                str_contains(
+                    $output,
+                    'The access rules hide every entry this synchronization found.',
+                ),
+                $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
+                    'cn=alice,ou=people,dc=foo,dc=bar',
+                )) !== null,
+            ],
+        );
+    }
+
     public function test_a_full_refresh_moves_back_an_entry_its_stale_parent_carried_away(): void
     {
         $carried = 'cn=carried,ou=people,dc=foo,dc=bar';

@@ -14,14 +14,19 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Logging;
 
 /**
- * Why a replica could not adopt a section of the shared configuration.
+ * Why a replica could not adopt its copy of the shared configuration.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 enum SharedConfigNotAdoptedReason: string
 {
     /**
-     * The replica holds no copy of the section, as before its first sync of the shared configuration.
+     * A refresh has yet to complete the copy.
+     */
+    case Incomplete = 'incomplete';
+
+    /**
+     * The provider sent no copy of the section.
      */
     case Missing = 'missing';
 

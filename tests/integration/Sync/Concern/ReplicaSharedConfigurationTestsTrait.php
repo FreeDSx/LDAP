@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\InterruptedSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationRefusedScenario;
@@ -354,6 +355,64 @@ trait ReplicaSharedConfigurationTestsTrait
         );
     }
 
+    public function test_a_replica_restarted_after_a_cut_off_refresh_is_unavailable_until_one_completes(): void
+    {
+        $isCutOff = $this->startCutOffDuringRefresh();
+        $servesDuring = $this->replicaServes();
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--keep-db',
+                '--provider-down',
+            ],
+        );
+        $servesPartial = $this->replicaServes();
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . SilentAfterRefreshScenario::class,
+                '--keep-db',
+            ],
+        );
+
+        self::assertSame(
+            [
+                true,
+                true,
+                false,
+                true,
+            ],
+            [
+                $isCutOff,
+                $servesDuring,
+                $servesPartial,
+                $this->pollUntil($this->replicaServes(...)),
+            ],
+        );
+    }
+
+    public function test_a_reload_after_a_cut_off_refresh_is_refused_and_the_replica_keeps_serving(): void
+    {
+        $isCutOff = $this->startCutOffDuringRefresh();
+        $this->signalReload();
+        $this->waitForServerOutput(ServerEvent::ReloadFailed->messageTemplate());
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                $isCutOff,
+                $this->replicaServes(),
+            ],
+        );
+    }
+
     public function test_the_replicas_manager_is_referred_for_the_shared_configuration(): void
     {
         $this->expectException(ReferralException::class);
@@ -440,5 +499,27 @@ trait ReplicaSharedConfigurationTestsTrait
             ],
         );
         $this->waitForReplicaServing();
+    }
+
+    /**
+     * Starts on a complete copy that a refresh then changes part of, returning whether the copy was left incomplete.
+     */
+    private function startCutOffDuringRefresh(): bool
+    {
+        $this->storeSharedConfiguration();
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . InterruptedSharedConfigurationScenario::class,
+                '--keep-db',
+                '--log',
+            ],
+        );
+
+        return $this->pollUntil(fn(): bool => $this->waitForReplicaConfig(
+            ConfigDn::Sync->value,
+            attributes: ['freeDSxSyncComplete'],
+        )?->has('freeDSxSyncComplete') === false);
     }
 }

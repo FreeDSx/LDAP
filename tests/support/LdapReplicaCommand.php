@@ -115,6 +115,12 @@ final class LdapReplicaCommand extends Command
                 'Have the provider report a locked account in the password policy response control.',
             )
             ->addOption(
+                'hide-all-from-sync',
+                null,
+                InputOption::VALUE_NONE,
+                'Have the provider hide every entry of its data from the replica\'s sync identity.',
+            )
+            ->addOption(
                 'keep-provider-db',
                 null,
                 InputOption::VALUE_NONE,
@@ -487,6 +493,10 @@ final class LdapReplicaCommand extends Command
         }
         if ($input->getOption('scram-bind') === true || $input->getOption('sasl') === true) {
             $args[] = '--sasl';
+        }
+        if ($input->getOption('hide-all-from-sync') === true) {
+            $args[] = '--hide-from-sync=dc=foo,dc=bar';
+            $args[] = '--hide-from-sync=dc=other,dc=test';
         }
 
         $changes = $this->getStringOption(

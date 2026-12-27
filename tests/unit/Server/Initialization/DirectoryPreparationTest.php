@@ -39,6 +39,7 @@ final class DirectoryPreparationTest extends TestCase
             [$this->requirement('write requirement')],
             [$this->initializer('write precondition')],
             [$this->initializer('server content')],
+            [$this->requirement('reload requirement')],
             $this->runner(),
         );
     }
@@ -144,14 +145,15 @@ final class DirectoryPreparationTest extends TestCase
         );
     }
 
-    public function test_asserting_the_requirements_builds_nothing(): void
+    public function test_preparing_to_reload_checks_everything_and_builds_nothing(): void
     {
-        $this->subject->assertRequirementsMet();
+        $this->subject->prepareToReload();
 
         self::assertSame(
             [
                 'requirement',
                 'write requirement',
+                'reload requirement',
             ],
             $this->steps,
         );

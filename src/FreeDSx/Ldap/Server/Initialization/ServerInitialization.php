@@ -71,14 +71,14 @@ readonly class ServerInitialization
     }
 
     /**
-     * Refuses a reloaded configuration the server would refuse to start with.
+     * Refuses a reloaded configuration the server cannot switch to.
      *
      * @throws RuntimeException
      */
     public function reload(): void
     {
         $this->assertRequirementsMet();
-        $this->directory->assertRequirementsMet();
+        $this->directory->prepareToReload();
         $this->memoryHeadroom->assertMet();
     }
 

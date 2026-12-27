@@ -654,7 +654,7 @@ class LdapServerTest extends TestCase
         $directory
             ->expects(self::once())
             ->method($prepares);
-        foreach ([$skips, 'prepareToServe', 'assertRequirementsMet'] as $never) {
+        foreach ([$skips, 'prepareToServe', 'prepareToReload'] as $never) {
             $directory
                 ->expects(self::never())
                 ->method($never);

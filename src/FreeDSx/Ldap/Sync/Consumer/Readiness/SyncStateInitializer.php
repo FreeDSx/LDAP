@@ -15,25 +15,30 @@ namespace FreeDSx\Ldap\Sync\Consumer\Readiness;
 
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 
 /**
- * Forgets a completed data sync whenever the server starts as anything but a replica, as its tree may then diverge.
+ * Forgets where a replica's syncs stood when the server starts as anything else.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class DataSyncMarkerInitializer implements DirectoryInitializerInterface
+readonly class SyncStateInitializer implements DirectoryInitializerInterface
 {
     public function __construct(
-        private DataSyncMarker $marker,
+        private DataSyncMarker $data,
+        private SharedSyncState $shared,
         private ReplicationConfig $replication,
     ) {}
 
     public function initialize(): void
     {
-        if (!$this->replication->isConsumer()) {
-            $this->marker->clear();
+        if ($this->replication->isConsumer()) {
+            return;
         }
+
+        $this->data->clear();
+        $this->shared->forget();
     }
 }

@@ -15,12 +15,13 @@ namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 
 /**
- * Asks the replica to reload once the shared configuration it stores may hold sections it has not adopted.
+ * Records whether the stored shared configuration is complete and asks for a reload once it may hold something new.
  *
  * @internal
  *
@@ -28,24 +29,32 @@ use FreeDSx\Ldap\Sync\Session;
  */
 class SharedConfigReloadTrigger implements ChangeApplierInterface
 {
-    private bool $refreshChanged = false;
+    private bool $isCopyPartial = false;
 
     public function __construct(
         private readonly ChangeApplierInterface $applier,
         private readonly ConfigSections $sections,
         private readonly ReloadRequesterInterface $reloads,
+        private readonly SharedSyncState $state,
     ) {}
 
+    /**
+     * A copy an earlier refresh left partial stays so until one completes.
+     */
     public function beginRefresh(): void
     {
         $this->applier->beginRefresh();
-        $this->refreshChanged = false;
+        $this->isCopyPartial = !$this->state->isComplete();
     }
 
     public function apply(
         SyncEntryResult $result,
         Session $session,
     ): void {
+        if (!$result->isPresent()) {
+            $this->changing($session);
+        }
+
         $this->applier->apply(
             $result,
             $session,
@@ -60,6 +69,10 @@ class SharedConfigReloadTrigger implements ChangeApplierInterface
         SyncIdSetResult $result,
         Session $session,
     ): void {
+        if ($result->isDeleted()) {
+            $this->changing($session);
+        }
+
         $this->applier->applyIdSet(
             $result,
             $session,
@@ -76,22 +89,28 @@ class SharedConfigReloadTrigger implements ChangeApplierInterface
     }
 
     /**
-     * The sweep may remove a section the provider no longer sends.
+     * The sweep may remove an entry the provider no longer sends.
      */
     public function reconcile(): void
     {
+        $this->markPartial();
         $this->applier->reconcile();
-        $this->refreshChanged = true;
     }
 
+    /**
+     * The copy is recorded as complete first because a reload is refused on a partial one.
+     */
     public function completeRefresh(): void
     {
         $this->applier->completeRefresh();
 
-        if ($this->refreshChanged) {
-            $this->reloads->request();
+        if (!$this->isCopyPartial) {
+            return;
         }
-        $this->refreshChanged = false;
+
+        $this->state->markComplete();
+        $this->isCopyPartial = false;
+        $this->reloads->request();
     }
 
     /**
@@ -102,18 +121,28 @@ class SharedConfigReloadTrigger implements ChangeApplierInterface
         $this->applier->linkHeldValues();
     }
 
-    /**
-     * A refresh reloads once it completes, where a persisted change reloads as it arrives.
-     */
-    private function changed(Session $session): void
+    private function changing(Session $session): void
     {
         if (!$session->isRefreshComplete()) {
-            $this->refreshChanged = true;
+            $this->markPartial();
+        }
+    }
 
+    private function markPartial(): void
+    {
+        if ($this->isCopyPartial) {
             return;
         }
 
-        $this->reloads->request();
+        $this->state->markPartial();
+        $this->isCopyPartial = true;
+    }
+
+    private function changed(Session $session): void
+    {
+        if ($session->isRefreshComplete()) {
+            $this->reloads->request();
+        }
     }
 
     /**

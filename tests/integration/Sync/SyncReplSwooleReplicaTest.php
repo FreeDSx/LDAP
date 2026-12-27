@@ -20,9 +20,6 @@ use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaSwooleServerTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
-use function array_map;
-use function escapeshellarg;
-use function exec;
 use function posix_kill;
 use function preg_quote;
 use function sprintf;
@@ -122,41 +119,10 @@ final class SyncReplSwooleReplicaTest extends SyncReplReplicaTestCase
     }
 
     /**
-     * The pool's serving workers, which share the replica's command line where the provider and task process do not.
-     *
-     * @return list<int>
-     */
-    private function replicaWorkerPids(): array
-    {
-        return $this->childPidsMatching('ldap-replica');
-    }
-
-    /**
      * @return list<int>
      */
     private function taskProcessPids(): array
     {
         return $this->childPidsMatching(TaskProcess::TITLE);
-    }
-
-    /**
-     * @return list<int>
-     */
-    private function childPidsMatching(string $commandLine): array
-    {
-        $pids = [];
-        exec(
-            sprintf(
-                'pgrep -P %d -f %s',
-                $this->serverPid(),
-                escapeshellarg($commandLine),
-            ),
-            $pids,
-        );
-
-        return array_map(
-            intval(...),
-            $pids,
-        );
     }
 }

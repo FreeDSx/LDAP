@@ -16,7 +16,10 @@ namespace FreeDSx\Ldap\Sync\Provider\Result;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
 use FreeDSx\Ldap\Schema\Schema;
@@ -122,6 +125,26 @@ final readonly class SyncResultProjector
             $token,
             new Entry($dn),
         );
+    }
+
+    /**
+     * The name of the rule hiding an entry at the DN from the sync identity, or null when there is none.
+     */
+    public function ruleHidingAt(
+        TokenInterface $token,
+        Dn $dn,
+    ): ?string {
+        try {
+            $this->accessControl->authorizeOperation(
+                OperationType::Search,
+                $token,
+                $dn,
+            );
+        } catch (OperationException $e) {
+            return AccessDeniedException::ruleBehind($e);
+        }
+
+        return null;
     }
 
     /**

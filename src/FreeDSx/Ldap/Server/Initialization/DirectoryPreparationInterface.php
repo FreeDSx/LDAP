@@ -46,9 +46,9 @@ interface DirectoryPreparationInterface
     public function prepareToServe(): void;
 
     /**
-     * Refuses a configuration the directory could not be used with.
+     * Refuses a configuration a running server cannot reload to.
      *
      * @throws RuntimeException
      */
-    public function assertRequirementsMet(): void;
+    public function prepareToReload(): void;
 }

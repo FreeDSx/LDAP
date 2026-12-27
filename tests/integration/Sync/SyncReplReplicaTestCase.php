@@ -26,6 +26,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
+use const SIGHUP;
+
 /**
  * A read-only replica mirroring a locally spawned provider over RFC 4533.
  */
@@ -51,6 +53,11 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
     protected static function runnerArgs(): array
     {
         return [];
+    }
+
+    protected function signalReload(): void
+    {
+        $this->sendServerSignal(SIGHUP);
     }
 
     /**

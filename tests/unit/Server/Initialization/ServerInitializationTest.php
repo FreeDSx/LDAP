@@ -191,7 +191,7 @@ final class ServerInitializationTest extends TestCase
             ->method('assertMet');
         $this->directory
             ->expects(self::once())
-            ->method('assertRequirementsMet');
+            ->method('prepareToReload');
         foreach (['prepareToRead', 'prepareToWrite', 'prepareToServe'] as $preparation) {
             $this->directory
                 ->expects(self::never())

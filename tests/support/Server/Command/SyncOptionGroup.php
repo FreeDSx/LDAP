@@ -70,7 +70,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             ->addOption(
                 'hide-from-sync',
                 null,
-                InputOption::VALUE_REQUIRED,
+                InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY,
                 'A subtree cn=user, the sync identity, and registered read-only nodes may not search or compare',
             )
             ->addOption(
@@ -142,11 +142,9 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             $options,
         );
 
-        $hiddenFromSync = $this->getStringOption(
-            $input,
-            'hide-from-sync',
-        );
-        if ($hiddenFromSync !== '') {
+        /** @var list<string> $allHiddenFromSync */
+        $allHiddenFromSync = $input->getOption('hide-from-sync');
+        foreach ($allHiddenFromSync as $hiddenFromSync) {
             $options->setAclRules($options->getAclRules()->prepend(
                 $this->hiddenFrom(
                     Subject::dn(self::SYNC_IDENTITY),
