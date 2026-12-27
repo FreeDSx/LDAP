@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -23,11 +25,15 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use FreeDSx\Sasl\Options\PlainOptions;
@@ -35,7 +41,10 @@ use FreeDSx\Sasl\Options\ScramOptions;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DataSyncRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
@@ -480,6 +489,227 @@ trait ReplicaAccessTestsTrait
                 $restored,
             ],
         );
+    }
+
+    public function test_a_rule_stored_on_the_provider_hides_entries_the_replica_still_holds(): void
+    {
+        self::assertNotNull($this->waitForReplica(self::ADMITTED_ACCOUNT));
+        $user = $this->openConnectionToReplica();
+        $isVisible = self::sees(
+            $user,
+            self::ADMITTED_ACCOUNT,
+        );
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(AccessRuleFixture::deny(
+            'hide people',
+            [
+                AccessRuleEntry::EVERY_ENTRY => [],
+                AccessRuleEntry::SUBTREE => ['ou=people,dc=foo,dc=bar'],
+            ],
+        )));
+        $isHidden = $this->pollUntil(static fn(): bool => !self::sees(
+            $user,
+            self::ADMITTED_ACCOUNT,
+        ));
+        $isHeld = $this->replicaHolds(self::ADMITTED_ACCOUNT);
+
+        $this->asProviderManager(
+            static fn(LdapClient $manager) => $manager->delete(AccessRuleFixture::dn('hide people')),
+        );
+
+        self::assertSame(
+            [true, true, true, true],
+            [
+                $isVisible,
+                $isHidden,
+                $isHeld,
+                $this->pollUntil(static fn(): bool => self::sees(
+                    $user,
+                    self::ADMITTED_ACCOUNT,
+                )),
+            ],
+        );
+    }
+
+    public function test_a_deny_the_replica_cannot_read_leaves_an_open_connection_unavailable(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            static::runnerArgs(),
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $user = $this->openConnectionToReplica();
+        $before = self::readResult($user);
+
+        $this->storeOnReplica(AccessRuleFixture::deny(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        ));
+        $this->signalReload();
+
+        self::assertSame(
+            [ResultCode::SUCCESS, true],
+            [
+                $before,
+                $this->pollUntil(static fn(): bool => self::readResult($user) === ResultCode::UNAVAILABLE),
+            ],
+        );
+    }
+
+    public function test_a_replica_leaves_out_an_allow_it_cannot_read_and_keeps_serving(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--log',
+            ],
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $user = $this->openConnectionToReplica();
+
+        $this->storeOnReplica(AccessRuleFixture::allow(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        ));
+        $this->signalReload();
+        $skipped = sprintf(
+            "reason='%s'",
+            SharedConfigNotAdoptedReason::Skipped->value,
+        );
+
+        self::assertSame(
+            [
+                true,
+                ResultCode::SUCCESS,
+                true,
+            ],
+            [
+                str_contains(
+                    $this->waitForServerOutput($skipped),
+                    $skipped,
+                ),
+                self::readResult($user),
+                $this->replicaServes(),
+            ],
+        );
+    }
+
+    public function test_a_replica_is_not_sent_entries_a_stored_rule_denies_the_replicas(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            static::runnerArgs(),
+        );
+        $this->waitForReplicaServing();
+        $this->waitForReplicaReady();
+        $denied = 'ou=denied,dc=foo,dc=bar';
+        $this->writeToProvider(static function (LdapClient $provider) use ($denied): void {
+            $provider->create(Entry::fromArray(
+                $denied,
+                [
+                    'objectClass' => 'organizationalUnit',
+                    'ou' => 'denied',
+                ],
+            ));
+        });
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(AccessRuleFixture::deny(
+            'keep from replicas',
+            [
+                AccessRuleEntry::IDENTITY => ['replicas'],
+                AccessRuleEntry::EVERY_ENTRY => [],
+                AccessRuleEntry::SUBTREE => [$denied],
+            ],
+        )));
+        $attempt = 0;
+
+        // An open sync may not follow the rule yet when the first entries are added.
+        $isKeptBack = $this->pollUntil(function () use ($denied, &$attempt): bool {
+            $attempt++;
+            $inside = "cn=inside-$attempt,$denied";
+            $outside = "cn=outside-$attempt,dc=foo,dc=bar";
+            $this->createPersonsOnProvider(
+                $inside,
+                $outside,
+            );
+            self::assertNotNull($this->waitForReplica($outside));
+
+            return !$this->replicaHolds($inside);
+        });
+
+        self::assertTrue($isKeptBack);
+    }
+
+    private function createPersonsOnProvider(string ...$personDNs): void
+    {
+        $this->writeToProvider(static function (LdapClient $provider) use ($personDNs): void {
+            foreach ($personDNs as $dn) {
+                $name = (new Dn($dn))->getRdn()->getValue();
+                $provider->create(Entry::fromArray(
+                    $dn,
+                    [
+                        'objectClass' => 'inetOrgPerson',
+                        'cn' => $name,
+                        'sn' => $name,
+                    ],
+                ));
+            }
+        });
+    }
+
+    private function openConnectionToReplica(): LdapClient
+    {
+        $client = $this->buildClient('tcp');
+        $client->bind(
+            self::POLICY_ACCOUNT,
+            '12345',
+        );
+
+        return $client;
+    }
+
+    /**
+     * Stores the entry in the replica's own database, past everything that would refuse it.
+     */
+    private function storeOnReplica(Entry $entry): void
+    {
+        Container::forServer(TestServerOptions::replicaOn(
+            PdoConfig::forSqlite(TestWorker::path('replica.sqlite')),
+        ))
+            ->get(WriteEntryInterface::class)
+            ->store(EntryFixture::withUuid($entry));
+    }
+
+    private static function readResult(LdapClient $client): int
+    {
+        try {
+            $client->read(self::POLICY_ACCOUNT);
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
+    }
+
+    private static function sees(
+        LdapClient $client,
+        string $dn,
+    ): bool {
+        try {
+            return $client->read($dn) !== null;
+        } catch (OperationException $e) {
+            if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS) {
+                throw $e;
+            }
+
+            return false;
+        }
+    }
+
+    private function replicaHolds(string $dn): bool
+    {
+        return $this->asManager(static fn(LdapClient $manager): bool => $manager->read($dn) !== null);
     }
 
     /**

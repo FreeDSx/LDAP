@@ -16,16 +16,26 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+use function array_column;
 
 final class DirectorySettingsTest extends TestCase
 {
@@ -39,6 +49,7 @@ final class DirectorySettingsTest extends TestCase
         $this->subject = new DirectorySettings(
             $this->storage,
             new ConfigSections([new LimitsSection()]),
+            new StoredAccessRules($this->storage),
         );
     }
 
@@ -88,9 +99,78 @@ final class DirectorySettingsTest extends TestCase
                 (new DirectorySettings(
                     $this->storage,
                     new ConfigSections(),
+                    new StoredAccessRules($this->storage),
                 ))->ownsAny(),
             ],
         );
+    }
+
+    public function test_the_stored_access_rules_are_served_with_the_configured_administrators(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny('hide everything')));
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()->setAccess(new AccessSettings(['cn=admin,dc=foo,dc=bar']));
+
+        $access = $this->subject
+            ->servedOver($options)
+            ->access;
+
+        self::assertSame(
+            [
+                ['cn=admin,dc=foo,dc=bar'],
+                ['hide everything'],
+            ],
+            [
+                $access->getAdministrators(),
+                array_column(
+                    $access->getRules(),
+                    'name',
+                ),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_allow_is_logged_and_served_without(): void
+    {
+        $logger = new RecordingLogger();
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::allow(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        )));
+
+        $served = $this->subject->servedOver(TestServerOptions::defaults()->setLogger($logger));
+
+        self::assertSame(
+            [
+                [],
+                [AccessRuleFixture::dn('from a later version')],
+                [SharedConfigNotAdoptedReason::Skipped->value],
+            ],
+            [
+                $served->access->getRules(),
+                $logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::DN,
+                ),
+                $logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_deny_is_refused(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        )));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(AccessRuleFixture::dn('from a later version'));
+
+        $this->subject->servedOver(TestServerOptions::defaults());
     }
 
     /**

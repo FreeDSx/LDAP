@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -440,9 +441,12 @@ final class ReloadCoordinatorTest extends TestCase
 
     private function coordinatorOwningSettings(): ReloadCoordinator
     {
+        $storage = EntryFixture::inMemoryStorage();
+
         return new ReloadCoordinator(new DirectorySettings(
-            EntryFixture::inMemoryStorage(),
+            $storage,
             new ConfigSections([new LimitsSection()]),
+            new StoredAccessRules($storage),
         ));
     }
 }

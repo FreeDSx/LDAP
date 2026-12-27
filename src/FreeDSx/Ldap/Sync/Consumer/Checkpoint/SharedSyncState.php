@@ -65,6 +65,8 @@ readonly class SharedSyncState implements ReplicationCheckpointInterface
 
     /**
      * Whether the last refresh to change the copy completed.
+     *
+     * @phpstan-impure
      */
     public function isComplete(): bool
     {

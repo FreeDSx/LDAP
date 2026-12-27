@@ -113,6 +113,7 @@ enum ServerEvent: string
     case ConfigRefusesCredentials       = 'server.config.refuses_credentials';
     case ConfigOverridden               = 'server.config.overridden';
     case SharedConfigNotAdopted         = 'server.config.not_adopted';
+    case AccessRuleChanged              = 'server.config.access_rule_changed';
     case NodeTakenOver                  = 'server.config.node_taken_over';
     case NodeRefused                    = 'server.config.node_refused';
     case CredentialPolicyRefused        = 'server.config.credential_policy_refused';
@@ -273,7 +274,8 @@ enum ServerEvent: string
             self::ConcurrencyLimited => 'The configuration limits how many clients the server can serve at once.',
             self::ConfigRefusesCredentials => 'The configuration causes credentials to be refused.',
             self::ConfigOverridden => 'The directory serves other values than the initial settings give.',
-            self::SharedConfigNotAdopted => 'A replica could not adopt a section of the shared configuration.',
+            self::SharedConfigNotAdopted => 'The server could not adopt part of the shared configuration.',
+            self::AccessRuleChanged => 'An access rule was added, changed or deleted.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',
             self::NodeRefused => 'A node\'s bind was refused or its session ended.',
             self::CredentialPolicyRefused => 'A read-only node\'s credential policy refused an account.',

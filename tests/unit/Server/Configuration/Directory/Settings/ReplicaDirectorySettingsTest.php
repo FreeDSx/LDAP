@@ -18,7 +18,10 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -31,8 +34,12 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+use function array_column;
+use function array_values;
 
 final class ReplicaDirectorySettingsTest extends TestCase
 {
@@ -53,13 +60,91 @@ final class ReplicaDirectorySettingsTest extends TestCase
             $this->storage,
         );
         $this->sync->markComplete();
-        $this->subject = new ReplicaDirectorySettings(
-            $this->storage,
-            new ConfigSections([
-                new LimitsSection(),
-                new PasswordSection(),
-            ]),
-            $this->sync,
+        $this->subject = $this->reading(
+            new LimitsSection(),
+            new PasswordSection(),
+        );
+    }
+
+    public function test_the_providers_access_rules_are_adopted(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny('hide everything')));
+
+        $served = $this->subject->servedOver($this->options());
+
+        self::assertSame(
+            [
+                ['hide everything'],
+                true,
+            ],
+            [
+                array_column(
+                    $served->access->getRules(),
+                    'name',
+                ),
+                $served->adoption?->isComplete(),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_deny_is_logged_and_leaves_the_rules_not_adopted(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        )));
+
+        $served = $this->subject->servedOver($this->options());
+
+        self::assertSame(
+            [
+                [ConfigDn::Access->value],
+                [AccessRuleFixture::dn('from a later version')],
+                [SharedConfigNotAdoptedReason::Invalid->value],
+            ],
+            [
+                self::unadoptedOf($served),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::DN,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_allow_is_logged_and_served_without(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::allow(
+            'from a later version',
+            [AccessRuleEntry::RIGHT => ['teleport']],
+        )));
+
+        $served = $this->subject->servedOver($this->options());
+
+        self::assertSame(
+            [
+                [],
+                true,
+                [SharedConfigNotAdoptedReason::Skipped->value],
+            ],
+            [
+                $served->access->getRules(),
+                $served->adoption?->isComplete(),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
         );
     }
 
@@ -67,6 +152,7 @@ final class ReplicaDirectorySettingsTest extends TestCase
     {
         $this->storeLimits('4');
         $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny('hide everything')));
         $this->sync->markPartial();
 
         $options = $this->options();
@@ -93,6 +179,37 @@ final class ReplicaDirectorySettingsTest extends TestCase
                     ServerEvent::SharedConfigNotAdopted,
                     EventContext::REASON,
                 ),
+            ],
+        );
+    }
+
+    public function test_nothing_is_adopted_when_a_refresh_begins_while_the_copy_is_read(): void
+    {
+        $limits = $this->createStub(ConfigSectionInterface::class);
+        $limits->method('dn')
+            ->willReturn(ConfigDn::Limits->dn());
+        $limits->method('storedOver')
+            ->willReturnCallback(function (ServedSettings $served): ServedSettings {
+                $this->sync->markPartial();
+
+                return $served->with(searchLimits: new SearchLimitSettings(maxSearchSize: 4));
+            });
+        $this->storeLimits('4');
+        $options = $this->options();
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchSize: 9));
+
+        $served = $this->reading($limits)->servedOver($options);
+
+        self::assertSame(
+            [
+                9,
+                [ConfigDn::Shared->value],
+                true,
+            ],
+            [
+                $served->searchLimits->getMaxSearchSize(),
+                self::unadoptedOf($served),
+                $served->adoption?->isCopyPartial,
             ],
         );
     }
@@ -179,6 +296,16 @@ final class ReplicaDirectorySettingsTest extends TestCase
         self::assertEquals(
             new AccessSettings(),
             $this->subject->servedOver($options)->access,
+        );
+    }
+
+    private function reading(ConfigSectionInterface ...$sections): ReplicaDirectorySettings
+    {
+        return new ReplicaDirectorySettings(
+            $this->storage,
+            new ConfigSections(array_values($sections)),
+            $this->sync,
+            new StoredAccessRules($this->storage),
         );
     }
 

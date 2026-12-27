@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -37,14 +38,38 @@ final class ConfigSectionsTest extends TestCase
         $this->subject = new ConfigSections([new LimitsSection()]);
     }
 
-    public function test_a_section_entry_is_recognised_however_its_name_is_cased(): void
-    {
-        self::assertTrue($this->subject->isSectionEntry(new Dn('CN=Limits,CN=Shared')));
+    #[DataProvider('dnProvider')]
+    public function test_only_a_section_or_an_access_rule_holds_settings(
+        string $dn,
+        bool $holdsSettings,
+    ): void {
+        self::assertSame(
+            $holdsSettings,
+            $this->subject->holdSettingsAt(new Dn($dn)),
+        );
     }
 
-    public function test_an_entry_beneath_a_section_is_not_a_section_entry(): void
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function dnProvider(): iterable
     {
-        self::assertFalse($this->subject->isSectionEntry(new Dn('cn=extra,' . ConfigDn::Limits->value)));
+        yield 'a section in another case' => [
+            'CN=Limits,CN=Shared',
+            true,
+        ];
+        yield 'an access rule' => [
+            'cn=a rule,' . ConfigDn::Access->value,
+            true,
+        ];
+        yield 'an entry beneath another section' => [
+            'cn=extra,' . ConfigDn::Limits->value,
+            false,
+        ];
+        yield 'a node' => [
+            'cn=edge1,' . ConfigDn::Nodes->value,
+            false,
+        ];
     }
 
     public function test_every_section_the_server_serves_is_held_in_the_shared_subtree(): void

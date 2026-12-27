@@ -195,6 +195,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
@@ -322,6 +324,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(CommittedReadsInterface::class),
                 $c->get(AccessSection::class),
+                $c->get(StoredAccessRules::class),
+                $c->get(ServerOptions::class)->getReplicationConfig()->isConsumer()
+                    ? $c->get(SharedSyncState::class)
+                    : null,
+            ),
+            StoredAccessRules::class => static fn(Container $c): StoredAccessRules => new StoredAccessRules(
+                $c->get(ListEntryInterface::class),
             ),
             AccessControlReloader::class => static fn(Container $c): AccessControlReloader => new AccessControlReloader(
                 $c->get(ReloadableAccessControl::class),
@@ -362,6 +371,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 ),
             SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
                 new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
+                accessRules: new AccessRuleRegistrations(
+                    $c->get(ServerOptions::class)->getSchemaValidationMode() === SchemaValidationMode::Strict
+                        ? $c->get(ServerOptions::class)->getSchema()
+                        : null,
+                ),
             ),
             SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
@@ -435,6 +449,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             DirectorySettings::class => static fn(Container $c): DirectorySettings => new DirectorySettings(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ConfigSections::class),
+                $c->get(StoredAccessRules::class),
             ),
             DirectorySettingsInterface::class => $this->makeDirectorySettings(...),
             // A container built to serve is given the stored settings instead.
@@ -1089,6 +1104,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ReadEntryInterface::class),
             $container->get(ConfigSections::class),
             $container->get(SharedSyncState::class),
+            $container->get(StoredAccessRules::class),
         );
     }
 

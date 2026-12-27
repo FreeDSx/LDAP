@@ -30,10 +30,14 @@ use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
+
+use function array_column;
 
 /**
- * Reads the administrators from a database another server process changes meanwhile.
+ * Reads the administrators and access rules from a database another server process changes meanwhile.
  */
 final class StoredAccessSettingsSqliteTest extends TestCase
 {
@@ -68,7 +72,7 @@ final class StoredAccessSettingsSqliteTest extends TestCase
         $seenBySearch = $this->storedAccess($this->container)
             ->get(AccessSection::ADMINISTRATOR)
             ?->getValues();
-        $current = $this->subject->current()->getAdministrators();
+        $current = $this->subject->current()?->getAdministrators();
         $search->closeCursor();
 
         self::assertSame(
@@ -80,6 +84,25 @@ final class StoredAccessSettingsSqliteTest extends TestCase
                 $seenBySearch,
                 $current,
             ],
+        );
+    }
+
+    public function test_a_rule_added_midway_through_a_search_is_seen(): void
+    {
+        $search = $this->beginSearch();
+        Container::forServer($this->options())
+            ->get(WriteEntryInterface::class)
+            ->store(EntryFixture::withUuid(AccessRuleFixture::deny('hide everything')));
+
+        $rules = $this->subject->current()?->getRules();
+        $search->closeCursor();
+
+        self::assertSame(
+            ['hide everything'],
+            array_column(
+                $rules ?? [],
+                'name',
+            ),
         );
     }
 

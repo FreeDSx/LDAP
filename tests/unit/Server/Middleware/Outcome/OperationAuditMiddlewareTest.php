@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SchemaRuleException;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
+use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -26,6 +27,8 @@ use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -77,6 +80,33 @@ final class OperationAuditMiddlewareTest extends TestCase
         self::assertSame(
             ServerEvent::EntryAdded->value,
             $this->logger->records[0]['context']['event'],
+        );
+    }
+
+    public function test_it_records_a_change_to_an_access_rule_with_the_name_the_rule_stores(): void
+    {
+        $context = $this->contextFor(new DeleteRequest('cn=help desk\, night shift,' . ConfigDn::Access->value));
+
+        $this->subject->process(
+            $context,
+            new StubMiddlewareHandler(WriteOperationResult::success(
+                $context->message,
+                new SchemaViolations(),
+            )),
+        );
+
+        self::assertSame(
+            [
+                [ServerEvent::EntryDeleted->value, ServerEvent::AccessRuleChanged->value],
+                ['help desk, night shift'],
+            ],
+            [
+                $this->logger->events(),
+                $this->logger->valuesOf(
+                    ServerEvent::AccessRuleChanged,
+                    EventContext::RULE,
+                ),
+            ],
         );
     }
 

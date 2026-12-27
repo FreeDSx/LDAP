@@ -31,7 +31,7 @@ Sync is off by default.
     * [Restoring the Provider](#restoring-the-provider)
     * [Monitoring a Replica](#monitoring-a-replica)
     * [Writes Are Refused](#writes-are-refused)
-    * [Security: Two Gates, and ACLs Do Not Replicate](#security-two-gates-and-acls-do-not-replicate)
+    * [Security: Two Gates](#security-two-gates)
     * [Password Policy](#password-policy)
 
 ## Quick Start
@@ -319,9 +319,10 @@ entryUUID, and replace every entry on their next full refresh from a provider wi
 
 ### Shared Configuration
 
-A second sync, on its own connection, mirrors the whole of `cn=shared` (the stored settings, the registered nodes and
-the password policies) whatever the data sync's base, and keeps its cookie in `cn=sync,cn=config`. A replica refuses
-every node's bind, as nodes bind only to their provider, and is not sent the nodes' passwords.
+A second sync, on its own connection, mirrors the whole of
+[`cn=shared`](Configuration.md#directory-stored-configuration) whatever the data sync's base, and keeps its cookie in
+`cn=sync,cn=config`. A replica refuses every node's bind, as nodes bind only to their provider, and is not sent the
+nodes' passwords.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
 own [initial settings](Configuration.md#initial-settings). Until it can adopt them all, it answers `unavailable` to all
@@ -402,9 +403,10 @@ replica's own [entries in `cn=config`](Configuration.md#directory-stored-configu
 process, `seed()` fails and `applyChanges()` refuses all but those changes, as the next refresh would sweep away
 anything written locally.
 
-### Security: Two Gates, and ACLs Do Not Replicate
+### Security: Two Gates
 
-Access control is enforced on each side, and FreeDSx ACL is server configuration that does not replicate:
+Access control is enforced on each side. [Stored access rules](Configuration.md#stored-access-rules) replicate, and
+rules set in PHP do not:
 
 * On the provider, what the node may search bounds what reaches the replica. An entry moved out of it is removed there.
   Only a rule that names nodes applies to a node. An entry hidden from `Subject::anyone()` still reaches the replica.

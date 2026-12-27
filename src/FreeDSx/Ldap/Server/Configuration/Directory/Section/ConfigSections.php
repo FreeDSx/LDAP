@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
  * The sections of the options the directory owns, each one entry in cn=shared whose change the server reloads.
@@ -37,8 +38,15 @@ readonly class ConfigSections
         return $this->sections;
     }
 
-    public function isSectionEntry(Dn $dn): bool
+    /**
+     * Whether the DN is that of a section or an access rule.
+     */
+    public function holdSettingsAt(Dn $dn): bool
     {
+        if (ConfigDn::Access->contains($dn)) {
+            return true;
+        }
+
         foreach ($this->sections as $section) {
             if ($section->dn()->equals($dn)) {
                 return true;

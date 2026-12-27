@@ -14,11 +14,14 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Operation;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -71,15 +74,31 @@ final readonly class WriteOperationResult implements AuditableResult
             $token,
         );
 
+        $this->recordPasswordChange(
+            $auditor,
+            $token,
+        );
+        $this->recordAccessRuleChange(
+            $auditor,
+            $token,
+        );
+    }
+
+    private function recordPasswordChange(
+        OperationAuditor $auditor,
+        TokenInterface $token,
+    ): void {
         $request = $this->message->getRequest();
 
-        if ($request instanceof ModifyRequest && self::changesPassword($request)) {
-            $auditor->recordPasswordModifySuccess(
-                $this->message,
-                $request->getDn(),
-                $token,
-            );
+        if (!$request instanceof ModifyRequest || !self::changesPassword($request)) {
+            return;
         }
+
+        $auditor->recordPasswordModifySuccess(
+            $this->message,
+            $request->getDn(),
+            $token,
+        );
     }
 
     private static function changesPassword(ModifyRequest $request): bool
@@ -93,5 +112,22 @@ final readonly class WriteOperationResult implements AuditableResult
         }
 
         return false;
+    }
+
+    private function recordAccessRuleChange(
+        OperationAuditor $auditor,
+        TokenInterface $token,
+    ): void {
+        $target = OperationTargetDn::of($this->message->getRequest());
+
+        if ($target === null || !AccessRuleEntry::isRule($target)) {
+            return;
+        }
+
+        $auditor->recordAccessRuleChange(
+            Rdn::unescape($target->getRdn()->getValue()),
+            $this->message,
+            $token,
+        );
     }
 }
