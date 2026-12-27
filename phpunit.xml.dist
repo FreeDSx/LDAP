@@ -11,6 +11,7 @@
          failOnRisky="true"
          stopOnFailure="false"
          bootstrap="vendor/autoload.php"
+         defaultTestSuite="integration,unit"
          xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/11.5/phpunit.xsd"
 >
     <source ignoreIndirectDeprecations="true">
@@ -26,6 +27,17 @@
   <testsuites>
     <testsuite name="integration">
       <directory>./tests/integration</directory>
+    </testsuite>
+    <testsuite name="integration-server">
+      <directory>./tests/integration/Configuration</directory>
+      <directory>./tests/integration/Runner</directory>
+      <directory>./tests/integration/Sync</directory>
+    </testsuite>
+    <testsuite name="integration-directory">
+      <directory>./tests/integration</directory>
+      <exclude>./tests/integration/Configuration</exclude>
+      <exclude>./tests/integration/Runner</exclude>
+      <exclude>./tests/integration/Sync</exclude>
     </testsuite>
     <testsuite name="unit">
       <directory>./tests/unit</directory>
