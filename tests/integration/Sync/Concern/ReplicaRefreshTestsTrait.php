@@ -103,17 +103,21 @@ trait ReplicaRefreshTestsTrait
                     '--keep-provider-db',
                 ],
             );
-            $this->writeToProvider(static function (LdapClient $provider): void {
-                $provider->create(Entry::fromArray(
-                    'cn=lost,ou=people,dc=foo,dc=bar',
-                    [
-                        'objectClass' => 'inetOrgPerson',
-                        'cn' => 'lost',
-                        'sn' => 'Lost',
-                    ],
-                ));
-            });
-            self::assertNotNull($this->waitForReplica('cn=lost,ou=people,dc=foo,dc=bar'));
+            // The second one arriving shows the replica saved a checkpoint past the first.
+            foreach (['lost', 'lost-second'] as $name) {
+                $dn = "cn=$name,ou=people,dc=foo,dc=bar";
+                $this->writeToProvider(static function (LdapClient $provider) use ($dn, $name): void {
+                    $provider->create(Entry::fromArray(
+                        $dn,
+                        [
+                            'objectClass' => 'inetOrgPerson',
+                            'cn' => $name,
+                            'sn' => 'Lost',
+                        ],
+                    ));
+                });
+                self::assertNotNull($this->waitForReplica($dn));
+            }
             $this->stopServer();
             $this->restoreProviderDatabase();
 
