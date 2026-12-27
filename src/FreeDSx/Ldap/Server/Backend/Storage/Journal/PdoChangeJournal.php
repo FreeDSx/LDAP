@@ -25,6 +25,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\EpochMicroseconds;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use Generator;
 
@@ -40,12 +42,20 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
      */
     private const RECORDS_PER_STATEMENT = 90;
 
+    /**
+     * Records removed per transaction, to keep other clients from waiting.
+     */
+    private const RECORDS_PER_PRUNE = 2_000;
+
+    private const PRUNE_PAUSE_SECONDS = 0.001;
+
     public function __construct(
         private PdoConnection $connection,
         private PdoJournalDialectInterface $dialect,
         private PdoJournalGeneration $generation,
         private ReplicaId $origin = new ReplicaId(),
         private ClockInterface $clock = new SystemClock(),
+        private SleeperInterface $sleeper = new BlockingSleeper(),
     ) {}
 
     public function append(PendingChange $change): ChangeRecord
@@ -147,9 +157,7 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
 
     public function retainsSince(int $afterSeq): bool
     {
-        $minSeq = $this->connection
-            ->execute($this->dialect->queryJournalMinSeq())
-            ->fetchIntColumn();
+        $minSeq = $this->oldestSeq();
 
         // Empty journal: only a consumer already at the high-water mark is retained (mirrors InMemoryChangeJournal).
         if ($minSeq === null) {
@@ -161,17 +169,20 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
 
     public function prune(RetentionPolicy $policy): int
     {
+        $keepFrom = max(
+            $this->recordCapFloor($policy),
+            $this->ageWindowFloor($policy),
+        );
         $removed = 0;
 
-        $this->connection->atomic(function () use ($policy, &$removed): void {
-            if ($policy->maxRecords !== null) {
-                $removed += $this->pruneToRecordCap($policy->maxRecords);
-            }
-
-            if ($policy->maxAgeSeconds !== null) {
-                $removed += $this->pruneToAgeWindow($policy->maxAgeSeconds);
-            }
-        });
+        while (($oldest = $this->oldestSeq()) !== null && $oldest < $keepFrom) {
+            $batchEnd = min(
+                $keepFrom,
+                $oldest + self::RECORDS_PER_PRUNE,
+            );
+            $removed += $this->connection->atomic(fn(): int => $this->deleteBelow($batchEnd));
+            $this->sleeper->sleep(self::PRUNE_PAUSE_SECONDS);
+        }
 
         return $removed;
     }
@@ -248,36 +259,42 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
         return $parameters;
     }
 
-    private function pruneToRecordCap(int $maxRecords): int
+    private function oldestSeq(): ?int
     {
-        $keepFrom = $this->connection
-            ->execute(
-                $this->dialect->queryJournalKeepFloor(),
-                [$maxRecords - 1],
-            )
+        return $this->connection
+            ->execute($this->dialect->queryJournalMinSeq())
             ->fetchIntColumn();
+    }
 
-        if ($keepFrom === null) {
+    private function recordCapFloor(RetentionPolicy $policy): int
+    {
+        if ($policy->maxRecords === null) {
             return 0;
         }
 
-        return $this->deleteBelow($keepFrom);
+        // No seq is ever skipped, even by a change that was rolled back.
+        return $this->latestSeq() - $policy->maxRecords + 1;
     }
 
     /**
      * Deletes by seq rather than by timestamp, so the age window can only ever remove a prefix.
      */
-    private function pruneToAgeWindow(int $maxAgeSeconds): int
+    private function ageWindowFloor(RetentionPolicy $policy): int
     {
-        $cutoff = EpochMicroseconds::fromSeconds($this->clock->now()->getTimestamp() - $maxAgeSeconds);
-        $keepFrom = $this->connection
+        if ($policy->maxAgeSeconds === null) {
+            return 0;
+        }
+
+        // Read ahead of the window to keep whatever is recorded in between.
+        $afterLatest = $this->latestSeq() + 1;
+        $cutoff = EpochMicroseconds::fromSeconds($this->clock->now()->getTimestamp() - $policy->maxAgeSeconds);
+
+        return $this->connection
             ->execute(
                 $this->dialect->queryJournalAgeKeepFloor(),
                 [$cutoff],
             )
-            ->fetchIntColumn();
-
-        return $this->deleteBelow($keepFrom ?? $this->latestSeq() + 1);
+            ->fetchIntColumn() ?? $afterLatest;
     }
 
     /**

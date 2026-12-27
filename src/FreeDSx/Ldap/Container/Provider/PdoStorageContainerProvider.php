@@ -422,7 +422,10 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             new PdoTransactor(
                 $provider,
-                $container->get(PdoDialectInterface::class),
+                $container->get(StorageRuntimeInterface::class)->transactions(
+                    $this->requirePdoConfig($container),
+                    $container->get(PdoDialectInterface::class),
+                ),
                 $errors,
                 $connectionLoss,
                 $container->get(SleeperInterface::class),
@@ -545,6 +548,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(ServerOptions::class)
                 ->getReplicationConfig()
                 ->getOrigin(),
+            sleeper: $container->get(SleeperInterface::class),
         );
     }
 
