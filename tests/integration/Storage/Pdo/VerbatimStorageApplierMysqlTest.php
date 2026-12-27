@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Integration\FreeDSx\Ldap\Sync\Consumer;
+namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;

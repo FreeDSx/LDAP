@@ -11,8 +11,9 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Integration\FreeDSx\Ldap\Configuration;
+namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
+use Tests\Integration\FreeDSx\Ldap\Configuration\DirectorySettingsTestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 /**
