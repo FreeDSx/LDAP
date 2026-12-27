@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -39,18 +40,60 @@ final class ReplicaDirectorySettingsTest extends TestCase
 
     private RecordingLogger $logger;
 
+    private SharedSyncState $sync;
+
     private ReplicaDirectorySettings $subject;
 
     protected function setUp(): void
     {
         $this->storage = EntryFixture::inMemoryStorage();
         $this->logger = new RecordingLogger();
+        $this->sync = new SharedSyncState(
+            $this->storage,
+            $this->storage,
+        );
+        $this->sync->markComplete();
         $this->subject = new ReplicaDirectorySettings(
             $this->storage,
             new ConfigSections([
                 new LimitsSection(),
                 new PasswordSection(),
             ]),
+            $this->sync,
+        );
+    }
+
+    public function test_nothing_is_adopted_from_an_incomplete_copy(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->sync->markPartial();
+
+        $options = $this->options();
+        $options->getInitialSettings()
+            ->setSearchLimits(new SearchLimitSettings(maxSearchSize: 9))
+            ->setAccess(new AccessSettings(['cn=admin,dc=foo,dc=bar']));
+
+        $served = $this->subject->servedOver($options);
+
+        self::assertEquals(
+            [
+                9,
+                new AccessSettings(),
+                [ConfigDn::Shared->value],
+                true,
+                [SharedConfigNotAdoptedReason::Incomplete->value],
+            ],
+            [
+                $served->searchLimits->getMaxSearchSize(),
+                $served->access,
+                self::unadoptedOf($served),
+                $served->adoption?->isCopyPartial,
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
         );
     }
 

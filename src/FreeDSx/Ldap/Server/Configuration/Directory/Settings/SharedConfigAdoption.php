@@ -26,8 +26,12 @@ readonly class SharedConfigAdoption
 {
     /**
      * @param list<Dn> $unadopted
+     * @param bool $isCopyPartial Whether nothing was adopted because no refresh has completed the copy.
      */
-    public function __construct(public array $unadopted = []) {}
+    public function __construct(
+        public array $unadopted = [],
+        public bool $isCopyPartial = false,
+    ) {}
 
     public function isComplete(): bool
     {

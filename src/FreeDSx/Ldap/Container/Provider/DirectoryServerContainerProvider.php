@@ -178,6 +178,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableReplicationConfiden
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\Server\Initialization\Requirement\CompleteSharedConfigRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\InMemoryIndexesRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
@@ -280,7 +281,7 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Sync\Consumer\Checkpoint\StoredReplicationCheckpoint;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\RotatableBind;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Nonce\NodeNonceStore;
@@ -292,9 +293,9 @@ use FreeDSx\Ldap\Sync\Consumer\PasswordStateSettlingCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncCompletionApplier;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
-use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarkerInitializer;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncScope;
+use FreeDSx\Ldap\Sync\Consumer\Readiness\SyncStateInitializer;
 use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
@@ -450,7 +451,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(WriteEntryInterface::class),
             ),
             DataSyncReadiness::class => $this->makeDataSyncReadiness(...),
-            DataSyncMarkerInitializer::class => $this->makeDataSyncMarkerInitializer(...),
+            SharedSyncState::class => static fn(Container $c): SharedSyncState => new SharedSyncState(
+                $c->get(ReadEntryInterface::class),
+                $c->get(WriteEntryInterface::class),
+            ),
+            SyncStateInitializer::class => $this->makeSyncStateInitializer(...),
             EntryLocator::class => static fn(Container $c): EntryLocator => new EntryLocator(
                 $c->get(ReadEntryInterface::class),
                 $c->get(NamingContextRegistry::class),
@@ -1039,10 +1044,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private function makeDataSyncMarkerInitializer(Container $container): DataSyncMarkerInitializer
+    private function makeSyncStateInitializer(Container $container): SyncStateInitializer
     {
-        return new DataSyncMarkerInitializer(
+        return new SyncStateInitializer(
             $container->get(DataSyncMarker::class),
+            $container->get(SharedSyncState::class),
             $container->get(ServerOptions::class)->getReplicationConfig(),
         );
     }
@@ -1074,6 +1080,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ReplicaDirectorySettings(
             $container->get(ReadEntryInterface::class),
             $container->get(ConfigSections::class),
+            $container->get(SharedSyncState::class),
         );
     }
 
@@ -1413,6 +1420,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             [new PasswordHashingRequirement($options->getPasswordConfig()->getStorage())],
             [new NamingContextKeyInitializer($container->get(NamingContextKeyStoreInterface::class))],
             [
+                // Ahead of anything that writes to a copy a replica may later resume syncing.
+                $container->get(SyncStateInitializer::class),
                 $container->get(ConfigContextInitializer::class),
                 // Ahead of the settings that name it as the default, and never on a replica, which syncs both.
                 ...($options->getReplicationConfig()->isConsumer()
@@ -1420,8 +1429,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     : [$container->get(DefaultPolicyInitializer::class)]),
                 $container->get(SeededEntryInitializer::class),
                 $container->get(OwnNodeInitializer::class),
-                $container->get(DataSyncMarkerInitializer::class),
             ],
+            [new CompleteSharedConfigRequirement($container->get(ServedSettings::class)->adoption)],
             $container->get(StartupTaskRunnerInterface::class),
         );
     }
@@ -1804,11 +1813,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     ),
                     $container->get(ConfigSections::class),
                     $reloads,
+                    $container->get(SharedSyncState::class),
                 ),
-                new StoredReplicationCheckpoint(
-                    $container->get(ReadEntryInterface::class),
-                    $container->get(WriteEntryInterface::class),
-                ),
+                $container->get(SharedSyncState::class),
                 $options->getLogger(),
             ),
             backoff: $this->makeBackoffSleeper(

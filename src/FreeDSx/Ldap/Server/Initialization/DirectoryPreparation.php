@@ -31,12 +31,14 @@ class DirectoryPreparation implements DirectoryPreparationInterface
      * @param list<RequirementInterface> $writeRequirements What a write needs of it besides.
      * @param list<DirectoryInitializerInterface> $writePreconditions What the storage needs before any write.
      * @param list<DirectoryInitializerInterface> $serverContent What the server builds and owns, only when serving.
+     * @param list<RequirementInterface> $reloadRequirements What a reload needs of it besides.
      */
     public function __construct(
         private readonly array $requirements,
         private readonly array $writeRequirements,
         private readonly array $writePreconditions,
         private readonly array $serverContent,
+        private readonly array $reloadRequirements,
         private readonly StartupTaskRunnerInterface $startupTasks,
     ) {}
 
@@ -61,7 +63,13 @@ class DirectoryPreparation implements DirectoryPreparationInterface
         $this->initialize($this->serverContent);
     }
 
-    public function assertRequirementsMet(): void
+    public function prepareToReload(): void
+    {
+        $this->assertRequirementsMet();
+        self::assertMet($this->reloadRequirements);
+    }
+
+    private function assertRequirementsMet(): void
     {
         self::assertMet($this->requirements);
         self::assertMet($this->writeRequirements);

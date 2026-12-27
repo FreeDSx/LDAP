@@ -28,5 +28,5 @@ class NoDirectoryPreparation implements DirectoryPreparationInterface
 
     public function prepareToServe(): void {}
 
-    public function assertRequirementsMet(): void {}
+    public function prepareToReload(): void {}
 }

@@ -14,6 +14,9 @@ Sync is off by default.
 * [Linked Attributes](#linked-attributes)
 * [Storage and Runner Requirements](#storage-and-runner-requirements)
 * [Access Control](#access-control)
+    * [What Is Sent](#what-is-sent)
+    * [Hidden Entries](#hidden-entries)
+    * [Search Limits](#search-limits)
 * [Poll vs Listen](#poll-vs-listen)
 * [Retention](#retention)
 * [Origin and Cookies](#origin-and-cookies)
@@ -126,11 +129,11 @@ across processes.
 
 ## Access Control
 
-The content-sync control (OID `1.3.6.1.4.1.4203.1.9.1.1`) is treated as a privileged control by default, so it is
-denied unless access control explicitly grants it. Simple allow/deny access control denies all privileged controls, so
-you need rule-based access control. Add one control rule that grants the sync control, as shown in the
-[Quick Start](#quick-start); everything else about your policy, including which identities may search the base being
-synced, is your normal configuration. See [Access Control](Access-Control.md).
+The content-sync control (OID `1.3.6.1.4.1.4203.1.9.1.1`) is privileged, so it is denied unless a
+[control rule](Access-Control.md#control-rules) grants it, as shown in the [Quick Start](#quick-start). The identity
+must also be allowed to search the base being synced.
+
+### What Is Sent
 
 Nothing under `cn=config` or `cn=shared` can be synced, with one exception: a registered node may sync `cn=shared`, the
 settings and node registry every server shares, whatever the access rules grant. A node's bind state is not sent, and a
@@ -145,6 +148,20 @@ The operational attributes computed on every read, `entryDN`, `hasSubordinates`,
 `pwdPolicySubentry`, are never sent (RFC 4533 §4.2). A replica computes its own and does not store them if a provider
 sends them.
 
+Every entry sent carries its entryUUID, and a change to an attribute the identity cannot read still sends the entry.
+
+### Hidden Entries
+
+Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
+content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.
+Changes to the access rules, or to the groups they name, are not sent and do not end a running sync. After one that
+changes what a restricted sync identity can see, remove the replica's checkpoint to have it reload.
+
+If the rules hide every entry a full refresh found, a registered node is refused with `insufficientAccessRights`, so a
+replica keeps its copy.
+
+### Search Limits
+
 A refresh is not held to the provider's search size, lookthrough or time limits
 ([maxSearchSize](Configuration.md#maxsearchsize),
 [maxSearchLookthrough](Configuration.md#maxsearchlookthrough),
@@ -152,13 +169,6 @@ A refresh is not held to the provider's search size, lookthrough or time limits
 [setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A size or
 time limit the consumer itself requests still applies to the refresh, but not to the persist stage after it. A size
 limit counts the entries sent, not the deletes sent together as one set of entryUUIDs.
-
-Entries the sync identity cannot search are not sent. An entry that becomes hidden from it, or leaves the synced
-content, is sent as a delete named by the last DN where the identity could see it, and not at all if it never could.
-Changes to the access rules, or to the groups they name, are not sent and do not end a running sync. After one that
-changes what a restricted sync identity can see, remove the replica's checkpoint to have it reload.
-
-Every entry sent carries its entryUUID, and a change to an attribute the identity cannot read still sends the entry.
 
 ## Poll vs Listen
 
@@ -366,7 +376,8 @@ hold:
 * to the shared configuration sync, an entry outside `cn=shared`, or a refusal of an identity it lets sync but that is
   not a registered node.
 
-The other sync keeps running, and the replica keeps serving what it holds.
+The other sync keeps running, and the replica keeps serving what it holds. If the shared configuration sync halted
+during a refresh, a restart leaves the replica [unavailable](#shared-configuration).
 
 ### Restoring the Provider
 

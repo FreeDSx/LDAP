@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -24,6 +26,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
 use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 
 /**
  * Adopts each section of the shared configuration a replica holds from its provider, recording any it cannot adopt.
@@ -37,15 +40,30 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
     public function __construct(
         private ReadEntryInterface $storage,
         private ConfigSections $sections,
+        private SharedSyncState $sync,
     ) {}
 
     /**
-     * A section it cannot adopt keeps the configured value and leaves the replica unavailable, never failing a start.
+     * What it cannot adopt keeps the configured value and leaves the replica unavailable.
      */
     public function servedOver(ServerOptions $options): ServedSettings
     {
         // Without the provider's administrators it admits none, rather than those it was configured with itself.
         $served = ServedSettings::ofOptions($options)->with(access: new AccessSettings());
+
+        if (!$this->sync->isComplete()) {
+            self::notAdopted(
+                $options,
+                ConfigDn::Shared->dn(),
+                SharedConfigNotAdoptedReason::Incomplete,
+            );
+
+            return $served->with(adoption: new SharedConfigAdoption(
+                [ConfigDn::Shared->dn()],
+                isCopyPartial: true,
+            ));
+        }
+
         $unadopted = [];
 
         foreach ($this->sections->all() as $section) {
@@ -86,7 +104,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         if ($entry === null) {
             self::notAdopted(
                 $options,
-                $section,
+                $section->dn(),
                 SharedConfigNotAdoptedReason::Missing,
             );
 
@@ -98,7 +116,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         } catch (InvalidArgumentException $e) {
             self::notAdopted(
                 $options,
-                $section,
+                $section->dn(),
                 SharedConfigNotAdoptedReason::Invalid,
                 $e,
             );
@@ -111,7 +129,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
 
     private static function notAdopted(
         ServerOptions $options,
-        ConfigSectionInterface $section,
+        Dn $dn,
         SharedConfigNotAdoptedReason $reason,
         ?InvalidArgumentException $cause = null,
     ): void {
@@ -121,7 +139,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         ))->record(
             ServerEvent::SharedConfigNotAdopted,
             [
-                EventContext::DN => $section->dn()->toString(),
+                EventContext::DN => $dn->toString(),
                 EventContext::REASON => $reason->value,
             ],
             cause: $cause,

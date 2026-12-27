@@ -74,6 +74,11 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
 
     private const IDSET_CONTAINER = 'ou=idset,dc=foo,dc=bar';
 
+    /**
+     * Hidden from cn=user and from every read-only node.
+     */
+    private const HIDDEN_CONTAINER = 'ou=hidden,dc=foo,dc=bar';
+
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_PASSWORD = 'a-node-secret-long-enough-for-a-node';
@@ -822,6 +827,74 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
         );
     }
 
+    public function testOnlyANodesRefreshIsRefusedWhenEveryEntryItFoundIsHidden(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
+            self::NODE_DN,
+            self::NODE_PASSWORD,
+        )));
+        $this->onAnotherConnection(static fn(LdapClient $w) => $w->create(Entry::fromArray(
+            self::HIDDEN_CONTAINER,
+            [
+                'ou' => 'hidden',
+                'objectClass' => 'organizationalUnit',
+            ],
+        )));
+        $hidden = Filters::equal(
+            'ou',
+            'hidden',
+        );
+        $noMatch = Filters::equal(
+            'ou',
+            'no-such-unit',
+        );
+
+        try {
+            $results = [
+                'a node, all hidden' => $this->refreshResultOf(
+                    self::NODE_DN,
+                    self::NODE_PASSWORD,
+                    $hidden,
+                ),
+                'a listening node, all hidden' => $this->refreshResultOf(
+                    self::NODE_DN,
+                    self::NODE_PASSWORD,
+                    $hidden,
+                    isListening: true,
+                ),
+                'a node, some hidden' => $this->refreshResultOf(
+                    self::NODE_DN,
+                    self::NODE_PASSWORD,
+                    Filters::present('ou'),
+                ),
+                'a node, none found' => $this->refreshResultOf(
+                    self::NODE_DN,
+                    self::NODE_PASSWORD,
+                    $noMatch,
+                ),
+                'a user, all hidden' => $this->refreshResultOf(
+                    'cn=user,dc=foo,dc=bar',
+                    '12345',
+                    $hidden,
+                ),
+            ];
+        } finally {
+            $this->asManager(static fn(LdapClient $manager) => $manager->delete(self::NODE_DN));
+            $this->onAnotherConnection(static fn(LdapClient $w) => $w->delete(self::HIDDEN_CONTAINER));
+        }
+
+        self::assertSame(
+            [
+                'a node, all hidden' => ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                'a listening node, all hidden' => ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                'a node, some hidden' => ResultCode::SUCCESS,
+                'a node, none found' => ResultCode::SUCCESS,
+                'a user, all hidden' => ResultCode::SUCCESS,
+            ],
+            $results,
+        );
+    }
+
     public function testAPersistEndsWithRefreshRequiredWhenItsBaseIsDeleted(): void
     {
         $this->assertBaseChangeEndsThePersist(
@@ -1100,6 +1173,7 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
             '--allow-people-sync',
             '--allow-proxy',
             '--manager',
+            '--hide-from-sync=' . self::HIDDEN_CONTAINER,
         ];
     }
 
@@ -1438,6 +1512,35 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
                 Operations::delete($dn),
                 Controls::subtreeDelete(),
             );
+        }
+    }
+
+    private function refreshResultOf(
+        string $dn,
+        string $password,
+        FilterInterface $filter,
+        bool $isListening = false,
+    ): int {
+        $client = $this->listenClient();
+        $client->bind(
+            $dn,
+            $password,
+        );
+        $syncRepl = $client->syncRepl($filter);
+        $syncRepl->request()
+            ->base('dc=foo,dc=bar')
+            ->useSubtreeScope();
+
+        try {
+            $isListening
+                ? $syncRepl->listen()
+                : $syncRepl->poll();
+
+            return ResultCode::SUCCESS;
+        } catch (OperationException $e) {
+            return $e->getCode();
+        } finally {
+            $client->unbind();
         }
     }
 

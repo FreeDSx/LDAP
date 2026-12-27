@@ -20,20 +20,23 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
- * Keeps the cookie in the same storage as the content it describes, to be kept or lost together with it.
+ * Keeps the cookie, and whether the copy is complete, in the same storage as the shared configuration they describe.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class StoredReplicationCheckpoint implements ReplicationCheckpointInterface
+readonly class SharedSyncState implements ReplicationCheckpointInterface
 {
     public const OBJECT_CLASS = 'freeDSxSyncState';
 
     public const COOKIE = 'freeDSxSyncCookie';
+
+    public const COMPLETE = 'freeDSxSyncComplete';
 
     public function __construct(
         private ReadEntryInterface $reader,
@@ -49,21 +52,69 @@ readonly class StoredReplicationCheckpoint implements ReplicationCheckpointInter
 
     public function write(string $cookie): void
     {
-        $this->writer->store(($this->stored() ?? self::created())->set(
+        $this->set(
             self::COOKIE,
             $cookie,
-        ));
+        );
     }
 
     public function clear(): void
     {
+        $this->reset(self::COOKIE);
+    }
+
+    /**
+     * Whether the last refresh to change the copy completed.
+     */
+    public function isComplete(): bool
+    {
+        return $this->stored()?->has(self::COMPLETE) === true;
+    }
+
+    public function markComplete(): void
+    {
+        $this->set(
+            self::COMPLETE,
+            SettingValues::fromBoolean(true),
+        );
+    }
+
+    public function markPartial(): void
+    {
+        $this->reset(self::COMPLETE);
+    }
+
+    /**
+     * Drops the cookie too because resuming from it would keep local changes.
+     */
+    public function forget(): void
+    {
+        $dn = ConfigDn::Sync->dn()->normalize();
+
+        if ($this->reader->exists($dn)) {
+            $this->writer->remove($dn);
+        }
+    }
+
+    private function set(
+        string $attribute,
+        string $value,
+    ): void {
+        $this->writer->store(($this->stored() ?? self::created())->set(
+            $attribute,
+            $value,
+        ));
+    }
+
+    private function reset(string $attribute): void
+    {
         $stored = $this->stored();
 
-        if ($stored === null || !$stored->has(self::COOKIE)) {
+        if ($stored === null || !$stored->has($attribute)) {
             return;
         }
 
-        $this->writer->store($stored->reset(self::COOKIE));
+        $this->writer->store($stored->reset($attribute));
     }
 
     private function stored(): ?Entry

@@ -15,6 +15,10 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync\Consumer\Readiness;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
@@ -78,6 +82,34 @@ final class DataSyncMarkerSqliteTest extends TestCase
         $this->prepared();
 
         self::assertNull($this->marker()->read());
+    }
+
+    public function test_a_start_refused_over_a_stored_setting_has_already_removed_a_completed_scope(): void
+    {
+        $container = $this->prepared();
+        $container
+            ->get(DataSyncMarker::class)
+            ->write(new DataSyncScope(
+                new Dn('dc=foo,dc=bar'),
+                '(objectClass=*)',
+            ));
+        $limits = $container
+            ->get(ReadEntryInterface::class)
+            ->find(ConfigDn::Limits->dn()->normalize());
+        self::assertNotNull($limits);
+        $container
+            ->get(WriteEntryInterface::class)
+            ->store($limits->set(
+                'freeDSxLimitSize',
+                'not-a-number',
+            ));
+
+        try {
+            $this->prepared();
+            self::fail('The start should have been refused.');
+        } catch (InvalidArgumentException) {
+            self::assertNull($this->marker()->read());
+        }
     }
 
     private function prepared(): Container
