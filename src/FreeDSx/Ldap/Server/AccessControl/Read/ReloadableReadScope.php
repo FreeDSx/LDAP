@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Read;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 
 /**
@@ -38,13 +39,23 @@ final readonly class ReloadableReadScope implements ReadScopeInterface
             && $this->inner->isCurrent();
     }
 
+    /**
+     * @throws OperationException when the policy in force does not decide for stored entries
+     */
     public function isEntryVisible(Entry $entry): bool
     {
+        $this->owner->assertDecides();
+
         return $this->inner->isEntryVisible($entry);
     }
 
+    /**
+     * @throws OperationException when the policy in force does not decide for stored entries
+     */
     public function isEveryEntryVisible(): bool
     {
+        $this->owner->assertDecides();
+
         return $this->inner->isEveryEntryVisible();
     }
 

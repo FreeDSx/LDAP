@@ -60,7 +60,7 @@ class SharedConfigReloadTrigger implements ChangeApplierInterface
             $session,
         );
 
-        if ($this->changesSection($result)) {
+        if ($this->changesSettings($result)) {
             $this->changed($session);
         }
     }
@@ -146,15 +146,15 @@ class SharedConfigReloadTrigger implements ChangeApplierInterface
     }
 
     /**
-     * A deleted entry is named only by its UUID and may have been a section.
+     * A deleted entry is named only by its UUID and may have held settings.
      */
-    private function changesSection(SyncEntryResult $result): bool
+    private function changesSettings(SyncEntryResult $result): bool
     {
         if ($result->isDelete()) {
             return true;
         }
 
         return !$result->isPresent()
-            && $this->sections->isSectionEntry($result->getEntry()->getDn());
+            && $this->sections->holdSettingsAt($result->getEntry()->getDn());
     }
 }

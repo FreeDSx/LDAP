@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Container\Contributor;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
@@ -66,6 +67,12 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
 
     public function adopt(): void
     {
+        if ($this->settings->adoption?->isAdopted(ConfigDn::Access->dn()) === false) {
+            $this->accessControlReloader->refuse($this->options);
+
+            return;
+        }
+
         $this->accessControlReloader->install(
             $this->options,
             $this->settings->access,

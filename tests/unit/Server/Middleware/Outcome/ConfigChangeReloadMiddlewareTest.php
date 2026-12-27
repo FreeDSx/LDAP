@@ -14,12 +14,14 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Middleware\Outcome;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -32,6 +34,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\RecordingReloadRequester;
 
 final class ConfigChangeReloadMiddlewareTest extends TestCase
@@ -49,10 +52,11 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
         );
     }
 
-    public function test_a_stored_setting_changed_successfully_reloads_the_server(): void
+    #[DataProvider('settingChangeProvider')]
+    public function test_a_stored_setting_changed_successfully_reloads_the_server(RequestInterface $request): void
     {
         $this->process(
-            self::limitsModify(),
+            $request,
             OperationOutcomeResult::succeeded(),
         );
 
@@ -60,6 +64,23 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
             1,
             $this->reloads->requests,
         );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface}>
+     */
+    public static function settingChangeProvider(): iterable
+    {
+        yield 'a modify of a section' => [self::limitsModify()];
+        yield 'an add of an access rule' => [Operations::add(AccessRuleFixture::deny('a rule'))];
+        yield 'a modify of an access rule' => [Operations::modify(
+            AccessRuleFixture::dn('a rule'),
+            Change::replace(
+                AccessRuleEntry::ORDER,
+                '5',
+            ),
+        )];
+        yield 'a delete of an access rule' => [Operations::delete(AccessRuleFixture::dn('a rule'))];
     }
 
     public function test_a_stored_setting_change_whose_answer_fails_to_write_still_reloads_the_server(): void
@@ -131,6 +152,14 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
                     'changed',
                 ),
             ),
+            OperationOutcomeResult::succeeded(),
+        ];
+        yield 'an add of another entry' => [
+            Operations::add(Entry::create('cn=user,dc=foo,dc=bar')),
+            OperationOutcomeResult::succeeded(),
+        ];
+        yield 'a delete of another entry' => [
+            Operations::delete('cn=user,dc=foo,dc=bar'),
             OperationOutcomeResult::succeeded(),
         ];
         yield 'a read of a stored setting' => [

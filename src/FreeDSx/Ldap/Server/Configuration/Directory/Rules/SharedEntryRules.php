@@ -16,11 +16,12 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Rules;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyRegistrations;
 
 /**
- * What the manager may write to the entries of cn=shared that come and go: the nodes and the password policies.
+ * What the manager may write to the entries of cn=shared that come and go: nodes, password policies and access rules.
  *
  * @internal
  *
@@ -31,21 +32,23 @@ readonly class SharedEntryRules
     public function __construct(
         private NodeRegistrations $nodes = new NodeRegistrations(),
         private PolicyRegistrations $policies = new PolicyRegistrations(),
+        private AccessRuleRegistrations $accessRules = new AccessRuleRegistrations(),
     ) {}
 
     /**
-     * Whether the request writes a node or a policy.
+     * Whether the request writes a node, a password policy or an access rule.
      *
      * @throws OperationException when it would write one in a way that is never allowed
      */
     public function permits(RequestInterface $request): bool
     {
         return $this->nodes->permits($request)
-            || $this->policies->permits($request);
+            || $this->policies->permits($request)
+            || $this->accessRules->permits($request);
     }
 
     /**
-     * Refuses an entry that would be stored as a node or a policy without being a usable one.
+     * Refuses an entry stored as a node, a password policy or an access rule that the server could not use.
      *
      * @throws OperationException
      */
@@ -53,5 +56,6 @@ readonly class SharedEntryRules
     {
         $this->nodes->assertValid($entry);
         $this->policies->assertValid($entry);
+        $this->accessRules->assertValid($entry);
     }
 }

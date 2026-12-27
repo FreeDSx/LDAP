@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Logging;
 
 /**
- * Why a replica could not adopt its copy of the shared configuration.
+ * Why a server could not adopt part of the shared configuration.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -31,7 +31,12 @@ enum SharedConfigNotAdoptedReason: string
     case Missing = 'missing';
 
     /**
-     * The section holds a value this replica does not accept.
+     * The section or access rule holds something this server does not accept.
      */
     case Invalid = 'invalid';
+
+    /**
+     * The access rule is an allow this server does not accept and leaves out.
+     */
+    case Skipped = 'skipped';
 }

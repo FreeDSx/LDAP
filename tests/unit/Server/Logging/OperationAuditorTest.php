@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -44,6 +45,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 
 final class OperationAuditorTest extends TestCase
 {
@@ -159,6 +161,64 @@ final class OperationAuditorTest extends TestCase
                     EventContext::NEW_RDN => 'cn=Robert',
                 ],
             ],
+        ];
+    }
+
+    #[DataProvider('accessRuleWriteProvider')]
+    public function test_a_change_to_an_access_rule_is_logged_by_default_with_its_name(
+        RequestInterface $request,
+        string $operation,
+    ): void {
+        $subject = new OperationAuditor(new EventLogger(
+            $this->recordingLogger,
+            EventLogPolicy::default(),
+        ));
+
+        $subject->recordAccessRuleChange(
+            'Hide HR',
+            self::wrap($request),
+            $this->token,
+        );
+
+        $context = $this->onlyRecord()['context'];
+        self::assertSame(
+            [
+                ServerEvent::AccessRuleChanged->value,
+                'Hide HR',
+                $operation,
+                [EventContext::DN => AccessRuleFixture::dn('Hide HR')],
+            ],
+            [
+                $context[EventContext::EVENT],
+                $context[EventContext::RULE],
+                $context[EventContext::OPERATION],
+                $context[EventContext::TARGET],
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface, string}>
+     */
+    public static function accessRuleWriteProvider(): iterable
+    {
+        yield 'an add' => [
+            new AddRequest(AccessRuleFixture::deny('Hide HR')),
+            'add',
+        ];
+        yield 'a modify' => [
+            new ModifyRequest(
+                AccessRuleFixture::dn('Hide HR'),
+                Change::replace(
+                    AccessRuleEntry::ORDER,
+                    '5',
+                ),
+            ),
+            'modify',
+        ];
+        yield 'a delete' => [
+            new DeleteRequest(AccessRuleFixture::dn('Hide HR')),
+            'delete',
         ];
     }
 

@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -30,13 +31,16 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 /**
  * Seeds and replays offline against a database a server has served, holding the writes to the settings it stores.
@@ -64,6 +68,11 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         replace: freeDSxPasswordMaxValues
         freeDSxPasswordMaxValues: 2
         -
+        LDIF;
+
+    private const DELETE_RULE_LDIF = <<<LDIF
+        dn: cn=from a later version,cn=access,cn=shared
+        changetype: delete
         LDIF;
 
     private ThrowawaySqliteDatabase $database;
@@ -156,6 +165,39 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         self::assertSame(
             '2',
             $this->storedPasswordEntry()->get('freeDSxPasswordMaxValues')?->firstValue(),
+        );
+    }
+
+    public function test_an_offline_replay_ignoring_the_stored_settings_deletes_a_deny_that_cannot_be_read(): void
+    {
+        $this->serveOnce();
+        Container::forServer($this->options(1))
+            ->get(WriteEntryInterface::class)
+            ->store(EntryFixture::withUuid(AccessRuleFixture::deny(
+                'from a later version',
+                [AccessRuleEntry::RIGHT => ['teleport']],
+            )));
+        $refusal = null;
+
+        try {
+            $this->server(1)->applyChanges(new StringLdifLoader(self::DELETE_RULE_LDIF));
+        } catch (InvalidArgumentException $e) {
+            $refusal = $e;
+        }
+
+        $this->server(1)->applyChanges(
+            new StringLdifLoader(self::DELETE_RULE_LDIF),
+            new ReplayOptions(ignoreStoredSettings: true),
+        );
+
+        self::assertInstanceOf(
+            UnreadableAccessRuleException::class,
+            $refusal,
+        );
+        self::assertNull(
+            Container::forServer($this->options(1))
+                ->get(ReadEntryInterface::class)
+                ->find((new Dn(AccessRuleFixture::dn('from a later version')))->normalize()),
         );
     }
 

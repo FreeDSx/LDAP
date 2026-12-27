@@ -18,8 +18,10 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -49,15 +51,7 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->checks = new ConfigurationChecks([$this->createStub(RequirementInterface::class)]);
         $this->directorySettings = $this->createStub(DirectorySettingsInterface::class);
 
-        $this->subject = new DirectoryListenerContributor(
-            new NonResettable(),
-            [],
-            $this->options,
-            new ServedSettings(access: $this->access),
-            $this->accessControlReloader,
-            $this->checks,
-            $this->directorySettings,
-        );
+        $this->subject = $this->contributing(new ServedSettings(access: $this->access));
     }
 
     public function test_it_contributes_the_settings_its_directory_owns(): void
@@ -88,6 +82,33 @@ final class DirectoryListenerContributorTest extends TestCase
         $this->subject->adopt();
     }
 
+    public function test_a_replica_that_could_not_read_the_access_rules_refuses_its_open_connections(): void
+    {
+        $this->accessControlReloader->expects(self::never())
+            ->method('install');
+        $this->accessControlReloader->expects(self::once())
+            ->method('refuse')
+            ->with($this->options);
+
+        $this->contributing(new ServedSettings(
+            access: $this->access,
+            adoption: new SharedConfigAdoption([ConfigDn::Access->dn()]),
+        ))->adopt();
+    }
+
+    public function test_a_replica_that_could_not_adopt_another_section_installs_the_access_policy(): void
+    {
+        $this->accessControlReloader->expects(self::never())
+            ->method('refuse');
+        $this->accessControlReloader->expects(self::once())
+            ->method('install');
+
+        $this->contributing(new ServedSettings(
+            access: $this->access,
+            adoption: new SharedConfigAdoption([ConfigDn::Limits->dn()]),
+        ))->adopt();
+    }
+
     public function test_open_connections_follow_the_access_policy(): void
     {
         self::assertSame(
@@ -101,6 +122,19 @@ final class DirectoryListenerContributorTest extends TestCase
         self::assertSame(
             3,
             $this->subject->descriptorsPerClient(),
+        );
+    }
+
+    private function contributing(ServedSettings $settings): DirectoryListenerContributor
+    {
+        return new DirectoryListenerContributor(
+            new NonResettable(),
+            [],
+            $this->options,
+            $settings,
+            $this->accessControlReloader,
+            $this->checks,
+            $this->directorySettings,
         );
     }
 }

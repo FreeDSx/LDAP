@@ -75,22 +75,33 @@ final class ReservedContextWriteGuardTest extends TestCase
         ));
     }
 
-    public function test_a_shared_password_policy_can_be_added(): void
+    #[DataProvider('sharedEntryProvider')]
+    public function test_a_shared_entry_that_comes_and_goes_can_be_added(string $dn): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertWritable(new AddRequest(Entry::create(self::POLICY_DN)));
+        $this->subject->assertWritable(new AddRequest(Entry::create($dn)));
     }
 
-    public function test_a_bulk_load_cannot_write_a_shared_password_policy(): void
+    #[DataProvider('sharedEntryProvider')]
+    public function test_a_bulk_load_cannot_write_a_shared_entry_that_comes_and_goes(string $dn): void
     {
         self::expectException(OperationException::class);
         self::expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
         $this->subject->assertWritable(
-            new AddRequest(Entry::create(self::POLICY_DN)),
+            new AddRequest(Entry::create($dn)),
             isBulkLoad: true,
         );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sharedEntryProvider(): iterable
+    {
+        yield 'a password policy' => [self::POLICY_DN];
+        yield 'an access rule' => ['cn=a rule,' . ConfigDn::Access->value];
     }
 
     #[DataProvider('reservedWriteProvider')]

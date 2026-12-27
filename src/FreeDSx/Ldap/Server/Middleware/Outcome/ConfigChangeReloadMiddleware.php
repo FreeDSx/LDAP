@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Middleware\Outcome;
 
 use FreeDSx\Ldap\Exception\SessionEndedException;
+use FreeDSx\Ldap\Operation\Request\AddRequest;
+use FreeDSx\Ldap\Operation\Request\DeleteRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
@@ -68,7 +70,11 @@ readonly class ConfigChangeReloadMiddleware implements MiddlewareInterface
 
     private function isSettingChange(RequestInterface $request): bool
     {
-        return $request instanceof ModifyRequest
-            && $this->sections->isSectionEntry($request->getDn());
+        return match (true) {
+            $request instanceof AddRequest => $this->sections->holdSettingsAt($request->getEntry()->getDn()),
+            $request instanceof ModifyRequest,
+            $request instanceof DeleteRequest => $this->sections->holdSettingsAt($request->getDn()),
+            default => false,
+        };
     }
 }

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 use function serialize;
@@ -50,6 +52,8 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
 
     private int $settingsRevision = 0;
 
+    private bool $isRefusing = false;
+
     /**
      * @param AccessSettings|null $settings The stored settings the policy was built from, or null while unknown.
      * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
@@ -63,11 +67,12 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
     /**
      * Every later decision uses the new policy, including those of an operation already in progress (RFC 4513 §6.1).
      *
+     * @param AccessSettings|null $settings The stored settings the policy was built from, or null while unknown.
      * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
      */
     public function replace(
         AccessControlInterface $policy,
-        AccessSettings $settings = new AccessSettings(),
+        ?AccessSettings $settings = new AccessSettings(),
         ?AccessPolicySourceInterface $source = null,
     ): void {
         $this->install($policy);
@@ -79,6 +84,44 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
             $this->settings = $settings;
             $this->settingsRevision++;
         }
+    }
+
+    /**
+     * Answers unavailable until another policy is installed.
+     *
+     * Note: The policy given still decides for the entries the server generates.
+     *
+     * @internal
+     *
+     * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
+     */
+    public function refuse(
+        AccessControlInterface $policy,
+        ?AccessPolicySourceInterface $source = null,
+    ): void {
+        $this->replace(
+            $policy,
+            null,
+            $source,
+        );
+        $this->isRefusing = true;
+    }
+
+    /**
+     * @internal
+     *
+     * @throws OperationException when the policy in force only decides for generated entries and the DN names none
+     */
+    public function assertDecides(?Dn $dn = null): void
+    {
+        if (!$this->isRefusing || GeneratedEntry::at($dn) !== null) {
+            return;
+        }
+
+        throw new OperationException(
+            'The access rules could not be read.',
+            ResultCode::UNAVAILABLE,
+        );
     }
 
     /**
@@ -163,7 +206,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         TokenInterface $token,
         Dn $dn,
     ): void {
-        $this->policy()->authorizeOperation(
+        $this->decidingPolicy($dn)->authorizeOperation(
             $operation,
             $token,
             $dn,
@@ -175,7 +218,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         Dn $dn,
         array $attributes,
     ): void {
-        $this->policy()->authorizeModify(
+        $this->decidingPolicy()->authorizeModify(
             $token,
             $dn,
             $attributes,
@@ -188,7 +231,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         string $attribute,
         AttributeAccess $access,
     ): void {
-        $this->policy()->authorizeAttribute(
+        $this->decidingPolicy()->authorizeAttribute(
             $token,
             $dn,
             $attribute,
@@ -201,7 +244,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         Dn $container,
         RelocationAccess $direction,
     ): void {
-        $this->policy()->authorizeRelocation(
+        $this->decidingPolicy()->authorizeRelocation(
             $token,
             $container,
             $direction,
@@ -213,7 +256,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         Dn $dn,
         string $controlOid,
     ): void {
-        $this->policy()->authorizeControl(
+        $this->decidingPolicy()->authorizeControl(
             $token,
             $dn,
             $controlOid,
@@ -224,7 +267,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         TokenInterface $token,
         string $oid,
     ): void {
-        $this->policy()->authorizeExtendedOperation(
+        $this->decidingPolicy()->authorizeExtendedOperation(
             $token,
             $oid,
         );
@@ -288,10 +331,21 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         TokenInterface $token,
         Entry $entry,
     ): bool {
-        return $this->policy()->isEntryVisible(
+        return $this->decidingPolicy()->isEntryVisible(
             $token,
             $entry,
         );
+    }
+
+    /**
+     * @throws OperationException when the policy cannot be read, or does not decide for the DN
+     */
+    private function decidingPolicy(?Dn $dn = null): AccessControlInterface
+    {
+        $policy = $this->policy();
+        $this->assertDecides($dn);
+
+        return $policy;
     }
 
     /**
@@ -310,7 +364,11 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
                 continue;
             }
 
-            $this->install($policy);
+            // The refresh that completes a replica's copy asks for another read.
+            if ($policy !== null) {
+                $this->install($policy);
+            }
+
             $this->readGeneration = $generation;
         }
 
@@ -324,5 +382,6 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         }
 
         $this->current = $policy;
+        $this->isRefusing = false;
     }
 }

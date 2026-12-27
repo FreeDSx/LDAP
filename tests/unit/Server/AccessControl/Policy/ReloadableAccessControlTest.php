@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
@@ -28,6 +30,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -38,6 +41,7 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
 
@@ -177,6 +181,22 @@ final class ReloadableAccessControlTest extends TestCase
 
         self::assertSame(
             [ResultCode::UNAVAILABLE, ResultCode::SUCCESS],
+            [$this->decide(), $this->decide()],
+        );
+    }
+
+    public function test_the_policy_in_force_is_kept_while_its_source_has_none_to_give(): void
+    {
+        $source = $this->createMock(AccessPolicySourceInterface::class);
+        $source
+            ->expects(self::once())
+            ->method('policy')
+            ->willReturn(null);
+        $before = $this->decide();
+        $this->subject->follow($source);
+
+        self::assertSame(
+            [$before, $before],
             [$this->decide(), $this->decide()],
         );
     }
@@ -365,6 +385,59 @@ final class ReloadableAccessControlTest extends TestCase
         self::assertFalse($this->subject->readScope(BindToken::fromDn('cn=user,dc=foo,dc=bar'))->isEveryEntryVisible());
     }
 
+    public function test_a_refusal_answers_unavailable_until_a_policy_is_installed(): void
+    {
+        $this->subject->refuse(self::allowing());
+        $refused = $this->decide();
+        $this->subject->replace(self::allowing());
+
+        self::assertSame(
+            [ResultCode::UNAVAILABLE, ResultCode::SUCCESS],
+            [$refused, $this->decide()],
+        );
+    }
+
+    public function test_a_refusal_still_decides_for_the_entries_the_server_generates(): void
+    {
+        $this->subject->refuse(new RuleBasedAccessControl(AclRules::fromEmpty(operations: [
+            OperationRule::allow(
+                Subject::anyone(),
+                new AnyTargetMatcher(),
+                OperationType::Search,
+            ),
+        ])));
+
+        self::assertSame(
+            [ResultCode::SUCCESS, ResultCode::UNAVAILABLE],
+            [
+                $this->decideSearch(GeneratedEntry::Monitor->value),
+                $this->decideSearch('cn=user,dc=foo,dc=bar'),
+            ],
+        );
+    }
+
+    public function test_a_refusal_ends_a_search_already_under_way(): void
+    {
+        $scope = $this->subject->readScope(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->subject->refuse(self::allowing());
+
+        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+
+        $scope->isEntryVisible(Entry::create('cn=other,dc=foo,dc=bar'));
+    }
+
+    public function test_the_settings_revision_changes_with_a_refusal(): void
+    {
+        $before = $this->subject->settingsRevision();
+
+        $this->subject->refuse(self::allowing());
+
+        self::assertSame(
+            $before + 1,
+            $this->subject->settingsRevision(),
+        );
+    }
+
     public function test_a_replacing_policy_receives_the_backend_set_earlier(): void
     {
         $backend = $this->createMock(ReadBackendInterface::class);
@@ -407,6 +480,21 @@ final class ReloadableAccessControlTest extends TestCase
                 ),
             ],
         ));
+    }
+
+    private function decideSearch(string $dn): int
+    {
+        try {
+            $this->subject->authorizeOperation(
+                OperationType::Search,
+                BindToken::fromDn('cn=user,dc=foo,dc=bar'),
+                new Dn($dn),
+            );
+        } catch (OperationException $e) {
+            return $e->getCode();
+        }
+
+        return ResultCode::SUCCESS;
     }
 
     private function decide(): int

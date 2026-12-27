@@ -37,4 +37,15 @@ readonly class SharedConfigAdoption
     {
         return $this->unadopted === [];
     }
+
+    public function isAdopted(Dn $dn): bool
+    {
+        foreach ($this->unadopted as $unadopted) {
+            if ($dn->isDescendantOf($unadopted)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
@@ -65,6 +66,7 @@ final class AccessControlReloaderTest extends TestCase
                 $this->storage,
                 new DirectReads(),
                 new AccessSection(),
+                new StoredAccessRules($this->storage),
             ),
         );
     }
@@ -163,6 +165,31 @@ final class AccessControlReloaderTest extends TestCase
                 $before,
                 $this->allowsTheOperation(),
                 $this->allowsTheOperation('cn=other,dc=foo,dc=bar'),
+            ],
+        );
+    }
+
+    public function test_a_refused_configuration_allows_nothing_until_one_is_installed(): void
+    {
+        $options = $this->allowing(self::USER);
+        $this->subject->install(
+            $options,
+            new AccessSettings(),
+        );
+        $before = $this->allowsTheOperation();
+        $this->subject->refuse($options);
+        $refused = $this->allowsTheOperation();
+        $this->subject->install(
+            $options,
+            new AccessSettings(),
+        );
+
+        self::assertSame(
+            [true, false, true],
+            [
+                $before,
+                $refused,
+                $this->allowsTheOperation(),
             ],
         );
     }

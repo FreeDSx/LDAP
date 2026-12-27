@@ -36,12 +36,16 @@ readonly class StoredAccessPolicy implements AccessPolicySourceInterface
         private AccessPolicyFactory $policies,
     ) {}
 
-    public function policy(): AccessControlInterface
+    public function policy(): ?AccessControlInterface
     {
-        return $this->policies->make(
-            $this->rules,
-            $this->schema,
-            $this->settings->current(),
-        );
+        $settings = $this->settings->current();
+
+        return $settings === null
+            ? null
+            : $this->policies->make(
+                $this->rules,
+                $this->schema,
+                $settings,
+            );
     }
 }

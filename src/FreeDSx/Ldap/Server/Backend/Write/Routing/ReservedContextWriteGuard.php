@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 /**
- * Keeps writes off a naming context the server owns, save a modify of an entry it seeds or one to a node or policy.
+ * Keeps writes off a naming context the server owns, save a modify of an entry it seeds or one the shared rules permit.
  *
  * @internal
  *
@@ -40,7 +40,7 @@ readonly class ReservedContextWriteGuard
     ) {}
 
     /**
-     * @param bool $isBulkLoad Whether content is being loaded, which holds no nodes or policies of the server.
+     * @param bool $isBulkLoad Whether content is being loaded, which holds no nodes, policies or rules of the server.
      *
      * @throws OperationException
      */

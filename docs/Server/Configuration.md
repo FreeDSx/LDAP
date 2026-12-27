@@ -73,6 +73,7 @@ LDAP Server Configuration
     * [Stored Search Limits](#stored-search-limits)
     * [Stored Entry Limits](#stored-entry-limits)
     * [Stored Access Settings](#stored-access-settings)
+    * [Stored Access Rules](#stored-access-rules)
     * [Stored Auth Settings](#stored-auth-settings)
     * [Stored Password Settings](#stored-password-settings)
     * [Stored Replication Settings](#stored-replication-settings)
@@ -1310,15 +1311,22 @@ Some settings are stored as entries beneath `cn=shared`. The first start stores 
 does. A stored value the server cannot read stops it from starting; repair it by replaying a modify with
 [setIgnoreStoredSettings](General-Usage.md#replaying-ldif-changelogs).
 
-The server owns two trees. `cn=shared` holds these settings, the [registered nodes](#registered-nodes) and the
-[default password policy](Password-Policy.md#the-default-policy), and a provider sends it to the nodes that
-[sync it](Replication.md#access-control). `cn=config` holds the manager and the system password policies, and stays with
-each server. Only the manager can read or change either tree, and only nodes and password policies can be added to or
-deleted from `cn=shared`. Nothing in them is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and
-nothing in them can be used within a linked attribute, except to
-[assign a password policy](Password-Policy.md#in-the-directory). A
-[replica](Replication.md#shared-configuration) receives `cn=shared` from its provider, serves its settings in place of
-its own initial settings, and refers a change to it there.
+The server owns two trees, which only the manager can read or change.
+
+`cn=shared` is sent to the nodes that [sync it](Replication.md#access-control), and holds:
+
+- These settings, which can be modified but not added or deleted
+- The [access rules](#stored-access-rules)
+- The [registered nodes](#registered-nodes)
+- The [password policies](Password-Policy.md#in-the-directory)
+
+`cn=config` stays with each server, and holds:
+
+- The [manager](Access-Control.md#manager)
+- The system password policies
+
+Nothing in them is [dumped](General-Usage.md#dumping-the-directory) without a base DN, and nothing in them can be used
+within a linked attribute, except to [assign a password policy](Password-Policy.md#in-the-directory).
 
 ### Initial Settings
 
@@ -1425,6 +1433,48 @@ administrator or the manager can add, rename, or move an entry to a DN named her
 
 **Note**: A replica that does not hold a group named here
 [refuses every account but the manager](Replication.md#credential-policy). Name only groups that every replica syncs.
+
+### Stored Access Rules
+
+Each rule of [who may do what](Access-Control.md) is an entry beneath `cn=access,cn=shared`, named by its `cn`. Only the
+manager can read or change them.
+
+```ldif
+dn: cn=help desk resets,cn=access,cn=shared
+objectClass: freeDSxAccessRule
+cn: help desk resets
+description: The help desk resets passwords for staff
+freeDSxRuleOrder: 100
+freeDSxRuleEffect: allow
+freeDSxSubjectGroup: cn=helpdesk,ou=groups,dc=example,dc=com
+freeDSxAccessRight: modify
+freeDSxAccessAttribute: userPassword
+freeDSxAccessSubtree: ou=people,dc=example,dc=com
+```
+
+| Attribute                       | Holds                                                                                         |
+|---------------------------------|-----------------------------------------------------------------------------------------------|
+| `freeDSxRuleOrder`              | Where the rule is checked, the lowest first. Required.                                        |
+| `freeDSxRuleEffect`             | `allow` or `deny`. Required.                                                                  |
+| `freeDSxSubjectIdentity`        | Who it is for: `anyone`, `anonymous`, `authenticated`, `self`, `administrators` or `replicas` |
+| `freeDSxSubjectUser`            | The DN of an entry it is for                                                                  |
+| `freeDSxSubjectUserSubtree`     | The DN of a subtree whose entries it is for                                                   |
+| `freeDSxSubjectGroup`           | The DN of a group whose members it is for                                                     |
+| `freeDSxSubjectMemberAttribute` | The attribute those groups list members in, `member` by default                               |
+| `freeDSxSubjectNode`            | The ID of a [registered node](#registered-nodes) it is for                                    |
+| `freeDSxAccessRight`            | A [right](Access-Control.md#rights) it allows or denies                                       |
+| `freeDSxAccessEntry`            | The DN of an entry it covers                                                                  |
+| `freeDSxAccessSubtree`          | The DN of a subtree it covers, its base included                                              |
+| `freeDSxAccessEveryEntry`       | `TRUE` to cover every entry                                                                   |
+| `freeDSxAccessAttribute`        | An attribute it covers, or `*` for every one                                                  |
+| `freeDSxAccessControlOid`       | A control it covers: relax rules, content sync, subtree delete or proxied authorization       |
+| `freeDSxAccessExtendedOid`      | An extended operation it covers: password policy state forwarding                             |
+
+See [Stored Rules](Access-Control.md#stored-rules) for the order rules are checked in, what each right needs, and what
+must be granted by name.
+
+A rule the server can't use is refused with `constraintViolation`, and a rule can't be renamed. A change applies to open
+connections too, from their next request, and is logged as `server.config.access_rule_changed`.
 
 ### Stored Auth Settings
 

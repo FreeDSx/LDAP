@@ -53,6 +53,21 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         );
     }
 
+    /**
+     * Answers open connections unavailable until readable access settings are installed.
+     */
+    public function refuse(ServerOptions $options): void
+    {
+        $this->accessControl->refuse(
+            $this->policies->make(
+                $options->getAclRules(),
+                $options->getSchema(),
+                new AccessSettings(),
+            ),
+            $this->sourceOf($options),
+        );
+    }
+
     public function revision(): int
     {
         return $this->accessControl->settingsRevision();

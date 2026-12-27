@@ -62,6 +62,25 @@ final readonly class OperationAuditor
         );
     }
 
+    public function recordAccessRuleChange(
+        string $rule,
+        LdapMessageRequest $message,
+        TokenInterface $token,
+    ): void {
+        $request = $message->getRequest();
+
+        $this->eventLogger->record(
+            ServerEvent::AccessRuleChanged,
+            [
+                EventContext::RULE => $rule,
+                EventContext::OPERATION => OperationType::fromRequest($request)?->value,
+                EventContext::TARGET => $this->writeTargetFor($request),
+            ],
+            subject: $token,
+            message: $message,
+        );
+    }
+
     public function recordCompareCompleted(
         LdapMessageRequest $message,
         bool $match,

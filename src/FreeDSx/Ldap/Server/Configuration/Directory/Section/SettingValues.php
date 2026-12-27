@@ -238,6 +238,28 @@ readonly class SettingValues
     }
 
     /**
+     * @throws InvalidArgumentException when the attribute holds more than one value
+     */
+    public function one(string $attribute): ?string
+    {
+        return $this->single(
+            $attribute,
+            'one value',
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function all(string $attribute): array
+    {
+        return array_values($this->entry->get(
+            $attribute,
+            strict: true,
+        )?->getValues() ?? []);
+    }
+
+    /**
      * @param non-empty-list<string> $words
      */
     private static function spelled(
@@ -305,17 +327,6 @@ readonly class SettingValues
             $attribute,
             $accepted,
         );
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function all(string $attribute): array
-    {
-        return array_values($this->entry->get(
-            $attribute,
-            strict: true,
-        )?->getValues() ?? []);
     }
 
     /**

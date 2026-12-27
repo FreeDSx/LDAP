@@ -26,7 +26,9 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 interface AccessPolicySourceInterface
 {
     /**
+     * The policy, or null while the one already held is to be kept.
+     *
      * @throws OperationException when the policy cannot be read
      */
-    public function policy(): AccessControlInterface;
+    public function policy(): ?AccessControlInterface;
 }

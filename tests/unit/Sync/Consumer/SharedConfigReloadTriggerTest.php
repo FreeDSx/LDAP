@@ -92,6 +92,22 @@ final class SharedConfigReloadTriggerTest extends TestCase
         );
     }
 
+    public function test_a_persisted_add_of_an_access_rule_reloads(): void
+    {
+        $this->subject->apply(
+            self::syncResult(
+                SyncStateControl::STATE_ADD,
+                'cn=a rule,' . ConfigDn::Access->value,
+            ),
+            self::persistSession(),
+        );
+
+        self::assertSame(
+            1,
+            $this->reloads->requests,
+        );
+    }
+
     public function test_a_persisted_change_to_a_node_does_not_reload(): void
     {
         $this->subject->apply(

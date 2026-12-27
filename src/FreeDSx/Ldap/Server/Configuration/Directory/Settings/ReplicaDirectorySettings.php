@@ -13,17 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\ReadAccessRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
-use FreeDSx\Ldap\Server\Logging\EventContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
@@ -41,6 +40,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         private ReadEntryInterface $storage,
         private ConfigSections $sections,
         private SharedSyncState $sync,
+        private StoredAccessRules $rules,
     ) {}
 
     /**
@@ -48,28 +48,47 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
      */
     public function servedOver(ServerOptions $options): ServedSettings
     {
+        $log = new NotAdoptedLog($options);
         // Without the provider's administrators it admits none, rather than those it was configured with itself.
-        $served = ServedSettings::ofOptions($options)->with(access: new AccessSettings());
+        $configured = ServedSettings::ofOptions($options)->with(access: new AccessSettings());
+        $adopted = $this->sync->isComplete()
+            ? $this->adoptedOver(
+                $configured,
+                $log,
+            )
+            : null;
 
-        if (!$this->sync->isComplete()) {
-            self::notAdopted(
-                $options,
-                ConfigDn::Shared->dn(),
-                SharedConfigNotAdoptedReason::Incomplete,
-            );
-
-            return $served->with(adoption: new SharedConfigAdoption(
-                [ConfigDn::Shared->dn()],
-                isCopyPartial: true,
-            ));
+        // A refresh that began during the read may have changed only some of what was read.
+        if ($adopted !== null && $this->sync->isComplete()) {
+            return $adopted;
         }
 
+        $log->record(
+            ConfigDn::Shared->dn(),
+            SharedConfigNotAdoptedReason::Incomplete,
+        );
+
+        return $configured->with(adoption: new SharedConfigAdoption(
+            [ConfigDn::Shared->dn()],
+            isCopyPartial: true,
+        ));
+    }
+
+    public function ownsAny(): bool
+    {
+        return $this->sections->all() !== [];
+    }
+
+    private function adoptedOver(
+        ServedSettings $served,
+        NotAdoptedLog $log,
+    ): ServedSettings {
         $unadopted = [];
 
         foreach ($this->sections->all() as $section) {
             $entry = $this->adoptable(
                 $section,
-                $options,
+                $log,
             );
 
             if ($entry === null) {
@@ -84,12 +103,35 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
             );
         }
 
-        return $served->with(adoption: new SharedConfigAdoption($unadopted));
+        $read = $this->adoptableRules($log);
+
+        if ($read === null) {
+            $unadopted[] = ConfigDn::Access->dn();
+        }
+
+        return $served->with(
+            access: $served->access->withRules(...$read->rules ?? []),
+            adoption: new SharedConfigAdoption($unadopted),
+        );
     }
 
-    public function ownsAny(): bool
+    private function adoptableRules(NotAdoptedLog $log): ?ReadAccessRules
     {
-        return $this->sections->all() !== [];
+        try {
+            $read = $this->rules->read();
+        } catch (UnreadableAccessRuleException $e) {
+            $log->record(
+                $e->dn,
+                SharedConfigNotAdoptedReason::Invalid,
+                $e,
+            );
+
+            return null;
+        }
+
+        $log->recordSkipped(...$read->skipped);
+
+        return $read;
     }
 
     /**
@@ -97,13 +139,12 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
      */
     private function adoptable(
         ConfigSectionInterface $section,
-        ServerOptions $options,
+        NotAdoptedLog $log,
     ): ?Entry {
         $entry = $this->storage->find($section->dn()->normalize());
 
         if ($entry === null) {
-            self::notAdopted(
-                $options,
+            $log->record(
                 $section->dn(),
                 SharedConfigNotAdoptedReason::Missing,
             );
@@ -114,8 +155,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         try {
             $section->assertValid($entry);
         } catch (InvalidArgumentException $e) {
-            self::notAdopted(
-                $options,
+            $log->record(
                 $section->dn(),
                 SharedConfigNotAdoptedReason::Invalid,
                 $e,
@@ -125,24 +165,5 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         }
 
         return $entry;
-    }
-
-    private static function notAdopted(
-        ServerOptions $options,
-        Dn $dn,
-        SharedConfigNotAdoptedReason $reason,
-        ?InvalidArgumentException $cause = null,
-    ): void {
-        (new EventLogger(
-            $options->getLogger(),
-            $options->getEventLogPolicy(),
-        ))->record(
-            ServerEvent::SharedConfigNotAdopted,
-            [
-                EventContext::DN => $dn->toString(),
-                EventContext::REASON => $reason->value,
-            ],
-            cause: $cause,
-        );
     }
 }

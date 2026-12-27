@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\InterruptedSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
@@ -31,6 +32,7 @@ use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationResumeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnadoptableSharedConfigurationScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnreadableAccessRuleScenario;
 
 /**
  * The shared configuration a replica syncs from its provider, and what it serves from it.
@@ -322,14 +324,19 @@ trait ReplicaSharedConfigurationTestsTrait
         );
     }
 
-    public function test_a_serving_replica_sent_a_section_it_cannot_adopt_becomes_unavailable_and_logs_why(): void
-    {
+    /**
+     * @param class-string $scenario
+     */
+    #[DataProvider('unadoptableProvider')]
+    public function test_a_serving_replica_sent_settings_it_cannot_adopt_becomes_unavailable_and_logs_why(
+        string $scenario,
+    ): void {
         $this->storeSharedConfiguration();
         $output = $this->createServerProcess(
             'tcp',
             [
                 ...static::runnerArgs(),
-                '--scripted-provider=' . UnadoptableSharedConfigurationScenario::class,
+                '--scripted-provider=' . $scenario,
                 '--keep-db',
                 '--log',
             ],
@@ -353,6 +360,15 @@ trait ReplicaSharedConfigurationTestsTrait
                 $this->pollUntil(fn(): bool => !$this->replicaServes()),
             ],
         );
+    }
+
+    /**
+     * @return iterable<string, array{class-string}>
+     */
+    public static function unadoptableProvider(): iterable
+    {
+        yield 'a section holding a value it does not accept' => [UnadoptableSharedConfigurationScenario::class];
+        yield 'an access rule denying a right it does not know' => [UnreadableAccessRuleScenario::class];
     }
 
     public function test_a_replica_restarted_after_a_cut_off_refresh_is_unavailable_until_one_completes(): void

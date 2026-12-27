@@ -5,6 +5,10 @@ Access Control
 * [Default Behavior](#default-behavior)
     * [Administrators](#administrators)
     * [Manager](#manager)
+* [Stored Rules](#stored-rules)
+    * [Order](#order)
+    * [Rights](#rights)
+    * [Granted Only by Name](#granted-only-by-name)
 * [Rule-Based Access Control](#rule-based-access-control)
     * [Rule Evaluation Order](#rule-evaluation-order)
     * [Default Effect](#default-effect)
@@ -37,7 +41,7 @@ Access control operates at four levels:
   [Extended Operation Rules](#extended-operation-rules).
 
 Rules are bundled in an `AclRules` object configured via `ServerOptions::setAclRules()`. See
-[Configuration](Configuration.md).
+[Configuration](Configuration.md). [Stored rules](#stored-rules) are evaluated before them.
 
 Bind, WhoAmI, and StartTLS are handled before access control and are always permitted.
 
@@ -178,6 +182,43 @@ Each server has its own manager, since cn=config is not replicated. On a read-on
 for reads and may change the replica's own configuration entries, its password included. Other writes are referred to
 the provider. A replica's offline replay may change its configuration entries too, which recovers its manager the same
 way.
+
+## Stored Rules
+
+Rules can be [stored in the directory](Configuration.md#stored-access-rules), where the manager adds and changes them
+while the server runs.
+
+### Order
+
+Stored rules are checked from the lowest `freeDSxRuleOrder` to the highest, and the first that matches decides. Among
+rules of the same order, a `deny` is checked before an `allow`. The rules set in PHP are checked after all of them.
+
+Each change applies on its own. When a change takes several rules, add the new denies first and delete the old ones
+last.
+
+### Rights
+
+A rule needs at least one right and someone it is for. What else it needs depends on its rights. Only the rights of one
+row can share a rule, and one that names attributes can only hold rights that take them:
+
+| Rights                                                           | Need                                                   |
+|------------------------------------------------------------------|--------------------------------------------------------|
+| `search`, `compare`, `add`, `modify`, `delete`, `rename`, `read` | Entries, and attributes for `add`, `modify` and `read` |
+| `moveIn`, `moveOut`                                              | Entries                                                |
+| `filter`, `readConfidential`                                     | Attributes, each one named for `readConfidential`      |
+| `control`                                                        | Entries and controls                                   |
+| `extended`                                                       | Extended operations                                    |
+
+An `allow` of `rename`, `moveIn` or `moveOut` needs a subtree or every entry.
+
+### Granted Only by Name
+
+- `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime` and
+  `freeDSxPasswordPolicy`.
+- An `allow` of every entry leaves out `cn=monitor`.
+- A password or account status grant doesn't reach an [administrator's](#administrators) entry, unless the rule covers
+  it with `freeDSxAccessEntry` or is for `administrators` or `self`.
+- A rule reaches a registered node only through `replicas` or `freeDSxSubjectNode`.
 
 ## Rule-Based Access Control
 
