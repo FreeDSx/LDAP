@@ -17,12 +17,11 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
- * A Swoole worker holds every client's memory in one process and can reach the memory limit first.
+ * A process that clients share holds all of their memory and can reach the memory limit first.
  *
  * @internal
  *
@@ -41,7 +40,7 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
 
     public function warnings(): array
     {
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole)) {
+        if (!$this->options->getRunnerConfig()->sharesProcess()) {
             return [];
         }
 

@@ -25,9 +25,10 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Swoole\Coroutine;
@@ -40,7 +41,7 @@ use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\CallbackRunn
 use function count;
 use function microtime;
 
-final class SwooleBackgroundTasksTest extends TestCase
+final class SpawnedBackgroundTasksTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
@@ -61,7 +62,7 @@ final class SwooleBackgroundTasksTest extends TestCase
      */
     private array $instances = [];
 
-    private ?SwooleBackgroundTasks $subject = null;
+    private ?SpawnedBackgroundTasks $subject = null;
 
     /**
      * Set once the task has run more often than any test needs, when it is stopped to end a test that would loop.
@@ -117,10 +118,12 @@ final class SwooleBackgroundTasksTest extends TestCase
             [true, false],
             [
                 $this->tasksRunning(static function (): void {})->hasTasks(),
-                (new SwooleBackgroundTasks(
+                (new SpawnedBackgroundTasks(
                     [],
                     [],
                     $this->restartPolicy(),
+                    new CoroutineTaskSpawner(),
+                    $this->sleeper,
                 ))->hasTasks(),
             ],
         );
@@ -352,7 +355,7 @@ final class SwooleBackgroundTasksTest extends TestCase
     public function test_a_stop_while_an_instance_is_built_keeps_it_from_running(): void
     {
         $runs = 0;
-        $subject = new SwooleBackgroundTasks(
+        $subject = new SpawnedBackgroundTasks(
             periodicTasks: [],
             longLivedTasks: [
                 new LongLivedTask(
@@ -367,8 +370,9 @@ final class SwooleBackgroundTasksTest extends TestCase
                 ),
             ],
             restartPolicy: $this->restartPolicy(),
+            spawner: new CoroutineTaskSpawner(),
+            sleeper: $this->sleeper,
             lifecycle: $this->lifecycle(),
-            restartSleeper: $this->sleeper,
             clock: $this->clock,
         );
 
@@ -416,7 +420,7 @@ final class SwooleBackgroundTasksTest extends TestCase
     public function test_a_periodic_task_that_throws_is_logged_but_not_counted(): void
     {
         $subject = null;
-        $subject = new SwooleBackgroundTasks(
+        $subject = new SpawnedBackgroundTasks(
             periodicTasks: [
                 new PeriodicTask(
                     'test-periodic',
@@ -429,6 +433,8 @@ final class SwooleBackgroundTasksTest extends TestCase
             ],
             longLivedTasks: [],
             restartPolicy: $this->restartPolicy(),
+            spawner: new CoroutineTaskSpawner(),
+            sleeper: new CoroutineStoppableSleeper(),
             lifecycle: $this->lifecycle(),
         );
 
@@ -448,10 +454,51 @@ final class SwooleBackgroundTasksTest extends TestCase
         );
     }
 
+    public function test_a_periodic_task_that_throws_runs_again_after_its_interval(): void
+    {
+        $subject = null;
+        $runs = 0;
+        $subject = new SpawnedBackgroundTasks(
+            periodicTasks: [
+                new PeriodicTask(
+                    'test-periodic',
+                    5.0,
+                    static function () use (&$subject, &$runs): void {
+                        $runs++;
+                        if ($runs === 3) {
+                            $subject?->stop();
+                        }
+                        if ($runs > self::MAX_RUNS) {
+                            Coroutine::suspend();
+                        }
+                        throw new RuntimeException('Task failure.');
+                    },
+                ),
+            ],
+            longLivedTasks: [],
+            restartPolicy: $this->restartPolicy(),
+            spawner: new CoroutineTaskSpawner(),
+            sleeper: $this->sleeper,
+            lifecycle: $this->lifecycle(),
+        );
+
+        Coroutine\run(static function () use ($subject): void {
+            $subject->start();
+        });
+
+        self::assertSame(
+            [3, [5.0, 5.0, 5.0]],
+            [
+                $runs,
+                $this->sleeper->durations,
+            ],
+        );
+    }
+
     public function test_a_stop_ends_a_periodic_wait_without_running_the_task_again(): void
     {
         $runs = 0;
-        $subject = new SwooleBackgroundTasks(
+        $subject = new SpawnedBackgroundTasks(
             periodicTasks: [
                 new PeriodicTask(
                     'test-periodic',
@@ -463,6 +510,8 @@ final class SwooleBackgroundTasksTest extends TestCase
             ],
             longLivedTasks: [],
             restartPolicy: $this->restartPolicy(),
+            spawner: new CoroutineTaskSpawner(),
+            sleeper: new CoroutineStoppableSleeper(),
             lifecycle: $this->lifecycle(),
         );
         $started = microtime(true);
@@ -491,8 +540,8 @@ final class SwooleBackgroundTasksTest extends TestCase
     private function tasksRunning(
         Closure $run,
         ?StoppableSleeperInterface $sleeper = null,
-    ): SwooleBackgroundTasks {
-        $this->subject = new SwooleBackgroundTasks(
+    ): SpawnedBackgroundTasks {
+        $this->subject = new SpawnedBackgroundTasks(
             periodicTasks: [],
             longLivedTasks: [
                 new LongLivedTask(
@@ -501,8 +550,9 @@ final class SwooleBackgroundTasksTest extends TestCase
                 ),
             ],
             restartPolicy: $this->restartPolicy(),
+            spawner: new CoroutineTaskSpawner(),
+            sleeper: $sleeper ?? $this->sleeper,
             lifecycle: $this->lifecycle(),
-            restartSleeper: $sleeper ?? $this->sleeper,
             clock: $this->clock,
         );
 
@@ -554,7 +604,7 @@ final class SwooleBackgroundTasksTest extends TestCase
         );
     }
 
-    private function start(SwooleBackgroundTasks $subject): void
+    private function start(SpawnedBackgroundTasks $subject): void
     {
         Coroutine\run(static function () use ($subject): void {
             $subject->start();

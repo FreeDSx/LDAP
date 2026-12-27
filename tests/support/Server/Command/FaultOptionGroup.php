@@ -10,6 +10,9 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -163,11 +166,9 @@ final class FaultOptionGroup implements OptionGroupInterface
         ServerOptions $options,
         int $failAccept,
     ): FailingAcceptSocketServerFactory {
-        $runnerConfig = $options->getRunnerConfig();
-
         return new FailingAcceptSocketServerFactory(
             network: $options->getNetworkConfig(),
-            runner: $runnerConfig->getMode(),
+            runtime: $this->runtime($options),
             eventLogger: $this->eventLogger($options),
             reusePort: $this->reusesPort($options),
             failingAccepts: $failAccept,
@@ -180,11 +181,19 @@ final class FaultOptionGroup implements OptionGroupInterface
     ): FailingBindSocketServerFactory {
         return new FailingBindSocketServerFactory(
             network: $options->getNetworkConfig(),
-            runner: $options->getRunnerConfig()->getMode(),
+            runtime: $this->runtime($options),
             eventLogger: $this->eventLogger($options),
             reusePort: $this->reusesPort($options),
             faultFile: $faultFile,
         );
+    }
+
+    private function runtime(ServerOptions $options): SocketRuntimeInterface
+    {
+        return match ($options->getRunnerConfig()->getMode()) {
+            RunnerMode::Pcntl => new PcntlSocketRuntime(),
+            RunnerMode::Swoole => new SwooleSocketRuntime(),
+        };
     }
 
     private function eventLogger(ServerOptions $options): EventLogger

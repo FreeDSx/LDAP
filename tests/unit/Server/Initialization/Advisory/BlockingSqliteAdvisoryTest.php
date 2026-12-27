@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
@@ -33,8 +32,7 @@ final class BlockingSqliteAdvisoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::forStorage(PdoConfig::forSqlite('/var/lib/ldap.sqlite'))
-            ->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $this->options = TestServerOptions::forStorage(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
         $this->subject = new BlockingSqliteAdvisory($this->options);
     }
 
@@ -46,16 +44,6 @@ final class BlockingSqliteAdvisoryTest extends TestCase
 
         self::assertEquals(
             [InitializationWarning::concurrencyLimited(ConcurrencyLimitReason::StorageBlocksWorker)],
-            $this->subject->warnings(),
-        );
-    }
-
-    public function test_it_does_not_warn_for_the_forking_runner(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forPcntl());
-
-        self::assertSame(
-            [],
             $this->subject->warnings(),
         );
     }

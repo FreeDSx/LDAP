@@ -40,7 +40,6 @@ use FreeDSx\Ldap\Server\Proxy\ProxyBindResetMiddleware;
 use FreeDSx\Ldap\Server\Proxy\ProxyRequestForwarder;
 use FreeDSx\Ldap\Server\Proxy\ProxyRequestPipeline;
 use FreeDSx\Ldap\Server\Proxy\ProxyUpstreamSession;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Socket\SocketInterface;
 
@@ -102,7 +101,8 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
             authenticator: new ProxyAuthenticator(
                 session: $container->get(ProxyUpstreamSession::class),
                 asksUpstreamIdentity: $container->get(ServerListenerOptionsInterface::class)
-                    ->isRunnerMode(RunnerMode::Swoole),
+                    ->getRunnerConfig()
+                    ->sharesProcess(),
             ),
             eventLogger: $container->get(EventLogger::class),
         );

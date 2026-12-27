@@ -19,19 +19,16 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Socket\Io\BlockingIo;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
-use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
-use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 use FreeDSx\Socket\Transport;
 
 readonly class SocketServerFactory
 {
     public function __construct(
         private NetworkConfig $network,
-        private RunnerMode $runner,
+        private SocketRuntimeInterface $runtime,
         private EventLogger $eventLogger = new EventLogger(null),
         private bool $reusePort = false,
     ) {}
@@ -56,15 +53,11 @@ readonly class SocketServerFactory
             $this->removeExistingSocketIfNeeded($resource);
         }
 
-        $writeTimeoutEnforcer = $this->runner === RunnerMode::Swoole
-            ? new SwooleTimerEnforcer()
-            : new BlockingSelectEnforcer();
-
         $socketServerOptions = (new SocketServerOptions())
             ->setTransport(Transport::from($this->network->getTransport()))
             ->setIdleTimeout($this->network->getIdleTimeout())
             ->setWriteTimeout($this->network->getWriteTimeout())
-            ->setIo(new BlockingIo($writeTimeoutEnforcer))
+            ->setIo($this->runtime->io())
             ->setUseSsl($this->network->isUseSsl() && !$this->isTlsHandshakeDeferred())
             ->setSslCert($this->network->getSslCert())
             ->setSslCertKey($this->network->getSslCertKey())
@@ -72,8 +65,7 @@ readonly class SocketServerFactory
             ->setSslCryptoMethod($this->network->getMinTlsVersion()->toServerCryptoMethod())
             ->setSslCiphers($this->network->getSslCiphers())
             ->setSslValidateCert($this->network->isSslValidateCert())
-            // Swoole does not support populating the peer certificate. Asking for one breaks StartTLS.
-            ->setSslCapturePeerCert($this->runner !== RunnerMode::Swoole)
+            ->setSslCapturePeerCert($this->runtime->capturesPeerCertificates())
             ->setSslCaCert($this->network->getSslCaCert())
             ->setTimeoutHandshake($this->network->getSslHandshakeTimeout())
             ->setReusePort($this->reusePort)

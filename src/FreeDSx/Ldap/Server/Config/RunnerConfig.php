@@ -71,6 +71,14 @@ final class RunnerConfig
     }
 
     /**
+     * Whether one process serves many clients rather than each client having its own.
+     */
+    public function sharesProcess(): bool
+    {
+        return $this->mode->sharesProcess();
+    }
+
+    /**
      * Worker processes the Swoole runner accepts on, or 0 for one per available CPU up to 16.
      */
     public function getWorkers(): int

@@ -95,6 +95,17 @@ final class RunnerConfigTest extends TestCase
         );
     }
 
+    public function test_only_a_coroutine_runner_has_clients_share_a_process(): void
+    {
+        self::assertSame(
+            [false, true],
+            [
+                RunnerConfig::forPcntl()->sharesProcess(),
+                RunnerConfig::forSwoole()->sharesProcess(),
+            ],
+        );
+    }
+
     public function test_it_rejects_a_negative_worker_count_from_the_constructor(): void
     {
         $this->expectException(InvalidArgumentException::class);

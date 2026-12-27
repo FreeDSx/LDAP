@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated;
 
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -217,23 +216,18 @@ class ServerMonitorHandler implements ServerProtocolHandlerInterface
     }
 
     /**
-     * The in-flight gauge is only meaningful under the single-process Swoole runner.
+     * The in-flight gauge is only meaningful where clients share a process.
      *
      * @param array<string, int> $inProgress
      * @return list<string>
      */
     private function operationsInProgress(array $inProgress): array
     {
-        if (!$this->isCoroutineRunner()) {
+        if (!$this->options->getRunnerConfig()->sharesProcess()) {
             return [];
         }
 
         return $this->formatCounts($inProgress);
-    }
-
-    private function isCoroutineRunner(): bool
-    {
-        return $this->options->isRunnerMode(RunnerMode::Swoole);
     }
 
     /**

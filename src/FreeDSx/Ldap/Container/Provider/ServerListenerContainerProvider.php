@@ -21,10 +21,10 @@ use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
@@ -44,11 +44,7 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\MemoryHeadroomRequirement;
-use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\CoroutineStartupTaskRunner;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
@@ -64,24 +60,38 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Metrics\Rollup\StoredMetricsDeltas;
-use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
-use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
-use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\PcntlRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\PcntlStorageRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\SwooleStorageRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\SwooleRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoff;
@@ -92,11 +102,8 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
-
-use function posix_getpid;
 
 /**
  * Registers the listener services shared by every server type: the socket, runner, reload, and metrics.
@@ -114,9 +121,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // A background task that ran a minute before it ended counts as healthy rather than crash-looping.
             RestartPolicy::class => fn(): RestartPolicy => $this->makeRestartPolicy(earlyEndMilliseconds: 60_000),
             TaskProcesses::class => $this->makeTaskProcesses(...),
+            PeriodicTasks::class => static fn(): PeriodicTasks => new PeriodicTasks(),
+            LongLivedTasks::class => static fn(): LongLivedTasks => new LongLivedTasks(),
+            ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
-            SleeperInterface::class => $this->makeSleeper(...),
-            StartupTaskRunnerInterface::class => $this->makeStartupTaskRunner(...),
+            RuntimeInterface::class => $this->makeRuntime(...),
+            SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
+            StorageRuntimeInterface::class => $this->makeStorageRuntime(...),
+            SleeperInterface::class => static fn(Container $c): SleeperInterface => $c->get(RuntimeInterface::class)
+                ->sleeper(),
+            StartupTaskRunnerInterface::class => static fn(Container $c): StartupTaskRunnerInterface => $c
+                ->get(RuntimeInterface::class)
+                ->startupTaskRunner(),
             ServedSettingsReader::class => static fn(Container $c): ServedSettingsReader => new ServedSettingsReader(
                 $c->get(ListenerContributorInterface::class)->directorySettings(),
                 $c->get(StartupTaskRunnerInterface::class),
@@ -126,13 +142,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(ServerListenerOptionsInterface::class)->getNetworkConfig(),
             ),
             ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
-            // Resolved first in the process that owns the server, before it forks.
-            OwnerReloadRequester::class => static fn(): OwnerReloadRequester => new OwnerReloadRequester(
-                posix_getpid(),
-            ),
-            WorkerReloadRequester::class => static fn(): WorkerReloadRequester => new WorkerReloadRequester(
-                new SwooleProcessControl(),
-            ),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
                 $c->get(SystemResources::class),
@@ -149,7 +158,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ServerRunnerInterface::class => $this->makeServerRunner(...),
             ServerInitialization::class => $this->makeServerInitialization(...),
-            MetricsStoreInterface::class => $this->makeMetricsStore(...),
+            MetricsStoreInterface::class => static fn(Container $c): MetricsStoreInterface => $c
+                ->get(RuntimeInterface::class)
+                ->metricsStore(),
             StoredMetricsRecorder::class => static fn(Container $c): StoredMetricsRecorder => new StoredMetricsRecorder(
                 $c->get(MetricsStoreInterface::class),
             ),
@@ -206,77 +217,127 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
         return new SocketServerFactory(
             $options->getNetworkConfig(),
-            $options->getRunnerConfig()->getMode(),
+            $container->get(SocketRuntimeInterface::class),
             $this->makeEventLogger($options),
             $container->get(WorkerLimit::class)->workers() > 1,
         );
     }
 
-    /**
-     * The runner-appropriate sleeper: a coroutine-aware sleeper under Swoole, else a blocking one.
-     */
-    private function makeSleeper(Container $container): SleeperInterface
+    private function makeRuntime(Container $container): RuntimeInterface
     {
-        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
-            ? new CoroutineSleeper()
-            : new BlockingSleeper();
+        return match ($this->runnerMode($container)) {
+            RunnerMode::Pcntl => new PcntlRuntime(),
+            RunnerMode::Swoole => new SwooleRuntime(),
+        };
     }
 
-    /**
-     * The process that handles the reload signal: the Swoole worker itself, or the PCNTL process that forks children.
-     */
-    private function makeReloadRequester(Container $container): ReloadRequesterInterface
+    private function makeSocketRuntime(Container $container): SocketRuntimeInterface
     {
-        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
-            ? $container->get(WorkerReloadRequester::class)
-            : $container->get(OwnerReloadRequester::class);
+        return match ($this->runnerMode($container)) {
+            RunnerMode::Pcntl => new PcntlSocketRuntime(),
+            RunnerMode::Swoole => new SwooleSocketRuntime(),
+        };
     }
 
-    /**
-     * A Swoole runner reaches storage only from a coroutine, so its startup tasks run inside one.
-     */
-    private function makeStartupTaskRunner(Container $container): StartupTaskRunnerInterface
+    private function makeStorageRuntime(Container $container): StorageRuntimeInterface
     {
-        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
-            ? new CoroutineStartupTaskRunner()
-            : new BlockingStartupTaskRunner();
+        return match ($this->runnerMode($container)) {
+            RunnerMode::Pcntl => new PcntlStorageRuntime(),
+            RunnerMode::Swoole => new SwooleStorageRuntime(),
+        };
     }
 
     private function makeServerRunner(Container $container): ServerRunnerInterface
     {
-        $options = $container->get(ServerListenerOptionsInterface::class);
-        $metricsRecorder = $container->get(MetricsRecorderInterface::class);
+        return match ($this->runnerMode($container)) {
+            RunnerMode::Pcntl => $this->makePcntlServerRunner($container),
+            RunnerMode::Swoole => $this->makeSwooleServerRunner($container),
+        };
+    }
 
-        if ($options->isRunnerMode(RunnerMode::Swoole)) {
-            $workers = $container->get(WorkerLimit::class)->workers();
-            $workerFactory = new WorkerFactory(
-                configuration: $this->makeRunnerConfiguration($container),
-                socketServerFactory: $container->get(SocketServerFactory::class),
-                metricsRecorder: $metricsRecorder,
-                backgroundTasks: $container->get(BackgroundTasksInterface::class),
-                monitorMetrics: $options->isMonitorEnabled()
-                    ? $container->get(StoredMetricsRecorder::class)
-                    : null,
-            );
+    private function runnerMode(Container $container): RunnerMode
+    {
+        return $container->get(ServerListenerOptionsInterface::class)
+            ->getRunnerConfig()
+            ->getMode();
+    }
 
-            return $workers > 1
-                ? $this->makePooledServerRunner(
-                    $container,
-                    $workerFactory,
-                    $workers,
-                )
-                : new SwooleServerRunner($workerFactory);
-        }
-
+    private function makePcntlServerRunner(Container $container): PcntlServerRunner
+    {
         return new PcntlServerRunner(
             configuration: $this->makeRunnerConfiguration($container),
             socketServerFactory: $container->get(SocketServerFactory::class),
             childForker: $container->get(ChildForker::class),
             metrics: $container->get(MetricsRelay::class),
             resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
-            backgroundTasks: $container->get(BackgroundTasksInterface::class),
+            backgroundTasks: $this->makePcntlBackgroundTasks($container),
             capacity: $container->get(ConnectionCapacity::class),
-            metricsRecorder: $metricsRecorder,
+            metricsRecorder: $container->get(MetricsRecorderInterface::class),
+        );
+    }
+
+    private function makeSwooleServerRunner(Container $container): ServerRunnerInterface
+    {
+        $configuration = $this->makeRunnerConfiguration($container);
+        $workers = $container->get(WorkerLimit::class)->workers();
+        $backgroundTasks = $this->makeSpawnedBackgroundTasks(
+            $container,
+            new CoroutineTaskSpawner(),
+        );
+        $workerFactory = new WorkerFactory(
+            configuration: $configuration,
+            socketServerFactory: $container->get(SocketServerFactory::class),
+            metricsRecorder: $container->get(MetricsRecorderInterface::class),
+            backgroundTasks: $backgroundTasks,
+            monitorMetrics: $container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()
+                ? $container->get(StoredMetricsRecorder::class)
+                : null,
+        );
+
+        return $workers > 1
+            ? $this->makePooledServerRunner(
+                $container,
+                $workerFactory,
+                $workers,
+                withTaskProcess: $backgroundTasks->hasTasks(),
+            )
+            : new SwooleServerRunner($workerFactory);
+    }
+
+    private function makePcntlBackgroundTasks(Container $container): BackgroundTasksInterface
+    {
+        $processes = $container->get(TaskProcesses::class);
+        $lifecycle = $container->get(TaskLifecycle::class);
+
+        return new PcntlBackgroundTasks(
+            $processes,
+            new PeriodicTaskRunner(
+                $processes,
+                $container->get(PeriodicTasks::class)->tasks,
+                $lifecycle,
+            ),
+            new LongLivedTaskRunner(
+                processes: $processes,
+                tasks: $container->get(LongLivedTasks::class)->tasks,
+                restartPolicy: $container->get(RestartPolicy::class),
+                lifecycle: $lifecycle,
+                clock: $container->get(ClockInterface::class),
+            ),
+        );
+    }
+
+    private function makeSpawnedBackgroundTasks(
+        Container $container,
+        TaskSpawnerInterface $spawner,
+    ): BackgroundTasksInterface {
+        return new SpawnedBackgroundTasks(
+            periodicTasks: $container->get(PeriodicTasks::class)->tasks,
+            longLivedTasks: $container->get(LongLivedTasks::class)->tasks,
+            restartPolicy: $container->get(RestartPolicy::class),
+            spawner: $spawner,
+            sleeper: $container->get(RuntimeInterface::class)->stoppableSleeper(),
+            lifecycle: $container->get(TaskLifecycle::class),
+            clock: $container->get(ClockInterface::class),
         );
     }
 
@@ -292,7 +353,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             resources: $container->get(SystemResources::class),
             bytes: $options->getRunnerConfig()->getMemoryLimit(),
             processes: $workers > 1 ? $workers + 1 : 1,
-            isProcessPerConnection: $options->isRunnerMode(RunnerMode::Pcntl),
+            isProcessPerConnection: !$options->getRunnerConfig()->sharesProcess(),
         );
     }
 
@@ -303,9 +364,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         Container $container,
         WorkerFactory $workerFactory,
         int $workers,
+        bool $withTaskProcess,
     ): PooledServerRunner {
         $options = $container->get(ServerListenerOptionsInterface::class);
-        $withTaskProcess = $container->get(BackgroundTasksInterface::class)->hasTasks();
         $processes = $withTaskProcess
             ? $workers + 1
             : $workers;
@@ -363,10 +424,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $contributor = $container->get(ListenerContributorInterface::class);
 
         $listenerChecks = new ConfigurationChecks(
-            [
-                new RunnerExtensionsRequirement($options),
-                new SwooleClientCertificatesRequirement($options),
-            ],
+            $container->get(RuntimeInterface::class)->requirements($options),
             $this->makeListenerAdvisories($container),
             [
                 new ServerMemoryLimitAdvisory(
@@ -491,6 +549,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function reloadSharedInstances(Container $container): array
     {
         $shared = [
+            // Kept since a reload never changes the runner.
+            RuntimeInterface::class => $container->get(RuntimeInterface::class),
             MetricsRecorderInterface::class => $container->get(MetricsRecorderInterface::class),
             MetricsSnapshotProvider::class => $container->get(MetricsSnapshotProvider::class),
             // Carried so a reload keeps the one store, which under Swoole is a table shared by every worker.
@@ -503,7 +563,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // Kept since the running processes were given their memory at startup.
             ServerMemory::class => $container->get(ServerMemory::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
-            ReloadRequesterInterface::class => $this->makeReloadRequester($container),
+            ReloadRequesterInterface::class => $container->get(RuntimeInterface::class)->reloadRequester(),
         ];
 
         $metricsRollup = $this->makeMetricsRollup($container);
@@ -521,7 +581,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         $options = $container->get(ServerListenerOptionsInterface::class);
 
-        if (!$options->isMonitorEnabled() || $options->isRunnerMode(RunnerMode::Swoole)) {
+        if (!$options->isMonitorEnabled() || $options->getRunnerConfig()->sharesProcess()) {
             return null;
         }
 
@@ -537,17 +597,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * Under Swoole the values live in a table every worker shares, which must exist before the pool forks.
-     */
-    private function makeMetricsStore(Container $container): MetricsStoreInterface
-    {
-        return $container->get(ServerListenerOptionsInterface::class)->isRunnerMode(RunnerMode::Swoole)
-            ? new SwooleTableMetricsStore()
-            : new ArrayMetricsStore();
-    }
-
-    /**
-     * Only a forked task's metrics need sending on, since a Swoole worker records into the table cn=monitor reads.
+     * Only a forked task has metrics to send on to the process that publishes them.
      */
     private function makeMetricsFlush(Container $container): MetricsFlushInterface
     {
@@ -624,17 +674,14 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * The snapshot source for cn=monitor: the live shared-table recorder under Swoole, or the parent-published file
-     * under the forking PCNTL runner.
+     * The snapshot source for cn=monitor: the live recorder in a shared process, or the file a forking parent publishes.
      */
     private function makeMetricsSnapshotProvider(Container $container): MetricsSnapshotProvider
     {
         $options = $container->get(ServerListenerOptionsInterface::class);
 
-        if (!$options->isRunnerMode(RunnerMode::Swoole)) {
-            return new FileSnapshotProvider($container->get(SnapshotFile::class));
-        }
-
-        return $container->get(StoredMetricsRecorder::class);
+        return $options->getRunnerConfig()->sharesProcess()
+            ? $container->get(StoredMetricsRecorder::class)
+            : new FileSnapshotProvider($container->get(SnapshotFile::class));
     }
 }

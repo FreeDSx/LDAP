@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -28,7 +27,7 @@ final class SwooleClientCertificatesRequirementTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $this->options = TestServerOptions::defaults();
         $this->subject = new SwooleClientCertificatesRequirement($this->options);
     }
 
@@ -44,18 +43,6 @@ final class SwooleClientCertificatesRequirementTest extends TestCase
 
     public function test_the_swoole_runner_is_met_without_client_certificates(): void
     {
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertMet();
-    }
-
-    public function test_the_pcntl_runner_is_met_with_client_certificates(): void
-    {
-        $this->options
-            ->setRunnerConfig(RunnerConfig::forPcntl())
-            ->getNetworkConfig()
-            ->setSslValidateCert(true);
-
         $this->expectNotToPerformAssertions();
 
         $this->subject->assertMet();

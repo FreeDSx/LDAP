@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -34,10 +33,7 @@ readonly class CoroutineSafeStorageRequirement implements RequirementInterface
     {
         $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole) || !$storageConfig instanceof PdoConfig) {
-            return;
-        }
-        if ($storageConfig->isMultiProcessSafe()) {
+        if (!$storageConfig instanceof PdoConfig || $storageConfig->isMultiProcessSafe()) {
             return;
         }
 

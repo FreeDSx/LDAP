@@ -147,14 +147,11 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BackoffSleeper;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingStoppableSleeper;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
-use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
@@ -168,7 +165,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageServices;
-use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
@@ -179,9 +175,7 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CompleteSharedConfigRequirement;
-use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\InMemoryIndexesRequirement;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ManagerPasswordRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaCheckpointRequirement;
@@ -262,23 +256,15 @@ use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
-use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTasks;
 use FreeDSx\Ldap\Server\System\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerReloadRequester;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
@@ -559,8 +545,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ServerProtocolFactory::class => $this->makeServerProtocolFactory(...),
             ServerProtocolFactoryInterface::class => static fn(Container $c): ServerProtocolFactoryInterface => $c->get(ServerProtocolFactory::class),
             ServerProtocolHandlerFactory::class => $this->makeServerProtocolHandlerFactory(...),
-            ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
-            BackgroundTasksInterface::class => $this->makeBackgroundTasks(...),
+            PeriodicTasks::class => $this->makePeriodicTasks(...),
             LongLivedTasks::class => $this->makeLongLivedTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
             DirectoryPreparationInterface::class => $this->makeDirectoryPreparation(...),
@@ -1290,13 +1275,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ServerProtocolHandlerFactory($container->get(ServerOptions::class));
     }
 
-    private function makeBackgroundTasks(Container $container): BackgroundTasksInterface
-    {
-        return $container->get(ServerOptions::class)->isRunnerMode(RunnerMode::Swoole)
-            ? $this->makeSwooleBackgroundTasks($container)
-            : $this->makePcntlBackgroundTasks($container);
-    }
-
     private function makeListenerContributor(Container $container): ListenerContributorInterface
     {
         // The concrete keys a reloaded generation resolves its aliases through; each reads and writes by its own schema.
@@ -1328,6 +1306,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         }
 
         $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
+
+        // Kept since a reload never changes the runner.
+        $instances[StorageRuntimeInterface::class] = $container->get(StorageRuntimeInterface::class);
 
         // Kept so a reload never moves the scope a replica's data sync is checked against, as the sync keeps its own.
         if ($container->get(ServerOptions::class)->getConsumerConfig() !== null) {
@@ -1386,7 +1367,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
         $advisories = [
-            new BlockingSqliteAdvisory($options),
+            ...$container->get(StorageRuntimeInterface::class)->checks($options)->startupAdvisories(),
             new CleartextPasswordStorageAdvisory($options->getPasswordConfig()->getStorage()),
             new CredentialHashFloorAdvisory(
                 $options->getPasswordConfig()->getStorage(),
@@ -1451,8 +1432,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(CredentialHashFloor::class),
             ),
             new ReplicaStorageRequirement($options),
-            new ForkSafeStorageRequirement($options),
-            new CoroutineSafeStorageRequirement($options),
+            ...$container->get(StorageRuntimeInterface::class)->checks($options)->requirements(),
         ];
 
         if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
@@ -1505,7 +1485,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return RetentionSweeper::isSweepable(
             $journal,
-            $options->isRunnerMode(RunnerMode::Swoole),
+            $options->getRunnerConfig()->sharesProcess(),
         )
             ? $journal
             : null;
@@ -1532,61 +1512,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private function makeSwooleBackgroundTasks(Container $container): SwooleBackgroundTasks
+    private function makePeriodicTasks(Container $container): PeriodicTasks
     {
-        $periodicTasks = [];
-        $sweeper = $this->makeRetentionSweeper($container);
-        if ($sweeper !== null) {
-            $periodicTasks[] = new PeriodicTask(
-                RetentionSweeper::TASK_NAME,
-                RetentionSweeper::DEFAULT_INTERVAL_SECONDS,
-                static function () use ($sweeper): void {
-                    $sweeper->sweep();
-                },
-            );
+        if ($this->sweepableJournal($container) === null) {
+            return new PeriodicTasks();
         }
 
-        return new SwooleBackgroundTasks(
-            periodicTasks: $periodicTasks,
-            longLivedTasks: $container->get(LongLivedTasks::class)->tasks,
-            restartPolicy: $container->get(RestartPolicy::class),
-            lifecycle: $container->get(TaskLifecycle::class),
-            clock: $container->get(ClockInterface::class),
-        );
-    }
-
-    private function makePcntlBackgroundTasks(Container $container): PcntlBackgroundTasks
-    {
-        $periodicTasks = [];
-
-        if ($this->sweepableJournal($container) !== null) {
-            $periodicTasks[] = new PeriodicTask(
+        return new PeriodicTasks([
+            new PeriodicTask(
                 RetentionSweeper::TASK_NAME,
                 RetentionSweeper::DEFAULT_INTERVAL_SECONDS,
                 function () use ($container): void {
                     $this->makeRetentionSweeper($container)?->sweep();
                 },
-            );
-        }
-
-        $processes = $container->get(TaskProcesses::class);
-        $lifecycle = $container->get(TaskLifecycle::class);
-
-        return new PcntlBackgroundTasks(
-            $processes,
-            new PeriodicTaskRunner(
-                $processes,
-                $periodicTasks,
-                $lifecycle,
             ),
-            new LongLivedTaskRunner(
-                processes: $processes,
-                tasks: $container->get(LongLivedTasks::class)->tasks,
-                restartPolicy: $container->get(RestartPolicy::class),
-                lifecycle: $lifecycle,
-                clock: $container->get(ClockInterface::class),
-            ),
-        );
+        ]);
     }
 
     /**
@@ -1600,13 +1540,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             return new LongLivedTasks();
         }
 
-        // Under PCNTL each task's process owns its shutdown signals, where under Swoole the runner stops the task.
-        $hostManagedShutdown = $options->isRunnerMode(RunnerMode::Swoole);
+        // The runner stops a task that shares its process, while a forked task handles its own shutdown signals.
+        $hostManagedShutdown = $options->getRunnerConfig()->sharesProcess();
 
-        // Under PCNTL the owner is resolved here, since the task's own process is the owner's child that signals it.
-        $reloads = $hostManagedShutdown
-            ? $container->get(WorkerReloadRequester::class)
-            : $container->get(OwnerReloadRequester::class);
+        // Resolved here since a forked task runs in a child of the process that reloads.
+        $reloads = $container->get(RuntimeInterface::class)->reloadRequester();
 
         return new LongLivedTasks([
             new LongLivedTask(
@@ -1638,7 +1576,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * @param bool $hostManagedShutdown true under Swoole (the runner calls stop()), false under PCNTL (the forked child owns its signals)
+     * @param bool $hostManagedShutdown true in a shared process (the runner calls stop()), false when forked (the child owns its signals)
      */
     private function makeForwardWorker(
         Container $container,
@@ -1665,7 +1603,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $options->getLogger(),
         );
 
-        $sleeper = $this->makeTaskSleeper($options);
+        $sleeper = $this->makeTaskSleeper($container);
 
         return new PasswordPolicyForwardWorker(
             $forwarder,
@@ -1689,7 +1627,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * @param bool $hostManagedShutdown true under Swoole (the runner calls stop()), false under PCNTL (the forked child owns its signals)
+     * @param bool $hostManagedShutdown true in a shared process (the runner calls stop()), false when forked (the child owns its signals)
      */
     private function makeReplicaDaemon(
         Container $container,
@@ -1759,7 +1697,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             backoff: $this->makeBackoffSleeper(
                 $config,
-                $this->makeTaskSleeper($options),
+                $this->makeTaskSleeper($container),
             ),
             status: new ReplicaStatusTracker(
                 $container->get(MetricsRecorderInterface::class),
@@ -1776,7 +1714,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     /**
      * The replica's sync of cn=shared, apart from its data sync so neither one's failure holds up the other.
      *
-     * @param bool $hostManagedShutdown true under Swoole, false under PCNTL (as for the data sync)
+     * @param bool $hostManagedShutdown true in a shared process, false when forked (as for the data sync)
      * @param ReloadRequesterInterface $reloads Asks the server to adopt the sections the sync stores.
      */
     private function makeSharedConfigDaemon(
@@ -1820,7 +1758,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ),
             backoff: $this->makeBackoffSleeper(
                 $config,
-                $this->makeTaskSleeper($options),
+                $this->makeTaskSleeper($container),
             ),
             status: new ReplicaStatusTracker(
                 $container->get(MetricsRecorderInterface::class),
@@ -1913,10 +1851,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     /**
      * A sleeper of the task's own, since stopping the task must wake only its sleeps and not a request's.
      */
-    private function makeTaskSleeper(ServerOptions $options): StoppableSleeperInterface
+    private function makeTaskSleeper(Container $container): StoppableSleeperInterface
     {
-        return $options->isRunnerMode(RunnerMode::Swoole)
-            ? new CoroutineStoppableSleeper()
-            : new BlockingStoppableSleeper();
+        return $container->get(RuntimeInterface::class)->stoppableSleeper();
     }
 }

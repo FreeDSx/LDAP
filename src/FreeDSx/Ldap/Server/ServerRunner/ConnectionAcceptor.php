@@ -11,33 +11,28 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
+namespace FreeDSx\Ldap\Server\ServerRunner;
 
 use Closure;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
-use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
-use FreeDSx\Ldap\Server\ServerRunner\AcceptBackoff;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Socket\Exception\AcceptException;
 use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\SocketServerInterface;
-use Swoole\Coroutine;
-use Swoole\Coroutine\WaitGroup;
 use Throwable;
 
 /**
- * Accepts clients on a bound socket, handling each in its own coroutine, and drains them on shutdown.
+ * Accepts clients on a bound socket, handling each in its own task, and drains them on shutdown.
  *
  * @internal
  *
@@ -65,24 +60,22 @@ class ConnectionAcceptor
      */
     private array $activeHandlers = [];
 
-    private readonly WaitGroup $waitGroup;
-
     private readonly AcceptBackoff $acceptBackoff;
 
     /**
      * @param bool $isTlsHandshakeDeferred Whether each connection negotiates TLS itself rather than the listener.
+     * @param StoppableSleeperInterface $sleeper Stopped once the last client of a drain has closed.
      * @param ?BackgroundTasksInterface $backgroundTasks Ticked between accepts; null when this process runs none.
      */
     public function __construct(
-        private ServerProtocolFactoryInterface $serverProtocolFactory,
-        private ServerListenerOptionsInterface $options,
-        private EventLogger $events,
+        private ServedConfiguration $configuration,
         private readonly bool $isTlsHandshakeDeferred,
-        private readonly ConnectionSlots $connectionSlots,
+        private readonly ConnectionSlotsInterface $connectionSlots,
+        private readonly TaskSpawnerInterface $spawner,
+        private readonly StoppableSleeperInterface $sleeper,
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ?BackgroundTasksInterface $backgroundTasks = null,
     ) {
-        $this->waitGroup = new WaitGroup();
         $this->acceptBackoff = new AcceptBackoff();
     }
 
@@ -92,28 +85,28 @@ class ConnectionAcceptor
     public function accept(SocketServerInterface $server): void
     {
         $this->server = $server;
-        $this->events->record(ServerEvent::ServerStarted);
+        $this->configuration->record(ServerEvent::ServerStarted);
         $this->metricsRecorder->record(new ServerObservation(
             ServerTransition::Started,
             time(),
         ));
-        $this->options->getOnServerReady()?->__invoke();
+        $this->configuration->notifyReady();
 
         do {
             $this->backgroundTasks?->tick();
 
             try {
-                $socket = $this->server->accept($this->options->getNetworkConfig()->getSocketAcceptTimeout());
+                $socket = $this->server->accept($this->configuration->acceptTimeout());
             } catch (AcceptException $e) {
-                // Sleeping lets the connection coroutines run and release descriptors.
-                Coroutine::sleep($this->acceptBackoff->failed(
+                // Sleeping lets the connection tasks run and release descriptors.
+                $this->sleeper->sleep($this->acceptBackoff->failed(
                     $e,
-                    $this->events,
+                    $this->configuration->events(),
                 ));
 
                 continue;
             } catch (Throwable $e) {
-                $this->events->record(
+                $this->configuration->record(
                     ServerEvent::ServerAcceptFailed,
                     cause: $e,
                 );
@@ -124,11 +117,11 @@ class ConnectionAcceptor
             if ($socket === null) {
                 continue;
             }
-            $this->acceptBackoff->accepted($this->events);
+            $this->acceptBackoff->accepted($this->configuration->events());
 
             // A shutdown that began while accepting may already be draining
             if ($this->isShuttingDown) {
-                $this->events->record(
+                $this->configuration->record(
                     ServerEvent::ClientRejected,
                     [EventContext::REASON => 'shutting_down'] + ConnectionContext::forSocket($socket)->toLogContext(),
                 );
@@ -144,11 +137,11 @@ class ConnectionAcceptor
                 continue;
             }
 
-            $this->handleInCoroutine($socket);
+            $this->handleInTask($socket);
         } while (!$this->isShuttingDown);
 
         if (!$this->isRetired) {
-            $this->events->record(ServerEvent::ShutdownDraining);
+            $this->configuration->record(ServerEvent::ShutdownDraining);
         }
     }
 
@@ -192,23 +185,18 @@ class ConnectionAcceptor
     /**
      * Adopts a reloaded configuration, which subsequent connections are accepted and handled under.
      */
-    public function useConfiguration(
-        ServerListenerOptionsInterface $options,
-        ServerProtocolFactoryInterface $serverProtocolFactory,
-        EventLogger $events,
-    ): void {
-        $this->options = $options;
-        $this->serverProtocolFactory = $serverProtocolFactory;
-        $this->events = $events;
+    public function useConfiguration(ServedConfiguration $configuration): void
+    {
+        $this->configuration = $configuration;
     }
 
     private function acquireConnectionSlot(SocketInterface $socket): bool
     {
-        $maxConnections = $this->options->getNetworkConfig()->getMaxConnections();
+        $maxConnections = $this->configuration->maxConnections();
         if ($this->connectionSlots->tryAcquire($maxConnections)) {
             return true;
         }
-        $this->events->record(
+        $this->configuration->record(
             ServerEvent::ClientRejected,
             [
                 EventContext::REASON => 'connection_limit',
@@ -219,12 +207,13 @@ class ConnectionAcceptor
         return false;
     }
 
-    private function handleInCoroutine(SocketInterface $socket): void
+    private function handleInTask(SocketInterface $socket): void
     {
-        $this->waitGroup->add();
-        Coroutine::create(function () use ($socket): void {
-            $socketId = spl_object_id($socket);
-            $this->activeSockets[$socketId] = $socket;
+        $socketId = spl_object_id($socket);
+        // A task may start only later, and a shutdown before then still has to close its socket.
+        $this->activeSockets[$socketId] = $socket;
+
+        $this->spawner->spawn(function () use ($socket, $socketId): void {
             $this->metricsRecorder->record(ConnectionObservation::Opened);
 
             try {
@@ -235,7 +224,7 @@ class ConnectionAcceptor
 
                 $this->connectionSlots->release();
                 $this->metricsRecorder->record(ConnectionObservation::Closed);
-                $this->waitGroup->done();
+                $this->endDrainOnceEmpty();
             }
         });
     }
@@ -249,7 +238,7 @@ class ConnectionAcceptor
             connId: $socketId,
         );
         $context = $connection->toLogContext();
-        $this->events->record(
+        $this->configuration->record(
             ServerEvent::ClientConnected,
             $context,
         );
@@ -258,8 +247,12 @@ class ConnectionAcceptor
             if (!$this->encryptConnectionIfDeferred($socket, $context)) {
                 return;
             }
+            // A session that starts once a shutdown has begun would never be told to end.
+            if ($this->isShuttingDown) {
+                return;
+            }
 
-            $handler = $this->serverProtocolFactory->make(
+            $handler = $this->configuration->makeHandler(
                 $socket,
                 $connection,
             );
@@ -270,13 +263,13 @@ class ConnectionAcceptor
                 $this->metricsRecorder->record($closeReason);
             }
         } catch (Throwable $e) {
-            $this->events->record(
+            $this->configuration->record(
                 ServerEvent::ClientError,
                 $context,
                 cause: $e,
             );
         } finally {
-            $this->events->record(
+            $this->configuration->record(
                 ServerEvent::ClientClosed,
                 $context,
             );
@@ -285,7 +278,7 @@ class ConnectionAcceptor
     }
 
     /**
-     * Runs in the connection's own coroutine, so a slow or silent handshake never holds up the accept loop.
+     * Runs in the connection's own task, so a slow or silent handshake never holds up the accept loop.
      *
      * @param array<string, int|string> $context
      */
@@ -300,7 +293,7 @@ class ConnectionAcceptor
         try {
             $socket->encrypt(true);
         } catch (Throwable $e) {
-            $this->events->record(
+            $this->configuration->record(
                 ServerEvent::ClientTlsFailed,
                 $context,
                 cause: $e,
@@ -319,9 +312,10 @@ class ConnectionAcceptor
     {
         $this->isShuttingDown = true;
         $this->server->close();
+        // Every session is told first since a timeout of zero closes the connections at once.
+        $this->endSessions($endSession);
         // A client that stopped reading holds up its own session's end, never the drain timer or the other sessions.
         $this->startDrainTimeout();
-        $this->endSessions($endSession);
     }
 
     /**
@@ -330,11 +324,11 @@ class ConnectionAcceptor
     private function endSessions(Closure $endSession): void
     {
         foreach ($this->activeHandlers as $handler) {
-            Coroutine::create(function () use ($handler, $endSession): void {
+            $this->spawner->spawn(function () use ($handler, $endSession): void {
                 try {
                     $endSession($handler);
                 } catch (Throwable $e) {
-                    $this->events->record(
+                    $this->configuration->record(
                         ServerEvent::ClientNotifyFailed,
                         cause: $e,
                     );
@@ -345,25 +339,38 @@ class ConnectionAcceptor
 
     private function startDrainTimeout(): void
     {
-        Coroutine::create(function (): void {
-            if (empty($this->activeSockets)) {
+        $this->spawner->spawn(function (): void {
+            if ($this->activeSockets === []) {
                 return;
             }
 
-            $allClosed = $this->waitGroup->wait((float) $this->options->getNetworkConfig()->getShutdownTimeout());
-            if ($allClosed) {
-                return;
-            }
-            // A retire is no shutdown, and the event that retired the worker already reports its sessions ending.
-            if (!$this->isRetired) {
-                $this->events->record(
-                    ServerEvent::ShutdownForced,
-                    ['active_connections' => count($this->activeSockets)],
-                );
-            }
-            foreach ($this->activeSockets as $socket) {
-                $socket->close();
-            }
+            $this->sleeper->sleep($this->configuration->shutdownTimeout());
+            $this->closeLingering();
         });
+    }
+
+    private function closeLingering(): void
+    {
+        if ($this->activeSockets === []) {
+            return;
+        }
+
+        // A retire is no shutdown, and the event that retired the worker already reports its sessions ending.
+        if (!$this->isRetired) {
+            $this->configuration->record(
+                ServerEvent::ShutdownForced,
+                ['active_connections' => count($this->activeSockets)],
+            );
+        }
+        foreach ($this->activeSockets as $socket) {
+            $socket->close();
+        }
+    }
+
+    private function endDrainOnceEmpty(): void
+    {
+        if ($this->isShuttingDown && $this->activeSockets === []) {
+            $this->sleeper->stop();
+        }
     }
 }

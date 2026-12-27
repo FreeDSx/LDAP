@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -31,10 +30,6 @@ readonly class SwooleClientCertificatesRequirement implements RequirementInterfa
 
     public function assertMet(): void
     {
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole)) {
-            return;
-        }
-
         if ($this->options->getNetworkConfig()->isSslValidateCert()) {
             throw new RuntimeException(
                 'The Swoole runner cannot verify client certificates. Unset sslValidateCert or use the PCNTL runner.',

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionSlotsInterface;
 use Swoole\Atomic\Long;
 
 use function sprintf;
@@ -25,7 +26,7 @@ use function sprintf;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ConnectionSlots
+class ConnectionSlots implements ConnectionSlotsInterface
 {
     private readonly Long $total;
 
@@ -53,8 +54,6 @@ class ConnectionSlots
     }
 
     /**
-     * Takes a slot unless the limit is already reached; a limit of zero or less is no limit.
-     *
      * Adds first and backs out when over.
      */
     public function tryAcquire(int $maxConnections): bool

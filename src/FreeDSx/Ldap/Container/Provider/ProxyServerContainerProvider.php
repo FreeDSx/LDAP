@@ -25,17 +25,8 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PcntlBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\PeriodicTaskRunner;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\TaskProcesses;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SwooleBackgroundTasks;
-use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
-use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 
 /**
  * Registers the forwarding-proxy services.
@@ -48,7 +39,6 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
     {
         return [
             ServerProtocolFactoryInterface::class => $this->makeProtocolFactory(...),
-            BackgroundTasksInterface::class => $this->makeBackgroundTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
             DirectoryPreparationInterface::class => static fn(): DirectoryPreparationInterface
                 => new NoDirectoryPreparation(),
@@ -83,38 +73,5 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
     private function makeProtocolFactory(Container $container): ServerProtocolFactoryInterface
     {
         return new ServerProtocolFactory($container);
-    }
-
-    private function makeBackgroundTasks(Container $container): BackgroundTasksInterface
-    {
-        $options = $container->get(ProxyServerOptions::class);
-        $lifecycle = $container->get(TaskLifecycle::class);
-        $restartPolicy = $container->get(RestartPolicy::class);
-
-        if ($options->isRunnerMode(RunnerMode::Swoole)) {
-            return new SwooleBackgroundTasks(
-                [],
-                [],
-                $restartPolicy,
-                $lifecycle,
-            );
-        }
-
-        $processes = $container->get(TaskProcesses::class);
-
-        return new PcntlBackgroundTasks(
-            $processes,
-            new PeriodicTaskRunner(
-                $processes,
-                [],
-                $lifecycle,
-            ),
-            new LongLivedTaskRunner(
-                $processes,
-                [],
-                $restartPolicy,
-                $lifecycle,
-            ),
-        );
     }
 }

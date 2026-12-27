@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
@@ -30,7 +29,7 @@ final class CoroutineSafeStorageRequirementTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::sqlite()->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $this->options = TestServerOptions::sqlite();
         $this->subject = new CoroutineSafeStorageRequirement($this->options);
     }
 
@@ -54,15 +53,6 @@ final class CoroutineSafeStorageRequirementTest extends TestCase
     public function test_in_memory_storage_is_met_under_swoole(): void
     {
         $this->options->getDatabaseConfig()->setStorageConfig(new InMemoryStorageConfig());
-
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertMet();
-    }
-
-    public function test_an_in_memory_sqlite_database_is_left_to_the_forking_runner_check(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forPcntl());
 
         $this->expectNotToPerformAssertions();
 
