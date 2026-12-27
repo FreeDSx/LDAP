@@ -18,12 +18,12 @@ use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AdminLimitExceededException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
@@ -641,7 +641,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->willReturn(null);
         $this->accessControl
             ->expects(self::never())
-            ->method('authorizeOperation');
+            ->method('authorizeModify');
         $token = BindToken::fromDn('cn=other,dc=foo,dc=bar');
         $token->markMustChangePassword();
 
@@ -665,7 +665,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->method('get')
             ->willReturn($this->userEntry);
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -952,7 +952,7 @@ final class PasswordModifyServiceTest extends TestCase
                 ResultCode::OTHER,
             ));
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1024,7 +1024,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->method('resolve')
             ->willThrowException(new AdminLimitExceededException('Administrative limit exceeded.'));
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1070,7 +1070,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->method('get')
             ->willThrowException(new StorageIoException('Reading the entry failed.'));
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1096,7 +1096,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->method('get')
             ->willThrowException(new StorageIoException('Reading the entry failed.'));
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1167,7 +1167,7 @@ final class PasswordModifyServiceTest extends TestCase
             ->method('resolve')
             ->willReturn(null);
         $this->accessControl
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->willThrowException(new OperationException(
                 'Access denied.',
                 ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1194,11 +1194,11 @@ final class PasswordModifyServiceTest extends TestCase
             ->willReturn(null);
         $this->accessControl
             ->expects(self::once())
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->with(
-                OperationType::PasswordModify,
                 $this->userToken,
                 self::callback(static fn(Dn $dn): bool => $dn->toString() === ''),
+                ['userPassword'],
             );
 
         $this->expectException(OperationException::class);
@@ -1339,6 +1339,7 @@ final class PasswordModifyServiceTest extends TestCase
                 $this->accessControl,
                 self::reservedContexts(),
                 $changeGuard,
+                $this->fromContainer(AttributeTypeSpelling::class),
             ),
             new NodeRotationAuthorizer(
                 $this->createMock(ReadEntryInterface::class),

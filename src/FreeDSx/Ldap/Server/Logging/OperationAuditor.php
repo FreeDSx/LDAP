@@ -176,6 +176,7 @@ final readonly class OperationAuditor
         $this->eventLogger->record(
             ServerEvent::PasswordModifySuccess,
             [
+                EventContext::OPERATION => OperationType::classify($message->getRequest())->value,
                 EventContext::TARGET => [EventContext::DN => $targetDn->toString()],
             ],
             subject: $token,
@@ -199,7 +200,7 @@ final readonly class OperationAuditor
             return;
         }
 
-        $context = [];
+        $context = [EventContext::OPERATION => OperationType::classify($message->getRequest())->value];
 
         if ($targetDn !== null) {
             $context[EventContext::TARGET] = [EventContext::DN => $targetDn->toString()];

@@ -65,10 +65,6 @@ readonly class CompiledGrant
             AccessRight::Compare => $this->operation(OperationType::Compare),
             AccessRight::Delete => $this->operation(OperationType::Delete),
             AccessRight::Rename => $this->operation(OperationType::ModifyDn),
-            AccessRight::PasswordModify => $this->operation(
-                OperationType::PasswordModify,
-                reachesCredentials: true,
-            ),
             AccessRight::Add => $this->add(),
             AccessRight::Modify => $this->attributes->modify(),
             AccessRight::Read => $this->attributes->read(),
@@ -88,18 +84,13 @@ readonly class CompiledGrant
     /**
      * @return list<OperationRule>
      */
-    private function operation(
-        OperationType $operation,
-        bool $reachesCredentials = false,
-    ): array {
+    private function operation(OperationType $operation): array
+    {
         return array_map(
             fn(AccessTarget $target): OperationRule => new OperationRule(
                 $this->rule->effect,
                 $this->subject,
-                $this->entries->forOperation(
-                    $target,
-                    $reachesCredentials,
-                ),
+                $this->entries->forOperation($target),
                 [$operation],
             ),
             $this->rule->scope->targets,

@@ -19,7 +19,13 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
@@ -55,18 +61,7 @@ final class TargetAuthorizerTest extends TestCase
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->names = $this->createMock(BindNameResolverInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
-        $this->subject = new TargetAuthorizer(
-            new TargetLookup(
-                $this->backend,
-                $this->names,
-            ),
-            $this->accessControl,
-            new ReservedContextWriteGuard(
-                NamingContextRegistry::forServer(),
-                new SeededEntries([new ManagerEntry()]),
-            ),
-            $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
-        );
+        $this->subject = $this->authorizerWith(SchemaResource::Core->load());
     }
 
     public function test_a_request_naming_no_one_targets_the_requesters_own_entry(): void
@@ -96,6 +91,81 @@ final class TargetAuthorizerTest extends TestCase
         );
     }
 
+    public function test_the_change_is_authorized_by_the_name_the_schema_gives_the_password(): void
+    {
+        $this->names
+            ->method('resolve')
+            ->willReturn(self::user());
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeModify')
+            ->with(
+                self::anything(),
+                self::anything(),
+                ['password'],
+            );
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeAttribute')
+            ->with(
+                self::anything(),
+                self::anything(),
+                'password',
+                AttributeAccess::Modify,
+            );
+        $renamed = (new Schema())->addAttributeType(new AttributeType(
+            AttributeTypeOid::OID_USER_PASSWORD,
+            [
+                'password',
+                'userPassword',
+            ],
+        ));
+
+        $this->authorizerWith(SchemaResource::Core->load()->merge($renamed))->authorize(
+            new PasswordModifyRequest(
+                self::USER_DN,
+                null,
+                'new-secret',
+            ),
+            BindToken::fromDn('cn=admin,dc=foo,dc=bar'),
+        );
+    }
+
+    public function test_the_change_is_authorized_as_a_modify_of_the_password(): void
+    {
+        $token = BindToken::fromDn('cn=admin,dc=foo,dc=bar');
+        $isTheUser = self::callback(static fn(Dn $dn): bool => $dn->toString() === self::USER_DN);
+        $this->names
+            ->method('resolve')
+            ->willReturn(self::user());
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeModify')
+            ->with(
+                $token,
+                $isTheUser,
+                ['userPassword'],
+            );
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeAttribute')
+            ->with(
+                $token,
+                $isTheUser,
+                'userPassword',
+                AttributeAccess::Modify,
+            );
+
+        $this->subject->authorize(
+            new PasswordModifyRequest(
+                self::USER_DN,
+                null,
+                'new-secret',
+            ),
+            $token,
+        );
+    }
+
     public function test_a_session_that_must_change_its_password_is_refused_before_any_authorization(): void
     {
         $this->names
@@ -103,7 +173,7 @@ final class TargetAuthorizerTest extends TestCase
             ->willReturn(self::user());
         $this->accessControl
             ->expects(self::never())
-            ->method('authorizeOperation');
+            ->method('authorizeModify');
         $token = BindToken::fromDn('cn=other,dc=foo,dc=bar');
         $token->markMustChangePassword();
 
@@ -127,11 +197,11 @@ final class TargetAuthorizerTest extends TestCase
             ->willReturn(null);
         $this->accessControl
             ->expects(self::once())
-            ->method('authorizeOperation')
+            ->method('authorizeModify')
             ->with(
                 self::anything(),
-                self::anything(),
                 new Dn(''),
+                ['userPassword'],
             );
 
         $this->expectException(OperationException::class);
@@ -170,6 +240,23 @@ final class TargetAuthorizerTest extends TestCase
                 'new-secret',
             ),
             ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
+        );
+    }
+
+    private function authorizerWith(Schema $schema): TargetAuthorizer
+    {
+        return new TargetAuthorizer(
+            new TargetLookup(
+                $this->backend,
+                $this->names,
+            ),
+            $this->accessControl,
+            new ReservedContextWriteGuard(
+                NamingContextRegistry::forServer(),
+                new SeededEntries([new ManagerEntry()]),
+            ),
+            $this->fromConnectionScope(PasswordPolicyChangeGuard::class),
+            new AttributeTypeSpelling($schema),
         );
     }
 

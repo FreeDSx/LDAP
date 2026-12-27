@@ -127,10 +127,6 @@ final class AccessRuleCompilerTest extends TestCase
             AccessRight::Rename,
             OperationType::ModifyDn,
         ];
-        yield 'password modify' => [
-            AccessRight::PasswordModify,
-            OperationType::PasswordModify,
-        ];
     }
 
     public function test_an_entry_target_does_not_reach_the_entries_beneath_it(): void
@@ -237,8 +233,8 @@ final class AccessRuleCompilerTest extends TestCase
         ));
     }
 
-    #[DataProvider('passwordModifyDenyProvider')]
-    public function test_a_deny_of_modifying_the_password_leaves_the_password_modify_operation_able_to_write_it(
+    #[DataProvider('passwordDenyProvider')]
+    public function test_a_deny_of_modifying_the_password_reaches_ones_own(
         string $attribute,
     ): void {
         $this->person = new Dn(self::HELPDESK);
@@ -252,7 +248,7 @@ final class AccessRuleCompilerTest extends TestCase
         );
 
         self::assertFalse($this->mayModify('userPassword'));
-        self::assertTrue($this->mayWrite(
+        self::assertFalse($this->mayWrite(
             'userPassword',
             AttributeAccess::Modify,
         ));
@@ -261,7 +257,7 @@ final class AccessRuleCompilerTest extends TestCase
     /**
      * @return iterable<string, array{string}>
      */
-    public static function passwordModifyDenyProvider(): iterable
+    public static function passwordDenyProvider(): iterable
     {
         yield 'by name' => ['userPassword'];
         yield 'with every attribute' => [AccessScope::EVERY_ATTRIBUTE];
@@ -574,28 +570,18 @@ final class AccessRuleCompilerTest extends TestCase
 
     public function test_a_password_grant_over_a_subtree_does_not_reach_an_administrators_entry(): void
     {
-        $this->serve(
-            self::allow(new AccessScope(
-                [AccessRight::PasswordModify],
-                [AccessTarget::subtree(self::PEOPLE)],
-            )),
-            self::allow(self::people(
-                AccessRight::Modify,
-                'userPassword',
-                'cn',
-            )),
-        );
+        $this->serve(self::allow(self::people(
+            AccessRight::Modify,
+            'userPassword',
+            'cn',
+        )));
 
-        self::assertSame(
-            [OperationType::PasswordModify],
-            $this->operationsOn($this->person),
-        );
         self::assertTrue($this->mayModify('userPassword'));
+        self::assertTrue($this->mayWrite(
+            'userPassword',
+            AttributeAccess::Modify,
+        ));
 
-        self::assertSame(
-            [],
-            $this->operationsOn($this->administrator),
-        );
         $this->person = $this->administrator;
         self::assertFalse($this->mayModify('userPassword'));
         self::assertFalse($this->mayWrite(
@@ -608,33 +594,32 @@ final class AccessRuleCompilerTest extends TestCase
     public function test_a_password_grant_does_not_reach_an_administrator_named_by_a_group(): void
     {
         $this->administrators = new AccessSettings(administratorGroups: ['cn=admins,dc=foo,dc=bar']);
-        $this->serve(self::allow(new AccessScope(
-            [AccessRight::PasswordModify],
-            [AccessTarget::subtree(self::PEOPLE)],
+        $this->serve(self::allow(self::people(
+            AccessRight::Modify,
+            'userPassword',
         )));
         $this->useDirectoryWithStaffGroup();
 
-        self::assertSame(
-            [OperationType::PasswordModify],
-            $this->operationsOn($this->person),
-        );
-        self::assertSame(
-            [],
-            $this->operationsOn($this->administrator),
-        );
+        self::assertTrue($this->mayModify('userPassword'));
+
+        $this->person = $this->administrator;
+        self::assertFalse($this->mayModify('userPassword'));
     }
 
     public function test_a_password_grant_naming_an_administrators_entry_reaches_it(): void
     {
         $this->serve(self::allow(new AccessScope(
-            [AccessRight::PasswordModify],
+            [AccessRight::Modify],
             [AccessTarget::entry(self::ADMINISTRATOR)],
+            ['userPassword'],
         )));
+        $this->person = $this->administrator;
 
-        self::assertSame(
-            [OperationType::PasswordModify],
-            $this->operationsOn($this->administrator),
-        );
+        self::assertTrue($this->mayModify('userPassword'));
+        self::assertTrue($this->mayWrite(
+            'userPassword',
+            AttributeAccess::Modify,
+        ));
     }
 
     #[DataProvider('ownPasswordSubjectProvider')]
@@ -642,18 +627,20 @@ final class AccessRuleCompilerTest extends TestCase
         AccessSubjectKind $kind,
     ): void {
         $this->serve(self::allow(
-            new AccessScope(
-                [AccessRight::PasswordModify],
-                [AccessTarget::subtree(self::PEOPLE)],
+            self::people(
+                AccessRight::Modify,
+                'userPassword',
             ),
             AccessSubject::identity($kind),
         ));
         $this->token = BindToken::fromDn(self::ADMINISTRATOR);
+        $this->person = $this->administrator;
 
-        self::assertSame(
-            [OperationType::PasswordModify],
-            $this->operationsOn($this->administrator),
-        );
+        self::assertTrue($this->mayModify('userPassword'));
+        self::assertTrue($this->mayWrite(
+            'userPassword',
+            AttributeAccess::Modify,
+        ));
     }
 
     /**

@@ -24,9 +24,6 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 
-use function array_diff;
-use function array_values;
-
 /**
  * Turns what a stored rule says of attributes for one subject into the rules the server evaluates.
  *
@@ -158,11 +155,6 @@ readonly class AttributeGrant
         $isWrite = $access !== AttributeAccess::Read;
         $rules = [];
 
-        // The Password Modify operation has a right of its own.
-        $keptFromDeny = !$this->rule->isAllow() && $access === AttributeAccess::Modify
-            ? [$this->attributes->password]
-            : [];
-
         foreach ($this->rule->scope->targets as $target) {
             if ($this->attributes->isEvery) {
                 $rules[] = new AttributeRule(
@@ -171,14 +163,11 @@ readonly class AttributeGrant
                     $this->entries->named($target),
                     [],
                     $access,
-                    exceptAttributes: [
-                        ...$this->protectedFromAllow(),
-                        ...$keptFromDeny,
-                    ],
+                    exceptAttributes: $this->protectedFromAllow(),
                 );
             }
 
-            foreach ($this->namedParts(...$keptFromDeny) as [$names, $reachesCredentials]) {
+            foreach ($this->namedParts() as [$names, $reachesCredentials]) {
                 $rules[] = new AttributeRule(
                     $this->rule->effect,
                     $this->subject,
@@ -197,19 +186,15 @@ readonly class AttributeGrant
     /**
      * @return list<array{non-empty-list<string>, bool}>
      */
-    private function namedParts(string ...$without): array
+    private function namedParts(): array
     {
-        $protected = array_values(array_diff(
-            $this->attributes->protected,
-            $without,
-        ));
         $parts = [];
 
         if ($this->attributes->ordinary !== []) {
             $parts[] = [$this->attributes->ordinary, false];
         }
-        if ($protected !== []) {
-            $parts[] = [$protected, true];
+        if ($this->attributes->protected !== []) {
+            $parts[] = [$this->attributes->protected, true];
         }
 
         return $parts;

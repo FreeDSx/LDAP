@@ -78,8 +78,8 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 
 | Event                                     | Level   | Fires when                                                |
 |-------------------------------------------|---------|-----------------------------------------------------------|
-| `ldap.password_modify.success`            | info    | Password modify completes                                 |
-| `ldap.password_modify.failed`             | notice  | Password modify rejected, other than by ACL               |
+| `ldap.password_modify.success`            | info    | A Password Modify, or a Modify of `userPassword`, completes. `operation` tells which |
+| `ldap.password_modify.failed`             | notice  | A Password Modify is rejected, other than by ACL          |
 | `ldap.password.hash_over_limits`          | warning | A stored hash over the hash limits was not verified       |
 | `ldap.password_policy.bind_refused`       | notice  | A bind was refused by the state of its account or password, with that state in `reason` |
 | `ldap.password_policy.account_locked`     | warning | Failed binds, on this server or forwarded by a replica, locked an account out, once the lockout was stored, with the cause in `reason` |
@@ -291,7 +291,7 @@ Every event carries a structured `context` array with a stable shape. These keys
 | `control_oids`                                             | per-request events                                                 | List of the control OIDs the request was processed with (empty list when none). A control denial lists the control denied. |
 | `subject`                                                  | events with a bound identity                                       | Sub-array with `username` and (if authenticated) `dn`. Omitted for events with no acting identity. |
 | `target`                                                   | events that act on an entry                                        | Sub-array; shape varies by event.                                                                  |
-| `operation`                                                | write events                                                       | One of `add`, `modify`, `delete`, `modify_dn`.                                                     |
+| `operation`                                                | write events                                                       | One of `add`, `modify`, `delete`, `modify_dn`, `password_modify`.                                  |
 | `result_code`                                              | failure events                                                     | LDAP result code from the caught `OperationException`.                                             |
 | `reason`                                                   | failure events                                                     | Human-readable diagnostic from the exception, unless the event's area lists its values.            |
 | `rule`                                                     | events for a request an access rule refused, or a session it ended | The rule's name, never sent to the client. The server's own rules start with `built-in:`, and `built-in:no-rule` means no rule allowed the request. Left out when the rule has no name. |
