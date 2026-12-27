@@ -195,6 +195,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
@@ -371,12 +372,15 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 ),
             SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
                 new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
-                accessRules: new AccessRuleRegistrations(
+                accessRules: $c->get(AccessRuleRegistrations::class),
+            ),
+            AccessRuleRegistrations::class => static fn(Container $c): AccessRuleRegistrations
+                => new AccessRuleRegistrations(
                     $c->get(ServerOptions::class)->getSchemaValidationMode() === SchemaValidationMode::Strict
                         ? $c->get(ServerOptions::class)->getSchema()
                         : null,
                 ),
-            ),
+            AccessRuleInitializer::class => $this->makeAccessRuleInitializer(...),
             SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
@@ -1034,6 +1038,23 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private function makeAccessRuleInitializer(Container $container): AccessRuleInitializer
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new AccessRuleInitializer(
+            $container->get(ConfigEntryWriter::class),
+            $container->get(ReadEntryInterface::class),
+            $container->get(StoredAccessRules::class),
+            $container->get(AccessRuleRegistrations::class),
+            $options->getInitialSettings()->getAccess()->getRules(),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
+        );
+    }
+
     private function makeSeededEntryInitializer(Container $container): SeededEntryInitializer
     {
         $options = $container->get(ServerOptions::class);
@@ -1140,6 +1161,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         $writes = $container->get(WriteEntryInterface::class);
         $transaction = $container->get(TransactionalWriteInterface::class);
+        $locks = $container->get(RowLockableInterface::class);
 
         // Startup has no concurrent writes to serialise, so skip the serializer, which a worker's coroutine drives.
         return new ConfigEntryWriter(
@@ -1150,6 +1172,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $transaction instanceof SerializedEntryWriter
                 ? $container->get(PdoConnection::class)
                 : $transaction,
+            $locks instanceof SerializedEntryWriter
+                ? $container->get(EntryWriter::class)
+                : $locks,
             $this->changeRecorderFor($container),
         );
     }
@@ -1452,6 +1477,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     ? []
                     : [$container->get(DefaultPolicyInitializer::class)]),
                 $container->get(SeededEntryInitializer::class),
+                // A replica only ever gets its rules from the provider.
+                ...($options->getReplicationConfig()->isConsumer()
+                    ? []
+                    : [$container->get(AccessRuleInitializer::class)]),
                 $container->get(OwnNodeInitializer::class),
             ],
             [new CompleteSharedConfigRequirement($container->get(ServedSettings::class)->adoption)],

@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Node;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
@@ -171,6 +172,7 @@ final class OwnNodeInitializerTest extends TestCase
                 $this->storage,
                 $this->storage,
                 $this->storage,
+                new UnlockedRows($this->storage),
             ),
             $this->storage,
             $replication,

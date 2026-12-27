@@ -21,11 +21,18 @@ use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+
+use function array_map;
+use function array_values;
+use function microtime;
+use function usleep;
 
 /**
  * Serves access rules the manager changes while connections are open.
@@ -41,6 +48,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private const ALICE_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
 
     private const GROUP_DN = 'cn=helpdesk,dc=foo,dc=bar';
+
+    private const LOCK = PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME;
 
     private const FOLLOW_SECONDS = 15.0;
 
@@ -149,6 +158,108 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
+    public function test_presets_let_a_help_desk_manage_accounts_but_not_an_administrators(): void
+    {
+        $user = $this->openConnection(self::USER_DN);
+        $disable = Change::replace(
+            self::LOCK,
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        );
+        $enable = Change::reset(self::LOCK);
+        $before = self::changeResult(
+            $user,
+            self::ALICE_DN,
+            $disable,
+        );
+        $this->addRule(AccessRuleFixture::allow(
+            'helpdesk accounts',
+            [
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['passwordReset', 'accountStatus'],
+                AccessRuleEntry::IDENTITY => [],
+                AccessRuleEntry::USER => [self::USER_DN],
+            ],
+        ));
+
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $before,
+                self::resultOnceChanged(
+                    static fn(): int => self::changeResult(
+                        $user,
+                        self::ALICE_DN,
+                        $disable,
+                    ),
+                    $before,
+                ),
+            ],
+        );
+        self::assertSame(
+            [self::ALICE_DN],
+            self::disabledPeople($user),
+        );
+        self::assertSame(
+            [
+                ResultCode::SUCCESS,
+                ResultCode::SUCCESS,
+                ResultCode::SUCCESS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                self::changeResult(
+                    $user,
+                    self::ALICE_DN,
+                    $enable,
+                ),
+                self::changeResult(
+                    $user,
+                    self::ALICE_DN,
+                    $disable,
+                ),
+                self::changeResult(
+                    $user,
+                    self::ALICE_DN,
+                    Change::replace(self::LOCK),
+                ),
+                self::resetResult(
+                    $user,
+                    self::ALICE_DN,
+                ),
+            ],
+        );
+        self::assertSame(
+            [],
+            self::disabledPeople($user),
+        );
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ],
+            [
+                self::changeResult(
+                    $user,
+                    self::ADMIN_DN,
+                    $disable,
+                ),
+                self::changeResult(
+                    $user,
+                    self::ADMIN_DN,
+                    $enable,
+                ),
+                self::resetResult(
+                    $user,
+                    self::ADMIN_DN,
+                ),
+            ],
+        );
+    }
+
     public function test_an_allow_of_every_attribute_leaves_the_protected_ones_out(): void
     {
         $user = $this->openConnection(self::USER_DN);
@@ -223,6 +334,15 @@ abstract class AccessRulesTestCase extends ServerTestCase
         yield 'an attribute the schema does not define' => [[
             AccessRuleEntry::RIGHT => ['read'],
             AccessRuleEntry::ATTRIBUTE => ['mial'],
+        ]];
+        yield 'a deny of a preset' => [[
+            AccessRuleEntry::RIGHT => [],
+            AccessRuleEntry::PRESET => ['passwordReset'],
+        ]];
+        yield 'an unknown preset' => [[
+            AccessRuleEntry::EFFECT => ['allow'],
+            AccessRuleEntry::RIGHT => [],
+            AccessRuleEntry::PRESET => ['teleportation'],
         ]];
         yield 'an entry of the shared configuration' => [[
             AccessRuleEntry::EVERY_ENTRY => [],
@@ -400,16 +520,47 @@ abstract class AccessRulesTestCase extends ServerTestCase
         string $attribute,
         string $value,
     ): int {
+        return self::changeResult(
+            $client,
+            self::ALICE_DN,
+            Change::replace(
+                $attribute,
+                $value,
+            ),
+        );
+    }
+
+    private static function changeResult(
+        LdapClient $client,
+        string $dn,
+        Change $change,
+    ): int {
         return self::requestResult(
             $client,
             Operations::modify(
-                self::ALICE_DN,
-                Change::replace(
-                    $attribute,
-                    $value,
-                ),
+                $dn,
+                $change,
             ),
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function disabledPeople(LdapClient $client): array
+    {
+        $isDisabled = Filters::equal(
+            self::LOCK,
+            PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
+        );
+        $found = $client->search(
+            Operations::search($isDisabled)->base(self::PEOPLE_DN),
+        );
+
+        return array_values(array_map(
+            static fn(Entry $entry): string => $entry->getDn()->toString(),
+            $found->toArray(),
+        ));
     }
 
     private static function requestResult(

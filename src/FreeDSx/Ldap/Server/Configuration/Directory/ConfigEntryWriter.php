@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
@@ -43,6 +45,7 @@ readonly class ConfigEntryWriter
         private WriteEntryInterface $writes,
         private ReadEntryInterface $storage,
         private TransactionalWriteInterface $transaction,
+        private RowLockableInterface $locks,
         private ChangeRecorderInterface $recorder = new UnrecordedChanges(),
     ) {}
 
@@ -57,6 +60,24 @@ readonly class ConfigEntryWriter
                 $entry,
                 self::context(),
             );
+        });
+    }
+
+    /**
+     * Runs the work as one change that keeps any other writer from the entry.
+     *
+     * @param callable(): void $work
+     * @param-immediately-invoked-callable $work
+     *
+     * @throws EntryAlreadyExistsException when the work inserts an entry whose DN is taken
+     */
+    public function whileHolding(
+        Dn $dn,
+        callable $work,
+    ): void {
+        $this->transaction->atomic(function () use ($dn, $work): void {
+            $this->locks->lockForWrite([$dn->normalize()]);
+            $work();
         });
     }
 

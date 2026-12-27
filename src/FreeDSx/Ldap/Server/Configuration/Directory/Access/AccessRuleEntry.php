@@ -16,15 +16,18 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 
@@ -65,6 +68,8 @@ readonly class AccessRuleEntry
 
     public const RIGHT = 'freeDSxAccessRight';
 
+    public const PRESET = 'freeDSxAccessPreset';
+
     public const ENTRY = 'freeDSxAccessEntry';
 
     public const SUBTREE = 'freeDSxAccessSubtree';
@@ -77,6 +82,10 @@ readonly class AccessRuleEntry
 
     public const EXTENDED_OID = 'freeDSxAccessExtendedOid';
 
+    public const ALLOW = 'allow';
+
+    public const DENY = 'deny';
+
     private const PARTS = [
         self::ORDER,
         self::EFFECT,
@@ -87,6 +96,7 @@ readonly class AccessRuleEntry
         self::NODE,
         self::MEMBER_ATTRIBUTE,
         self::RIGHT,
+        self::PRESET,
         self::ENTRY,
         self::SUBTREE,
         self::EVERY_ENTRY,
@@ -106,10 +116,6 @@ readonly class AccessRuleEntry
         AccessSubjectKind::Administrators,
         AccessSubjectKind::Replicas,
     ];
-
-    private const ALLOW = 'allow';
-
-    private const DENY = 'deny';
 
     /**
      * Whether an entry at the DN is an access rule.
@@ -131,10 +137,23 @@ readonly class AccessRuleEntry
         }
     }
 
+    public static function dnOf(StoredAccessRule $rule): Dn
+    {
+        return new Dn('cn=' . Rdn::escape($rule->name) . ',' . ConfigDn::Access->value);
+    }
+
+    public static function build(StoredAccessRule $rule): Entry
+    {
+        return Entry::fromArray(
+            self::dnOf($rule)->toString(),
+            AccessRuleAttributes::of($rule),
+        );
+    }
+
     /**
      * @throws InvalidArgumentException when any part of the entry is unknown, malformed or missing
      */
-    public static function read(Entry $entry): AccessRule
+    public static function read(Entry $entry): StoredAccessRule
     {
         self::assertKnownParts(...$entry->getAttributes());
         $classes = $entry->get(AttributeTypeOid::NAME_OBJECT_CLASS);
@@ -148,12 +167,15 @@ readonly class AccessRuleEntry
 
         $values = new SettingValues($entry);
 
-        return new AccessRule(
+        return new StoredAccessRule(
             self::nameOf($entry),
             $values->nonNegativeInteger(self::ORDER) ?? self::failMissing(self::ORDER),
             self::effectOf($values),
             self::subjectsOf($values),
-            self::scopeOf($values),
+            $values->all(self::PRESET) === []
+                ? self::rightsOf($values)
+                : self::presetsOf($values),
+            $values->all(AttributeTypeOid::NAME_DESCRIPTION)[0] ?? null,
         );
     }
 
@@ -289,7 +311,38 @@ readonly class AccessRuleEntry
     /**
      * @throws InvalidArgumentException
      */
-    private static function scopeOf(SettingValues $values): AccessScope
+    private static function presetsOf(SettingValues $values): PresetScope
+    {
+        foreach ([self::RIGHT, self::ATTRIBUTE, self::CONTROL_OID, self::EXTENDED_OID] as $attribute) {
+            if ($values->all($attribute) !== []) {
+                throw new InvalidArgumentException(sprintf(
+                    'The attribute "%s" does not go with a preset.',
+                    $attribute,
+                ));
+            }
+        }
+
+        $presets = $values->words(
+            self::PRESET,
+            array_column(
+                AccessPreset::cases(),
+                'value',
+            ),
+        );
+
+        return new PresetScope(
+            array_map(
+                AccessPreset::from(...),
+                $presets,
+            ),
+            self::targetsOf($values),
+        );
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private static function rightsOf(SettingValues $values): AccessScope
     {
         $rights = array_map(
             AccessRight::from(...),

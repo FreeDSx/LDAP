@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
@@ -44,6 +45,7 @@ final class ConfigEntryWriterTest extends TestCase
             $this->storage,
             $this->storage,
             $this->storage,
+            new UnlockedRows($this->storage),
             new ChangeRecorder(
                 $this->journal,
                 NamingContextRegistry::forServer(),

@@ -13,11 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Policy\Stored;
 
+use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Target\ExceptTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\NonAdministratorTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\GeneratedEntry;
@@ -34,7 +35,8 @@ use function in_array;
 readonly class GrantedEntries
 {
     public function __construct(
-        private AccessRule $rule,
+        private Effect $effect,
+        private AccessScope $scope,
         private AccessSubjectKind $kind,
     ) {}
 
@@ -58,7 +60,7 @@ readonly class GrantedEntries
         bool $reachesCredentials = false,
     ): TargetMatcherInterface {
         // The monitor entry is for administrators unless a rule names it.
-        $matcher = $this->rule->isAllow() && $target->isEveryEntry()
+        $matcher = $this->effect === Effect::Allow && $target->isEveryEntry()
             ? new ExceptTargetMatcher(GeneratedEntry::Monitor->dn())
             : $this->named($target);
 
@@ -90,7 +92,7 @@ readonly class GrantedEntries
             return false;
         }
 
-        foreach ($this->rule->scope->targets as $target) {
+        foreach ($this->scope->targets as $target) {
             if ($target->isEveryEntry()) {
                 return true;
             }
@@ -114,7 +116,7 @@ readonly class GrantedEntries
         );
 
         // Whoever can reset an administrator's password can log in as one.
-        return $this->rule->isAllow() && !$isNamed && !$isTheirOwn
+        return $this->effect === Effect::Allow && !$isNamed && !$isTheirOwn
             ? new NonAdministratorTargetMatcher($matcher)
             : $matcher;
     }

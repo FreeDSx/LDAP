@@ -19,10 +19,11 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 
 /**
  * Turns what a stored rule says of attributes for one subject into the rules the server evaluates.
@@ -34,7 +35,8 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 readonly class AttributeGrant
 {
     public function __construct(
-        private AccessRule $rule,
+        private Effect $effect,
+        private AccessScope $scope,
         private SubjectMatcherInterface $subject,
         private GrantedEntries $entries,
         private CoveredAttributes $attributes,
@@ -55,10 +57,10 @@ readonly class AttributeGrant
     {
         $rules = [];
 
-        foreach ($this->rule->scope->targets as $target) {
+        foreach ($this->scope->targets as $target) {
             if ($this->attributes->isEvery) {
                 $rules[] = new OperationRule(
-                    $this->rule->effect,
+                    $this->effect,
                     $this->subject,
                     $this->entries->forOperation($target),
                     [OperationType::Modify],
@@ -68,7 +70,7 @@ readonly class AttributeGrant
 
             foreach ($this->namedParts() as [$names, $reachesCredentials]) {
                 $rules[] = new AttributeModifyRule(
-                    $this->rule->effect,
+                    $this->effect,
                     $this->subject,
                     $this->entries->forOperation(
                         $target,
@@ -123,7 +125,7 @@ readonly class AttributeGrant
     {
         $names = $this->attributes->named();
 
-        return $this->rule->isAllow()
+        return $this->effect === Effect::Allow
             ? ConfidentialAccessRule::allow(
                 $this->subject,
                 ...$names,
@@ -136,7 +138,7 @@ readonly class AttributeGrant
 
     private function filterRule(string ...$names): FilterAccessRule
     {
-        return $this->rule->isAllow()
+        return $this->effect === Effect::Allow
             ? FilterAccessRule::allow(
                 $this->subject,
                 ...$names,
@@ -155,10 +157,10 @@ readonly class AttributeGrant
         $isWrite = $access !== AttributeAccess::Read;
         $rules = [];
 
-        foreach ($this->rule->scope->targets as $target) {
+        foreach ($this->scope->targets as $target) {
             if ($this->attributes->isEvery) {
                 $rules[] = new AttributeRule(
-                    $this->rule->effect,
+                    $this->effect,
                     $this->subject,
                     $this->entries->named($target),
                     [],
@@ -169,7 +171,7 @@ readonly class AttributeGrant
 
             foreach ($this->namedParts() as [$names, $reachesCredentials]) {
                 $rules[] = new AttributeRule(
-                    $this->rule->effect,
+                    $this->effect,
                     $this->subject,
                     $isWrite && $reachesCredentials
                         ? $this->entries->forCredentials($target)
@@ -205,7 +207,7 @@ readonly class AttributeGrant
      */
     private function protectedFromAllow(): array
     {
-        return $this->rule->isAllow()
+        return $this->effect === Effect::Allow
             ? $this->attributes->protectedNames
             : [];
     }

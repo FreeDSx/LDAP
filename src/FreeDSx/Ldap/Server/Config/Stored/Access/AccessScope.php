@@ -51,7 +51,7 @@ readonly class AccessScope
         public array $oids = [],
     ) {
         if ($rights === []) {
-            throw new InvalidArgumentException('A rule must hold at least one right.');
+            throw new InvalidArgumentException('A rule must hold at least one right or preset.');
         }
 
         foreach ($rights as $right) {
@@ -63,6 +63,16 @@ readonly class AccessScope
 
         $this->assertAttributesAreNames();
         $this->assertEveryAttributeIsTaken();
+    }
+
+    /**
+     * Itself as the only grant.
+     *
+     * @return list<AccessScope>
+     */
+    public function grants(): array
+    {
+        return [$this];
     }
 
     public function coversEveryAttribute(): bool

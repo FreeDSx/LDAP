@@ -8,6 +8,7 @@ Access Control
 * [Stored Rules](#stored-rules)
     * [Order](#order)
     * [Rights](#rights)
+    * [Presets](#presets)
     * [Granted Only by Name](#granted-only-by-name)
 * [Rule-Based Access Control](#rule-based-access-control)
     * [Rule Evaluation Order](#rule-evaluation-order)
@@ -198,8 +199,8 @@ last.
 
 ### Rights
 
-A rule needs at least one right and someone it is for. What else it needs depends on its rights. Only the rights of one
-row can share a rule, and one that names attributes can only hold rights that take them:
+A rule needs at least one right, or a [preset](#presets), and someone it is for. What else it needs depends on its
+rights. Only the rights of one row can share a rule, and one that names attributes can only hold rights that take them:
 
 | Rights                                                           | Need                                                   |
 |------------------------------------------------------------------|--------------------------------------------------------|
@@ -210,6 +211,21 @@ row can share a rule, and one that names attributes can only hold rights that ta
 | `extended`                                                       | Extended operations                                    |
 
 An `allow` of `rename`, `moveIn` or `moveOut` needs a subtree or every entry.
+
+### Presets
+
+A preset in `freeDSxAccessPreset` stands for a set of rights that go together. A rule holds either rights or presets, and
+one with presets can only `allow`.
+
+| Preset                      | Allows                                                                                        | Needs       |
+|-----------------------------|-----------------------------------------------------------------------------------------------|-------------|
+| `manageEntries`             | Every operation, and every attribute that isn't [granted only by name](#granted-only-by-name) | Entries     |
+| `passwordReset`             | Changing passwords                                                                            | Entries     |
+| `accountStatus`             | [Unlocking, disabling and enabling](Password-Policy.md#locking-and-unlocking-an-account) accounts, and seeing on any entry whether it is locked | Entries |
+| `passwordPolicyStateAccess` | Seeing the password policy state of accounts                                                  | Every entry |
+
+`manageEntries` needs a subtree or every entry. `accountStatus` and `passwordPolicyStateAccess` can't be given to `self`
+or `anonymous`.
 
 ### Granted Only by Name
 

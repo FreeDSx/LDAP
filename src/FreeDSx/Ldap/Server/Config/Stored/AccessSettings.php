@@ -15,8 +15,13 @@ namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
+use function array_map;
+use function array_unique;
+use function count;
 use function usort;
 
 /**
@@ -26,34 +31,34 @@ use function usort;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class AccessSettings
+final class AccessSettings
 {
     /**
-     * @var list<AccessRule>
+     * @var list<StoredAccessRule>
      */
     private array $rules;
 
     /**
      * @param list<string> $administrators The DN of each entry that administers the directory.
      * @param list<string> $administratorGroups The DN of each group whose members administer the directory.
-     * @param AccessRule ...$rules Set by the server from what the directory stores.
+     * @param list<AccessRule> $rules
      *
-     * @throws InvalidArgumentException when a DN is invalid, empty, or within cn=config or cn=shared
+     * @throws InvalidArgumentException when a DN names no entry of the directory, or a rule is unusable or shares a name
      */
     public function __construct(
-        private array $administrators = [],
-        private array $administratorGroups = [],
-        AccessRule ...$rules,
+        private readonly array $administrators = [],
+        private readonly array $administratorGroups = [],
+        array $rules = [],
     ) {
         foreach ([...$administrators, ...$administratorGroups] as $dn) {
             self::assertNamesDirectoryEntry($dn);
         }
 
-        usort(
+        $this->rules = self::inOrder(...array_map(
+            static fn(AccessRule $rule): StoredAccessRule => $rule->toStored(),
             $rules,
-            AccessRule::compare(...),
-        );
-        $this->rules = $rules;
+        ));
+        self::assertNamedApart(...$this->rules);
     }
 
     /**
@@ -73,11 +78,11 @@ final readonly class AccessSettings
     }
 
     /**
-     * The rules the directory stores, in the order they are evaluated.
+     * The rules in the order they are evaluated.
      *
      * @internal
      *
-     * @return list<AccessRule>
+     * @return list<StoredAccessRule>
      */
     public function getRules(): array
     {
@@ -89,13 +94,40 @@ final readonly class AccessSettings
      *
      * @internal
      */
-    public function withRules(AccessRule ...$rules): self
+    public function withRules(StoredAccessRule ...$rules): self
     {
-        return new self(
-            $this->administrators,
-            $this->administratorGroups,
-            ...$rules,
+        $settings = clone $this;
+        $settings->rules = self::inOrder(...$rules);
+
+        return $settings;
+    }
+
+    /**
+     * @return list<StoredAccessRule>
+     */
+    private static function inOrder(StoredAccessRule ...$rules): array
+    {
+        usort(
+            $rules,
+            StoredAccessRule::compare(...),
         );
+
+        return $rules;
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    private static function assertNamedApart(StoredAccessRule ...$rules): void
+    {
+        $names = array_map(
+            static fn(StoredAccessRule $rule): string => AccessRuleEntry::dnOf($rule)->normalize()->toString(),
+            $rules,
+        );
+
+        if (count(array_unique($names)) !== count($names)) {
+            throw new InvalidArgumentException('Each access rule must have a name of its own.');
+        }
     }
 
     /**

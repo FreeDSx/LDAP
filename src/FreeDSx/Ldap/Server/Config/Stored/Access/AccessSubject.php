@@ -44,6 +44,48 @@ final readonly class AccessSubject
     }
 
     /**
+     * Every identity but a registered node, bound or not.
+     */
+    public static function anyone(): self
+    {
+        return self::identity(AccessSubjectKind::Anyone);
+    }
+
+    public static function anonymous(): self
+    {
+        return self::identity(AccessSubjectKind::Anonymous);
+    }
+
+    /**
+     * Every bound identity but a registered node.
+     */
+    public static function authenticated(): self
+    {
+        return self::identity(AccessSubjectKind::Authenticated);
+    }
+
+    /**
+     * The identity bound as the entry that is accessed.
+     */
+    public static function self(): self
+    {
+        return self::identity(AccessSubjectKind::Self);
+    }
+
+    public static function administrators(): self
+    {
+        return self::identity(AccessSubjectKind::Administrators);
+    }
+
+    /**
+     * Every registered read-only node.
+     */
+    public static function replicas(): self
+    {
+        return self::identity(AccessSubjectKind::Replicas);
+    }
+
+    /**
      * The identity bound as the entry.
      *
      * @throws InvalidArgumentException when the DN is invalid, empty, or within cn=config or cn=shared
@@ -112,12 +154,17 @@ final readonly class AccessSubject
 
     /**
      * The DN or node id it names or an empty string.
+     *
+     * @internal
      */
     public function getValue(): string
     {
         return $this->value;
     }
 
+    /**
+     * @internal
+     */
     public function getMemberAttribute(): string
     {
         return $this->memberAttribute;
