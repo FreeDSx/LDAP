@@ -92,8 +92,8 @@ The limit does not count what connections hold outside of PHP's own memory. Leav
 [table above](#memory-for-each-connection).
 
 Each connection runs on a 256 KiB stack. Your own code, such as an access rule, can run out if it nests hundreds of
-calls through functions like `array_map`, which crashes the worker on PHP 8.2. If it does, set a larger size before
-starting the server:
+calls through functions like `array_map`. The request is then denied or fails, and the log does not say why. If that
+happens, set a larger size before starting the server:
 
 ```php
 Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);

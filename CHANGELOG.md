@@ -4,7 +4,7 @@ CHANGELOG
 1.0.0 (202x-xx-xx)
 ------------------
 * Removed `ServerOptions::setDseNamingContexts()`. RootDSE `namingContexts` is now derived from the backend.
-* Updated the minimum version of PHP to version 8.1.
+* Updated the minimum version of PHP to version 8.3.
 * All classes now use "strict_types=1". This internal change should not impact external usage.
 * Client and server options arrays have been replaced by ClientOptions and ServerOptions classes.
 * Added client side support for RFC4533 (SyncRepl) style directory synchronization.
@@ -12,7 +12,7 @@ CHANGELOG
 * Added the ability to cancel search or sync requests when using entry handler processing for searches.
 * Added support for the SensitiveParameter attribute to mask bind related credentials from stack traces.
 * Removed various deprecations for PHP >= 8.1 (implicit nullability, return type declarations, etc.).
-* Added PHP 8.3, 8.4, and 8.5 to normal CI runs.
+* Added PHP 8.3, 8.4, 8.5, and 8.6 to normal CI runs.
 * Migrated all unit tests from PHPSpec to PHPUnit. 
 
 0.8.0 (2022-05-21)
