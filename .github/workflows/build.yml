@@ -7,14 +7,11 @@ jobs:
       fail-fast: false
       matrix:
         operating-system: [ubuntu-latest]
-        php-versions: ['8.2', '8.3', '8.4', '8.5']
+        php-versions: ['8.3', '8.4', '8.5', '8.6']
         database: ['mysql:8.0']
         suite: [integration-server, integration-directory]
         # Each Linux leg runs one side of the runner twins; between them, every push runs both runners.
         include:
-          - operating-system: ubuntu-latest
-            php-versions: '8.2'
-            exclude-group: runner-twin-swoole
           - operating-system: ubuntu-latest
             php-versions: '8.3'
             exclude-group: runner-twin-pcntl
@@ -24,6 +21,9 @@ jobs:
           - operating-system: ubuntu-latest
             php-versions: '8.5'
             exclude-group: runner-twin-pcntl
+          - operating-system: ubuntu-latest
+            php-versions: '8.6'
+            exclude-group: runner-twin-swoole
           # The MariaDB legs only need the suite that holds the database tests.
           - operating-system: ubuntu-latest
             php-versions: '8.4'
@@ -38,9 +38,6 @@ jobs:
             label: ' with MariaDB 11.8'
             exclude-group: runner-twin-pcntl
           - operating-system: windows-latest
-            php-versions: '8.2'
-            suite: integration
-          - operating-system: windows-latest
             php-versions: '8.3'
             suite: integration
           - operating-system: windows-latest
@@ -48,6 +45,9 @@ jobs:
             suite: integration
           - operating-system: windows-latest
             php-versions: '8.5'
+            suite: integration
+          - operating-system: windows-latest
+            php-versions: '8.6'
             suite: integration
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }} (${{ matrix.suite }})
     steps:
@@ -74,8 +74,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3
 
+      # Swoole does not support PHP 8.6 yet.
       - name: Setup extension cache environment
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.php-versions != '8.6'
         id: extcache
         uses: shivammathur/cache-extensions@1.15.12
         with:
@@ -84,7 +85,7 @@ jobs:
           key: ext-cache-v1
 
       - name: Cache extensions
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.php-versions != '8.6'
         uses: actions/cache@v3
         with:
           path: ${{ steps.extcache.outputs.dir }}
@@ -96,7 +97,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: swoole, pdo_mysql
+          extensions: ${{ matrix.php-versions != '8.6' && 'swoole, pdo_mysql' || 'pdo_mysql' }}
           coverage: none
           tools: composer:2.9
 

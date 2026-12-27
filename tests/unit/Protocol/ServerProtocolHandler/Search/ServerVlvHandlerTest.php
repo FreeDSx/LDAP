@@ -817,7 +817,7 @@ final class ServerVlvHandlerTest extends TestCase
                 if ($reads['pendingReloads'] === 0) {
                     return true;
                 }
-                $reads['pendingReloads']--;
+                $reads['pendingReloads'] -= 1;
 
                 return false;
             });

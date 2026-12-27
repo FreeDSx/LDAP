@@ -49,7 +49,7 @@ $wantsJit = !in_array(
     true,
 );
 $opcacheJit = (string) ini_get('opcache.jit');
-// A zero buffer leaves any configured mode inactive, as PHP 8.2 and 8.3 ship by default.
+// A zero buffer leaves any configured mode inactive, as PHP 8.3 ships by default.
 $jitBuffered = (string) ini_get('opcache.jit_buffer_size') !== '0';
 $opcacheCli = (string) ini_get('opcache.enable_cli') === '1';
 $runsFunctionJit = $opcacheCli
