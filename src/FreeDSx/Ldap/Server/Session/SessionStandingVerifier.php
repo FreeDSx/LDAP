@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -60,10 +59,7 @@ readonly class SessionStandingVerifier implements SessionStandingInterface
         private ProxyGrant $grant,
     ) {
         $this->stateProjection = self::stateProjection();
-        $this->uuidProjection = new EntryProjection(
-            [Attribute::normalizeName(AttributeTypeOid::NAME_ENTRY_UUID)],
-            0,
-        );
+        $this->uuidProjection = EntryProjection::uuidOnly();
     }
 
     public function pin(TokenInterface $token): void

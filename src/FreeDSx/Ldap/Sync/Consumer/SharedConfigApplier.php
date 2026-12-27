@@ -127,7 +127,7 @@ class SharedConfigApplier implements ChangeApplierInterface
         $options = StorageListOptions::matchAll(
             ConfigDn::Shared->dn(),
             subtree: true,
-            projection: self::uuidOnly(),
+            projection: EntryProjection::uuidOnly(),
         );
 
         foreach ($this->lister->list($options)->entries() as $entry) {
@@ -245,13 +245,5 @@ class SharedConfigApplier implements ChangeApplierInterface
             )
             ?->getDn()
             ->normalize();
-    }
-
-    private static function uuidOnly(): EntryProjection
-    {
-        return new EntryProjection(
-            [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
-            linkCap: 0,
-        );
     }
 }

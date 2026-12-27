@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\Fts5SubstringIndex;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Directory\SubtreeEnumerator;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
@@ -1341,6 +1342,29 @@ final class EntryWriterTest extends TestCase
 
         self::assertNull(
             $this->reader->find(new Dn('cn=admins,dc=example,dc=com'))?->get('member'),
+        );
+    }
+
+    public function test_the_descendants_of_an_entry_are_read_without_their_attributes_or_members(): void
+    {
+        $this->linkAdminsToBob();
+        $subtree = new SubtreeEnumerator($this->lister);
+        $attributes = [];
+
+        foreach ($subtree->descendantsOf(new Dn(self::BASE)) as $entry) {
+            $attributes[$entry->getDn()->normalizedString()] = array_map(
+                static fn(Attribute $attribute): string => $attribute->getName(),
+                $entry->getAttributes(),
+            );
+        }
+        ksort($attributes);
+
+        self::assertSame(
+            [
+                'cn=admins,dc=example,dc=com' => ['entryUUID'],
+                'cn=bob,dc=example,dc=com' => ['entryUUID'],
+            ],
+            $attributes,
         );
     }
 

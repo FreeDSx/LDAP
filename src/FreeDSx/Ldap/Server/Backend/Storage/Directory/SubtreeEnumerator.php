@@ -86,25 +86,23 @@ final readonly class SubtreeEnumerator
     }
 
     /**
-     * Read in full rather than streamed, so writes by the caller do not run against an open result set.
+     * The entries beneath the base with at least their entryUUID, streamed to a caller that changes none of them meanwhile.
      *
-     * @return list<Entry> everything beneath the base, excluding the base itself
+     * @return Generator<int, Entry> excluding the base itself
      */
-    public function descendantsOf(Dn $base): array
+    public function descendantsOf(Dn $base): Generator
     {
-        $descendants = [];
         $options = StorageListOptions::matchAll(
             $base,
             subtree: true,
+            projection: EntryProjection::uuidOnly(),
         );
 
         foreach ($this->lister->list($options)->entries() as $entry) {
             if ($entry->getDn()->normalizedString() !== $base->toString()) {
-                $descendants[] = $entry;
+                yield $entry;
             }
         }
-
-        return $descendants;
     }
 
     /**

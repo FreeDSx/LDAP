@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Search;
 
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkWindow;
 
 use function array_fill_keys;
@@ -66,6 +67,17 @@ final readonly class EntryProjection
         return new self(
             $attributes,
             null,
+        );
+    }
+
+    /**
+     * Nothing an entry holds but its entryUUID.
+     */
+    public static function uuidOnly(): self
+    {
+        return new self(
+            [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
+            linkCap: 0,
         );
     }
 

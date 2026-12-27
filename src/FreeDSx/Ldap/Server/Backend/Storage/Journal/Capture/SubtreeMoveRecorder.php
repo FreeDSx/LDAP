@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\SubtreeEnumerator;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 
-use function array_map;
+use function count;
 use function strlen;
 use function substr;
 
@@ -29,6 +29,11 @@ use function substr;
  */
 final readonly class SubtreeMoveRecorder
 {
+    /**
+     * Moved entries held in memory at a time.
+     */
+    private const BATCH_SIZE = 1000;
+
     public function __construct(
         private ChangeRecorderInterface $recorder,
         private SubtreeEnumerator $subtree,
@@ -44,43 +49,61 @@ final readonly class SubtreeMoveRecorder
         Dn $normOld,
         Dn $normNew,
     ): void {
+        if (!$this->recorder->records()) {
+            return;
+        }
+
         $this->recorder->recordModRDNs(
             [
                 new MovedEntry(
                     $newEntry,
                     $previousDn,
                 ),
-                ...$this->movedDescendants(
-                    $normOld,
-                    $normNew,
-                ),
             ],
             $context,
         );
-    }
 
-    /**
-     * @return list<MovedEntry>
-     */
-    private function movedDescendants(
-        Dn $normOld,
-        Dn $normNew,
-    ): array {
         // Respelling the base leaves every DN beneath it exactly where it was.
         if ($normNew->toString() === $normOld->toString()) {
-            return [];
+            return;
         }
 
-        return array_map(
-            fn(Entry $entry): MovedEntry => new MovedEntry(
+        $this->recordDescendants(
+            $context,
+            $normOld,
+            $normNew,
+        );
+    }
+
+    private function recordDescendants(
+        WriteContext $context,
+        Dn $normOld,
+        Dn $normNew,
+    ): void {
+        $moved = [];
+
+        foreach ($this->subtree->descendantsOf($normNew) as $entry) {
+            $moved[] = new MovedEntry(
                 $entry,
                 $this->previousDnOf(
                     $entry->getDn(),
                     $normOld,
                     $normNew,
                 ),
-            ),
-            $this->subtree->descendantsOf($normNew),
+            );
+
+            if (count($moved) === self::BATCH_SIZE) {
+                $this->recorder->recordModRDNs(
+                    $moved,
+                    $context,
+                );
+                $moved = [];
+            }
+        }
+
+        $this->recorder->recordModRDNs(
+            $moved,
+            $context,
         );
     }
 
