@@ -263,6 +263,42 @@ trait SubtreeWalkStorageContractTests
         );
     }
 
+    public function test_the_descendants_are_every_entry_beneath_the_base_without_the_base(): void
+    {
+        $descendants = $this->entryDNs($this->descendants(
+            $this->walkContainer(),
+            'ou=people,dc=foo,dc=bar',
+        ));
+        sort($descendants);
+
+        self::assertSame(
+            [
+                'cn=alice,ou=people,dc=foo,dc=bar',
+                'cn=bob,ou=people,dc=foo,dc=bar',
+                'cn=laptop,cn=alice,ou=people,dc=foo,dc=bar',
+                'cn=link,ou=people,dc=foo,dc=bar',
+                'cn=policy,ou=people,dc=foo,dc=bar',
+            ],
+            $descendants,
+        );
+    }
+
+    public function test_every_descendant_carries_its_uuid(): void
+    {
+        $withoutUuid = array_filter(
+            $this->descendants(
+                $this->walkContainer(),
+                'dc=foo,dc=bar',
+            ),
+            static fn(Entry $entry): bool => $entry->getUuid() === null,
+        );
+
+        self::assertSame(
+            [],
+            $withoutUuid,
+        );
+    }
+
     public function test_children_outside_are_the_children_not_among_the_entries_given(): void
     {
         $subtree = $this->walkContainer()->get(SubtreeEnumerator::class);
@@ -348,6 +384,19 @@ trait SubtreeWalkStorageContractTests
     ): array {
         return iterator_to_array(
             $container->get(SubtreeEnumerator::class)->parentsFirst(new Dn($base)),
+            false,
+        );
+    }
+
+    /**
+     * @return list<Entry>
+     */
+    private function descendants(
+        Container $container,
+        string $base,
+    ): array {
+        return iterator_to_array(
+            $container->get(SubtreeEnumerator::class)->descendantsOf(new Dn($base)),
             false,
         );
     }

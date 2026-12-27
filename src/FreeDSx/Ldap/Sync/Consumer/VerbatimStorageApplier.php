@@ -297,7 +297,7 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         $options = StorageListOptions::matchAll(
             $dn,
             subtree: true,
-            projection: $this->uuidOnly(),
+            projection: EntryProjection::uuidOnly(),
         );
 
         foreach ($this->lister->list($options)->entries() as $entry) {
@@ -322,7 +322,7 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
                 excludedSuffixes: $this->namingContexts->serverInternalSuffixes(),
             ),
             filter: new AndFilter(),
-            projection: $this->uuidOnly(),
+            projection: EntryProjection::uuidOnly(),
         );
 
         $stale = [];
@@ -471,7 +471,7 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
     {
         $occupant = $this->reader->find(
             $dn,
-            $this->uuidOnly(),
+            EntryProjection::uuidOnly(),
         );
         $announced = $this->announcedAt($occupant?->getUuid());
 
@@ -501,14 +501,6 @@ final class VerbatimStorageApplier implements ChangeApplierInterface
         return $announced === ''
             || $dn->toString() === $announced
             || $dn->normalizedString() === Dn::normalized($announced);
-    }
-
-    private function uuidOnly(): EntryProjection
-    {
-        return new EntryProjection(
-            [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
-            linkCap: 0,
-        );
     }
 
     /**

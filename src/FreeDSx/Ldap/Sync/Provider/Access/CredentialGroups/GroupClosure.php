@@ -478,10 +478,7 @@ class GroupClosure implements GroupClosureInterface
             }
             $member = $this->backend->get(
                 new Dn($value),
-                new EntryProjection(
-                    [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
-                    0,
-                ),
+                EntryProjection::uuidOnly(),
             );
 
             if ($member !== null) {

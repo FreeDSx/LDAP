@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -290,7 +289,7 @@ class ReplicaMoves
         foreach ($this->landingsByDepth($heldAt, $target) as $landings) {
             $occupants = $this->lister->entriesAt(
                 $landings,
-                $this->uuidOnly(),
+                EntryProjection::uuidOnly(),
             );
 
             foreach ($occupants as $occupant) {
@@ -320,7 +319,7 @@ class ReplicaMoves
         $options = StorageListOptions::matchAll(
             $heldAt,
             subtree: true,
-            projection: $this->uuidOnly(),
+            projection: EntryProjection::uuidOnly(),
         );
         $landings = [];
 
@@ -435,17 +434,9 @@ class ReplicaMoves
         return $this->reader
             ->find(
                 $dn,
-                $this->uuidOnly(),
+                EntryProjection::uuidOnly(),
             )
             ?->getUuid();
-    }
-
-    private function uuidOnly(): EntryProjection
-    {
-        return new EntryProjection(
-            [strtolower(AttributeTypeOid::NAME_ENTRY_UUID)],
-            linkCap: 0,
-        );
     }
 
     /**
