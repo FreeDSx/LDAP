@@ -468,9 +468,9 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
 
         self::assertSame(
             [
-                ['sn', AttributeAccess::Write],
-                ['cn', AttributeAccess::Write],
-                ['title', AttributeAccess::Write],
+                ['sn', AttributeAccess::Add],
+                ['cn', AttributeAccess::Add],
+                ['title', AttributeAccess::Add],
             ],
             $authorized,
         );
@@ -1430,7 +1430,7 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         );
 
         self::assertSame(
-            ['uid=bar,dc=bar/uid/Write'],
+            ['uid=bar,dc=bar/uid/Modify'],
             $seen,
         );
     }

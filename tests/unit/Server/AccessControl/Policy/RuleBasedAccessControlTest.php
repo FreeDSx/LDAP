@@ -786,6 +786,47 @@ final class RuleBasedAccessControlTest extends TestCase
         );
     }
 
+    #[DataProvider('writeAccessProvider')]
+    public function test_a_write_rule_decides_an_add_and_a_modify(AttributeAccess $access): void
+    {
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty(attributes: [
+            AttributeRule::deny(
+                new AnySubjectMatcher(),
+                new AnyTargetMatcher(),
+                'cn',
+            )->forWrite(),
+            AttributeRule::allow(
+                new AnySubjectMatcher(),
+                new AnyTargetMatcher(),
+            )->forWrite(),
+        ]));
+
+        $subject->authorizeAttribute(
+            $this->bindToken,
+            $this->dn,
+            'sn',
+            $access,
+        );
+
+        $this->expectException(AccessDeniedException::class);
+
+        $subject->authorizeAttribute(
+            $this->bindToken,
+            $this->dn,
+            'cn',
+            $access,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{AttributeAccess}>
+     */
+    public static function writeAccessProvider(): iterable
+    {
+        yield 'add' => [AttributeAccess::Add];
+        yield 'modify' => [AttributeAccess::Modify];
+    }
+
     public function test_an_option_does_not_widen_a_rule_to_a_different_attribute(): void
     {
         $this->expectException(OperationException::class);

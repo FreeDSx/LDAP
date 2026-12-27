@@ -38,6 +38,7 @@ final readonly class AttributeRule implements AclRuleInterface
 
     /**
      * @param string[] $attributes Attribute names, normalized here so a rule matches however it was spelled.
+     * @param list<string> $exceptAttributes Lowercase names a rule for every attribute leaves to a later one.
      */
     public function __construct(
         private Effect $effect,
@@ -46,6 +47,7 @@ final readonly class AttributeRule implements AclRuleInterface
         array $attributes,
         private AttributeAccess $access = AttributeAccess::Both,
         private ?string $name = null,
+        private array $exceptAttributes = [],
     ) {
         $this->attributes = array_map(
             Attribute::normalizeName(...),
@@ -62,6 +64,7 @@ final readonly class AttributeRule implements AclRuleInterface
             $this->attributes,
             $this->access,
             $name,
+            $this->exceptAttributes,
         );
     }
 
@@ -76,6 +79,16 @@ final readonly class AttributeRule implements AclRuleInterface
     public function getAttributes(): array
     {
         return $this->attributes;
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getExceptAttributes(): array
+    {
+        return $this->exceptAttributes;
     }
 
     public function getAccess(): AttributeAccess
@@ -134,6 +147,7 @@ final readonly class AttributeRule implements AclRuleInterface
             $this->attributes,
             $access,
             $this->name,
+            $this->exceptAttributes,
         );
     }
 }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 
+use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\StoredAccessPolicy;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;

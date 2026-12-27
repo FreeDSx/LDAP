@@ -11,11 +11,13 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\AccessControl\Policy;
+namespace FreeDSx\Ldap\Server\AccessControl\Policy\Stored;
 
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 
 /**

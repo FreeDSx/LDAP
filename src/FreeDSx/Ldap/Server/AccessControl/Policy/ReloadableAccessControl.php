@@ -30,6 +30,8 @@ use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
+use function serialize;
+
 /**
  * Decides with whichever policy was installed last.
  *
@@ -72,7 +74,8 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
         $this->source = $source;
         $this->readGeneration = ++$this->generation;
 
-        if ($settings != $this->settings) {
+        // A loose comparison takes two node ids that read as the same number for one.
+        if (serialize($settings) !== serialize($this->settings)) {
             $this->settings = $settings;
             $this->settingsRevision++;
         }

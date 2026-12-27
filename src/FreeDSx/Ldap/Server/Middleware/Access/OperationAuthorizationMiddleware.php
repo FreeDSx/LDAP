@@ -703,7 +703,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 $token,
                 $dn,
                 $component->getName(),
-                AttributeAccess::Write,
+                AttributeAccess::Modify,
             );
         }
     }
@@ -731,7 +731,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                 $token,
                 $dn,
                 $attribute->getName(),
-                AttributeAccess::Write,
+                AttributeAccess::Add,
             );
         }
     }
@@ -768,7 +768,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
                     $token,
                     $dn,
                     $change->getAttribute()->getName(),
-                    AttributeAccess::Write,
+                    AttributeAccess::Modify,
                 );
             }
         }

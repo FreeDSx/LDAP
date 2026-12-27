@@ -120,7 +120,7 @@ class TargetAuthorizer
             $token,
             $targetDn,
             'userPassword',
-            AttributeAccess::Write,
+            AttributeAccess::Modify,
         );
     }
 }

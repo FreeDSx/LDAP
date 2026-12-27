@@ -57,7 +57,7 @@ use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\Policy\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReservedContextAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Policy\StoredAccessPolicy;
+use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\StoredAccessPolicy;
 use FreeDSx\Ldap\Server\AccessControl\Subject\InstalledAdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
