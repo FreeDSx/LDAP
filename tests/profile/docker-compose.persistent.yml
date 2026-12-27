@@ -11,6 +11,13 @@ services:
     volumes:
       - freedsx-server-data:/tmp
 
+  freedsx-server-target:
+    tmpfs: !reset []
+    environment:
+      FREEDSX_SERVER_ARGS: "--keep-db"
+    volumes:
+      - freedsx-server-target-data:/tmp
+
   mysql:
     tmpfs: !reset []
     volumes:
@@ -36,6 +43,7 @@ services:
 volumes:
   freedsx-data:
   freedsx-server-data:
+  freedsx-server-target-data:
   mysql-data:
   openldap-data:
   openldap-config:

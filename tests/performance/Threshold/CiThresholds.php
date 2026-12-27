@@ -25,23 +25,29 @@ final class CiThresholds
      */
     public const KNOWN_PROFILES = [
         'memory:swoole',
+        'memory:fiber',
         'sqlite:pcntl',
         'sqlite:swoole',
         'sqlite:swoole-pool',
+        'sqlite:fiber',
         'mysql:pcntl',
         'mysql:swoole',
         'mysql:swoole-pool',
+        'mysql:fiber',
     ];
 
     /**
-     * One Swoole worker shows that the runner works rather than how much it serves, which no throughput floor judges.
+     * One server process shows that the runner works rather than how much it serves, which no throughput floor judges.
      *
      * @var list<string>
      */
-    private const SINGLE_WORKER_PROFILES = [
+    private const SINGLE_PROCESS_PROFILES = [
         'memory:swoole',
+        'memory:fiber',
         'sqlite:swoole',
+        'sqlite:fiber',
         'mysql:swoole',
+        'mysql:fiber',
     ];
 
     /**
@@ -79,7 +85,7 @@ final class CiThresholds
 
     private static function minThroughput(string $key): ?float
     {
-        if (in_array($key, self::SINGLE_WORKER_PROFILES, true)) {
+        if (in_array($key, self::SINGLE_PROCESS_PROFILES, true)) {
             return null;
         }
 

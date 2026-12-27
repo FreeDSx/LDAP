@@ -43,6 +43,8 @@ services:
       MYSQL_DSN: "mysql:host=mysql;port=3306;dbname=freedsx"
       MYSQL_USER: "root"
       MYSQL_PASSWORD: "root"
+      FREEDSX_RUNNER: ${FREEDSX_RUNNER:-pcntl}
+      SWOOLE_WORKERS: ${SWOOLE_WORKERS:-1}
     # Every compared server keeps its data in memory, so disk speed and fsync policy stay out of the comparison.
     tmpfs:
       - /tmp
@@ -52,8 +54,8 @@ services:
       - >
         test -f vendor/autoload.php || composer install --no-interaction --no-progress;
         exec php -d opcache.enable_cli=1 -d opcache.jit_buffer_size=100M -d opcache.jit=${FREEDSX_JIT:-function} tests/bin/ldap-backend-storage.php
-        --transport=tcp --storage=${FREEDSX_STORAGE:-sqlite} --runner=${FREEDSX_RUNNER:-pcntl}
-        --workers=${SWOOLE_WORKERS:-1}
+        --transport=tcp --storage=${FREEDSX_STORAGE:-sqlite} --runner=$${FREEDSX_RUNNER}
+        --workers=$${SWOOLE_WORKERS}
         --port=10389 --seed-entries=${SEED_ENTRIES:-25000} ${FREEDSX_BENCH_ARGS:-} $${FREEDSX_SERVER_ARGS:-}
     # Ready only once seeding finishes and the server listens, so `up --wait` blocks until then.
     healthcheck:
@@ -62,6 +64,22 @@ services:
       timeout: 3s
       retries: 120
       start_period: 20s
+
+  # The second side when compare-ldap.sh compares two runners, left out of a plain `up` by its profile.
+  freedsx-server-target:
+    extends: freedsx-server
+    profiles: [runners]
+    container_name: freedsx-profile-server-target
+    ports: !override
+      - "10393:10389"
+    # Both would otherwise install the dependencies into the shared checkout at once.
+    depends_on:
+      freedsx-server:
+        condition: service_healthy
+    environment:
+      MYSQL_DSN: "mysql:host=mysql;port=3306;dbname=freedsx_target"
+      FREEDSX_RUNNER: ${FREEDSX_TARGET_RUNNER:-fiber}
+      SWOOLE_WORKERS: ${SWOOLE_TARGET_WORKERS:-1}
 
   mysql:
     image: mysql:8.4

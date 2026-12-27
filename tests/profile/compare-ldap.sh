@@ -9,9 +9,10 @@
 #       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=auto] [--storage=sqlite] [--runner=pcntl] [--mix=default]
 #       [--search-value=<prefix>] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up]
 #       [--persistent] [--swoole-workers=0] [--server-cpuset=auto] [--driver-cpuset=auto] [--jit=function]
-#       [--password-hash=strong] [--features=baseline]
+#       [--password-hash=strong] [--features=baseline] [--target-runner=<runner>] [--target-swoole-workers=0]
 #
 # --storage/--runner/--jit apply only to a freedsx side.
+# --target-runner and --target-swoole-workers set the second side when both are freedsx, to compare two runners.
 # --features=production runs every side as a production directory would: LDAPS with the test certificate, an audit log of
 # every write, a password policy recording each bind's outcome without locking anyone out, and failed binds in the mix.
 # OpenLDAP stamps an entry's last bind at most once a second where the others stamp every bind, which it cannot refine.
@@ -39,6 +40,9 @@
 #   # Any-vs-any: neither side is FreeDSx (both seeded over LDAP)
 #   composer compare-ldap -- --source=openldap --target=opendj
 #
+#   # One FreeDSx runner vs another
+#   composer compare-ldap -- --target=freedsx --runner=pcntl --target-runner=fiber
+#
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -60,6 +64,8 @@ CLIENTS=8
 DRIVER_PROCS=1
 KEEP_UP=0
 WORKERS=0
+TARGET_RUNNER=""
+TARGET_WORKERS=0
 SERVER_CPUSET=auto
 DRIVER_CPUSET=auto
 JIT=function
@@ -70,6 +76,8 @@ for arg in "$@"; do
     case "$arg" in
         --source=*)           SOURCE="${arg#*=}" ;;
         --target=*)           TARGET="${arg#*=}" ;;
+        --target-runner=*)    TARGET_RUNNER="${arg#*=}" ;;
+        --target-swoole-workers=*) TARGET_WORKERS="${arg#*=}" ;;
         --seed-entries=*)     SEED="${arg#*=}" ;;
         --seed-groups=*)      SEED_GROUPS="${arg#*=}" ;;
         --seed-group-size=*)  SEED_GROUP_SIZE="${arg#*=}" ;;
@@ -90,7 +98,7 @@ for arg in "$@"; do
         --features=*)         FEATURES="${arg#*=}" ;;
         --keep-up)            KEEP_UP=1 ;;
         --persistent)         COMPOSE+=(-f tests/profile/docker-compose.persistent.yml) ;;
-        -h|--help)            sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)            sed -n '2,44p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)                    echo "unknown arg: $arg" >&2; exit 2 ;;
     esac
 done
@@ -169,11 +177,18 @@ resolve_svc() {
     local key="$1" p="$2"
     case "$key" in
         freedsx)
+            local suffix="" runner="$RUNNER" workers="$WORKERS"
+            if [[ "$p" == "TGT" && "$SOURCE" == "freedsx" ]]; then
+                suffix=-target runner="$TARGET_RUNNER" workers="$TARGET_WORKERS"
+            fi
+            if [[ "$runner" == "swoole" && "$workers" != "0" ]]; then
+                runner="swoole:$workers"
+            fi
             # The admin is a member of cn=admins and held to the rules, unlike the privileged manager.
-            declare -g "${p}_SVC=freedsx-server" "${p}_CONT=freedsx-profile-server" "${p}_PORT=10389" \
+            declare -g "${p}_SVC=freedsx-server$suffix" "${p}_CONT=freedsx-profile-server$suffix" "${p}_PORT=10389" \
                 "${p}_BIND=cn=admin,dc=foo,dc=bar" "${p}_PW=12345" "${p}_BASE=dc=foo,dc=bar" \
                 "${p}_RUN_BIND=cn=admin,dc=foo,dc=bar" "${p}_RUN_PW=12345" \
-                "${p}_LABEL=FreeDSx/$STORAGE" "${p}_SETUP=none" "${p}_SORT_RULE=" "${p}_LDAPS_PORT=10389" ;;
+                "${p}_LABEL=FreeDSx/$STORAGE/$runner" "${p}_SETUP=none" "${p}_SORT_RULE=" "${p}_LDAPS_PORT=10389" ;;
         openldap)
             # slapd declares no ordering rule for sn and refuses to sort by it unless the request names one.
             declare -g "${p}_SVC=openldap" "${p}_CONT=freedsx-profile-openldap" "${p}_PORT=389" \
@@ -281,8 +296,18 @@ setup_openldap() {
         | load_ldif openldap docker exec -i freedsx-profile-openldap ldapmodify -x -c -H ldap://localhost -D "$bind" -w "$pw"
 }
 
-if [[ "$SOURCE" == "$TARGET" ]]; then
+if [[ "$SOURCE" == "$TARGET" && "$SOURCE" != "freedsx" ]]; then
     echo "--source and --target must differ (got '$SOURCE' for both)" >&2
+    exit 2
+fi
+
+if [[ "$SOURCE" == "$TARGET" && -z "$TARGET_RUNNER" ]]; then
+    echo "comparing freedsx with itself needs --target-runner" >&2
+    exit 2
+fi
+
+if [[ "$SOURCE" != "$TARGET" && ( -n "$TARGET_RUNNER" || "$TARGET_WORKERS" != "0" ) ]]; then
+    echo "--target-runner and --target-swoole-workers need freedsx on both sides" >&2
     exit 2
 fi
 
@@ -519,6 +544,18 @@ if [[ "$SOURCE" == "389ds" || "$TARGET" == "389ds" ]]; then
     docker compose "${COMPOSE[@]}" build 389ds
 fi
 
+# Two FreeDSx servers share an image, which both would build at once on a first run.
+if [[ "$SOURCE" == "$TARGET" ]]; then
+    docker compose "${COMPOSE[@]}" build freedsx-server
+fi
+
+# The second FreeDSx server has a database of its own, which a volume kept from an earlier run may lack.
+if [[ "$SOURCE" == "$TARGET" && "$STORAGE" == "mysql" ]]; then
+    docker compose "${COMPOSE[@]}" up -d --wait mysql
+    docker exec freedsx-profile-mysql mysql --wait -h127.0.0.1 -uroot -proot \
+        -e 'CREATE DATABASE IF NOT EXISTS freedsx_target'
+fi
+
 # FreeDSx's run identity is its own administrator, whose password is rehashed as the server starts.
 FREEDSX_BENCH_ARGS=""
 if [[ "$PASSWORD_HASH" == "strong" ]]; then
@@ -541,6 +578,7 @@ echo "==> up $SRC_LABEL ($SRC_SVC) + $TGT_LABEL ($TGT_SVC) (cpuset=$SERVER_CPUSE
 # Sharing cores with the driver can reverse which server looks faster, so each side is pinned to its own.
 PROFILE_CPUS="$CPUS" FREEDSX_STORAGE="$STORAGE" FREEDSX_RUNNER="$RUNNER" SEED_ENTRIES=0 \
 SERVER_CPUSET="$SERVER_CPUSET" SWOOLE_WORKERS="$WORKERS" FREEDSX_JIT="$JIT" FREEDSX_BENCH_ARGS="$FREEDSX_BENCH_ARGS" \
+FREEDSX_TARGET_RUNNER="$TARGET_RUNNER" SWOOLE_TARGET_WORKERS="$TARGET_WORKERS" \
 OPENLDAP_FEATURES="$FEATURES" \
     docker compose "${COMPOSE[@]}" up -d --wait "$SRC_SVC" "$TGT_SVC"
 
@@ -571,7 +609,7 @@ docker run --rm --network "$NET" --cpuset-cpus="$DRIVER_CPUSET" -v "$PWD":/app -
 
 if [[ "$KEEP_UP" -eq 0 ]]; then
     echo "==> tearing down (pass --keep-up to skip)"
-    docker compose "${COMPOSE[@]}" down
+    docker compose "${COMPOSE[@]}" --profile runners down
 fi
 
 exit "$STATUS"

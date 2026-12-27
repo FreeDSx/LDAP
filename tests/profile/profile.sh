@@ -52,7 +52,7 @@ for arg in "$@"; do
 done
 
 if [[ "$RUNNER" == "pcntl" ]]; then
-    echo "pcntl forks per connection and the sampler cannot unwind the children; stacks come back truncated. Use --runner=swoole." >&2
+    echo "pcntl forks per connection and the sampler cannot unwind the children; stacks come back truncated. Use --runner=swoole or --runner=fiber." >&2
     exit 2
 fi
 
@@ -123,7 +123,7 @@ docker exec "$CONTAINER" bash -lc "pkill -f 'ldap-backend-storage\.php' || true"
 
 if [[ "$KEEP_UP" -eq 0 ]]; then
     echo "==> tearing down profile stack (pass --keep-up to skip)"
-    docker compose "${COMPOSE[@]}" down
+    docker compose "${COMPOSE[@]}" --profile runners down
 fi
 
 echo
