@@ -27,7 +27,7 @@ Access Control
 Access control operates at four levels:
 
 - **Operation level**: Checked before each operation executes. Denial sends `INSUFFICIENT_ACCESS_RIGHTS` to the
-  client. Covers the following operations: Search, Add, Modify, Delete, ModifyDn, Compare, and PasswordModify.
+  client. Covers the following operations: Search, Add, Modify, Delete, ModifyDn, and Compare.
 - **Attribute level**: Checked for each attribute involved in Compare, Add, and Modify operations. Also applied to
   each Search result entry. Disallowed attributes are stripped before the entry is sent. If the entry itself is
   denied at operation level, it is suppressed entirely from results.
@@ -302,7 +302,7 @@ or on a policy built from `fromEmpty()`.
 |-----------------------------------------------------------|-----------------------------------------------------------------------------------|
 | `fullAccess($subject, $target = new AnyTargetMatcher())`  | Every operation, every attribute write, and relocation over the target            |
 | `selfServiceWrites($attributes = RulePresets::SELF_WRITABLE_ATTRIBUTES)` | Modify of the given attributes on an identity's own entry |
-| `credentialProtection()` | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`, `pwdHistory` and Password Modify rules, Modify of an identity's own password, plus privileged controls, extended operations and the password policy state for the administrator |
+| `credentialProtection()` | The `userPassword`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy` and `pwdHistory` rules, Modify of an identity's own password, plus Modify of any password, privileged controls, extended operations and the password policy state for the administrator |
 | `replicaGrants($replica = Subject::replicaNodes(), $target = new AnyTargetMatcher())` | Search of the target, the content-sync control, the ppolicy-forward extended operation, and the policy-state writes that forward needs |
 | `passwordPolicyStateAccess($subject)`                     | Reading the password policy state attributes, alongside any grant already made    |
 | `accountUnlock($subject, $target = new AnyTargetMatcher())` | Locking and unlocking the accounts in the target by a Modify of the lock alone, and reading `pwdAccountLockedTime` on any entry |
@@ -527,6 +527,30 @@ AclRules::fromEmpty()
 
 The self grants of `RulePresets::credentialProtection()` and `selfServiceWrites()`, and the grant of
 `accountUnlock()`, are attribute modify rules, so a broader attribute rule never reaches an entry through them.
+
+### Password Changes
+
+A password is changed by a Modify of `userPassword` or by the
+[Password Modify](General-Usage.md#password-modify-extended-operation) operation. The rules for a Modify of `userPassword`
+decide both.
+
+Denying an identity every Modify also stops it changing its own password, even one it must change after a reset. Put an
+allow ahead of the deny to keep that:
+
+```php
+$rules = AclRules::default()->prepend(
+    AttributeModifyRule::allow(
+        Subject::self(),
+        Target::any(),
+        'userPassword',
+    ),
+    OperationRule::deny(
+        Subject::group('cn=contractors,dc=example,dc=com'),
+        Target::any(),
+        OperationType::Modify,
+    ),
+);
+```
 
 ## Filter Rules
 

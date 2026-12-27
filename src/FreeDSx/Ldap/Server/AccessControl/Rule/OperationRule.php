@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -38,6 +39,8 @@ final readonly class OperationRule implements OperationRuleInterface
     /**
      * @param OperationType[] $operations Empty matches all operation types.
      * @param list<string> $exceptAttributes Lowercase names of attributes whose changes it leaves to a later rule.
+     *
+     * @throws InvalidArgumentException when Password Modify is named
      */
     public function __construct(
         private Effect $effect,
@@ -46,7 +49,14 @@ final readonly class OperationRule implements OperationRuleInterface
         private array $operations,
         private ?string $name = null,
         private array $exceptAttributes = [],
-    ) {}
+    ) {
+        // A deny of Password Modify would never be checked.
+        if (in_array(OperationType::PasswordModify, $operations, true)) {
+            throw new InvalidArgumentException(
+                'An operation rule cannot name Password Modify, which is decided as a Modify of userPassword.',
+            );
+        }
+    }
 
     public function named(?string $name): static
     {
@@ -110,6 +120,9 @@ final readonly class OperationRule implements OperationRuleInterface
             ));
     }
 
+    /**
+     * @throws InvalidArgumentException when Password Modify is named
+     */
     public static function allow(
         SubjectMatcherInterface $subject,
         TargetMatcherInterface $target = new AnyTargetMatcher(),
@@ -123,6 +136,9 @@ final readonly class OperationRule implements OperationRuleInterface
         );
     }
 
+    /**
+     * @throws InvalidArgumentException when Password Modify is named
+     */
     public static function deny(
         SubjectMatcherInterface $subject,
         TargetMatcherInterface $target = new AnyTargetMatcher(),

@@ -380,6 +380,27 @@ final class AclRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_credentialProtection_lets_an_administrator_change_any_password_on_an_empty_policy(): void
+    {
+        $acl = new RuleBasedAccessControl(self::withAdministrator(
+            AclRules::fromEmpty()->with(RulePresets::credentialProtection()),
+        ));
+
+        $acl->authorizeModify(
+            $this->admin(),
+            new Dn(self::USER_DN),
+            ['userPassword'],
+        );
+        $acl->authorizeAttribute(
+            $this->admin(),
+            new Dn(self::USER_DN),
+            'userPassword',
+            AttributeAccess::Modify,
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
     public function test_credentialProtection_keeps_an_earlier_modify_deny(): void
     {
         $acl = new RuleBasedAccessControl(AclRules::fromEmpty(
@@ -1029,24 +1050,24 @@ final class AclRulesTest extends TestCase
         ));
     }
 
-    public function test_default_restricts_passwordModify_to_self_or_admin(): void
+    public function test_default_restricts_modifying_a_password_to_self_or_admin(): void
     {
-        $this->subject->authorizeOperation(
-            OperationType::PasswordModify,
+        $this->subject->authorizeModify(
             $this->user(),
             new Dn(self::USER_DN),
+            ['userPassword'],
         );
-        $this->subject->authorizeOperation(
-            OperationType::PasswordModify,
+        $this->subject->authorizeModify(
             $this->admin(),
             new Dn(self::OTHER_DN),
+            ['userPassword'],
         );
 
         $this->expectException(OperationException::class);
-        $this->subject->authorizeOperation(
-            OperationType::PasswordModify,
+        $this->subject->authorizeModify(
             $this->user(),
             new Dn(self::OTHER_DN),
+            ['userPassword'],
         );
     }
 
@@ -1800,6 +1821,11 @@ final class AclRulesTest extends TestCase
 
     private static function defaultRules(): AclRules
     {
+        return self::withAdministrator(AclRules::default());
+    }
+
+    private static function withAdministrator(AclRules $rules): AclRules
+    {
         $schema = SchemaResource::Core->load();
         $names = new AclRuleNames(
             $schema,
@@ -1807,7 +1833,7 @@ final class AclRulesTest extends TestCase
             new AccessSettings([self::ADMIN_DN]),
         );
 
-        return $names->canonicalize(AclRules::default());
+        return $names->canonicalize($rules);
     }
 
     /**

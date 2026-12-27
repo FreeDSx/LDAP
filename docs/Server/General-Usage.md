@@ -1117,10 +1117,6 @@ $client->sendAndReceive(
 
 ### Access control
 
-Password Modify is protected at two levels:
-
-1. **Operation level** (`OperationType::PasswordModify`) — controls who may invoke the operation.
-2. **Attribute level** (`userPassword`) — controls who may write the password attribute.
-
-See [Access Control](Access-Control.md) for rule configuration. Anonymous access is always denied before the
+Password Modify is allowed to whoever may change `userPassword` with a plain modify. See
+[Password Changes](Access-Control.md#password-changes) for rule configuration. Anonymous access is always denied before the
 handler runs when `requireAuthentication` is enabled (the default).

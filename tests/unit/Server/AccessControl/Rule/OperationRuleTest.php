@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Rule;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
@@ -64,6 +65,18 @@ final class OperationRuleTest extends TestCase
         self::assertSame(
             [OperationType::Search, OperationType::Compare],
             $rule->getOperations(),
+        );
+    }
+
+    public function test_password_modify_cannot_be_named(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        OperationRule::deny(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Modify,
+            OperationType::PasswordModify,
         );
     }
 

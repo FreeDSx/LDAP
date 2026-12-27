@@ -296,10 +296,13 @@ final class OperationAuditorTest extends TestCase
         );
     }
 
-    public function test_record_password_modify_success_carries_target(): void
-    {
+    #[DataProvider('passwordChangeProvider')]
+    public function test_record_password_modify_success_carries_the_operation_and_target(
+        RequestInterface $request,
+        string $operation,
+    ): void {
         $this->subject->recordPasswordModifySuccess(
-            self::wrap(new PasswordModifyRequest(self::TARGET_DN)),
+            self::wrap($request),
             new Dn(self::TARGET_DN),
             $this->token,
         );
@@ -310,9 +313,34 @@ final class OperationAuditorTest extends TestCase
             $record['context'][EventContext::EVENT],
         );
         self::assertSame(
+            $operation,
+            $record['context'][EventContext::OPERATION],
+        );
+        self::assertSame(
             [EventContext::DN => self::TARGET_DN],
             $record['context'][EventContext::TARGET],
         );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface, string}>
+     */
+    public static function passwordChangeProvider(): iterable
+    {
+        yield 'a password modify' => [
+            new PasswordModifyRequest(self::TARGET_DN),
+            'password_modify',
+        ];
+        yield 'a modify' => [
+            new ModifyRequest(
+                self::TARGET_DN,
+                Change::replace(
+                    'userPassword',
+                    'new-secret',
+                ),
+            ),
+            'modify',
+        ];
     }
 
     public function test_record_password_modify_failure_falls_back_to_password_modify_failed(): void
@@ -331,6 +359,10 @@ final class OperationAuditorTest extends TestCase
         self::assertSame(
             ServerEvent::PasswordModifyFailed->value,
             $record['context'][EventContext::EVENT],
+        );
+        self::assertSame(
+            'password_modify',
+            $record['context'][EventContext::OPERATION],
         );
         self::assertSame(
             [EventContext::DN => self::TARGET_DN],

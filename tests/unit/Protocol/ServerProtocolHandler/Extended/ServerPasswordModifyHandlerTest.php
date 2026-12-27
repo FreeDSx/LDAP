@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Protocol\LdapEncoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerPasswordModifyHandler;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
@@ -112,6 +113,7 @@ final class ServerPasswordModifyHandlerTest extends TestCase
                         new SeededEntries(),
                     ),
                     $changeGuard,
+                    $this->fromContainer(AttributeTypeSpelling::class),
                 ),
                 new NodeRotationAuthorizer(
                     $this->createMock(ReadEntryInterface::class),

@@ -53,7 +53,6 @@ readonly class CoveredAttributes
         public array $ordinary,
         public array $protected,
         public array $protectedNames,
-        public string $password,
     ) {}
 
     public static function of(
@@ -83,7 +82,6 @@ readonly class CoveredAttributes
             $ordinary,
             $protected,
             $protectedNames,
-            $primary(AttributeTypeOid::NAME_USER_PASSWORD),
         );
     }
 

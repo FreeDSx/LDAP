@@ -7,9 +7,13 @@ namespace Tests\Support\FreeDSx\Ldap;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
+use FreeDSx\Ldap\Operation\OperationType;
+use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -36,7 +40,11 @@ final class LdapPasswordPolicyCommand extends Command
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
+    private const FROZEN_DN = 'cn=history-user,dc=foo,dc=bar';
+
     private const RESET_PROXY_DN = 'cn=reset-proxy,dc=foo,dc=bar';
+
+    private const RESET_USER_DN = 'cn=reset-user,dc=foo,dc=bar';
 
     private const WRITER_DN = 'cn=writer,dc=foo,dc=bar';
 
@@ -114,6 +122,12 @@ final class LdapPasswordPolicyCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Write server log messages to stdout for a test to wait on instead of sleeping',
+            )
+            ->addOption(
+                'password-rules',
+                null,
+                InputOption::VALUE_NONE,
+                'Let cn=helpdesk change passwords, and stop some accounts from having theirs changed',
             )
             ->addOption(
                 'sqlite-busy-timeout',
@@ -210,6 +224,10 @@ final class LdapPasswordPolicyCommand extends Command
                 'title',
             )->forWrite()));
 
+        if ($input->getOption('password-rules') === true) {
+            $options->setAclRules(self::withPasswordRules($options->getAclRules()));
+        }
+
         // The subentry run has no default, so any enforcement observed can only come from the subentry.
         if (!$useSubentries) {
             $options->getInitialSettings()
@@ -237,6 +255,45 @@ final class LdapPasswordPolicyCommand extends Command
         $server->run();
 
         return Command::SUCCESS;
+    }
+
+    private static function withPasswordRules(AclRules $rules): AclRules
+    {
+        $helpdesk = Subject::dn(self::HELPDESK_DN);
+
+        return $rules->prepend(
+            AttributeModifyRule::deny(
+                Subject::anyone(),
+                Target::dn(self::FROZEN_DN),
+                'userPassword',
+            ),
+            AttributeModifyRule::allow(
+                $helpdesk,
+                Target::any(),
+                'userPassword',
+            ),
+            AttributeRule::allow(
+                $helpdesk,
+                Target::any(),
+                'userPassword',
+            )->forWrite(),
+            // Of the two accounts that must change their password, only the first may.
+            AttributeModifyRule::allow(
+                Subject::self(),
+                Target::dn(self::RESET_PROXY_DN),
+                'userPassword',
+            ),
+            OperationRule::deny(
+                Subject::dn(self::RESET_PROXY_DN),
+                Target::any(),
+                OperationType::Modify,
+            ),
+            OperationRule::deny(
+                Subject::dn(self::RESET_USER_DN),
+                Target::any(),
+                OperationType::Modify,
+            ),
+        );
     }
 
     private function sqliteConfig(

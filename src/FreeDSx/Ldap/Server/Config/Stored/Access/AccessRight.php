@@ -39,11 +39,6 @@ enum AccessRight: string
     case Rename = 'rename';
 
     /**
-     * Changing a password with the Password Modify operation.
-     */
-    case PasswordModify = 'passwordModify';
-
-    /**
      * Seeing the values of attributes.
      */
     case Read = 'read';

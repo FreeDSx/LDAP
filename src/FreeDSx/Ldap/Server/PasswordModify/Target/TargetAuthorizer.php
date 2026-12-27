@@ -16,10 +16,11 @@ namespace FreeDSx\Ldap\Server\PasswordModify\Target;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
@@ -40,6 +41,7 @@ class TargetAuthorizer
         private readonly AccessControlInterface $accessControl,
         private readonly ReservedContextWriteGuard $reservedContexts,
         private readonly PasswordPolicyChangeGuard $changeGuard,
+        private readonly AttributeTypeSpelling $spelling,
     ) {}
 
     /**
@@ -111,15 +113,18 @@ class TargetAuthorizer
         AuthenticatedTokenInterface $token,
         Dn $targetDn,
     ): void {
-        $this->accessControl->authorizeOperation(
-            OperationType::PasswordModify,
+        // Access rules name attributes by the schema's primary names.
+        $password = $this->spelling->description(AttributeTypeOid::NAME_USER_PASSWORD);
+
+        $this->accessControl->authorizeModify(
             $token,
             $targetDn,
+            [$password],
         );
         $this->accessControl->authorizeAttribute(
             $token,
             $targetDn,
-            'userPassword',
+            $password,
             AttributeAccess::Modify,
         );
     }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Preset;
 
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
@@ -23,15 +22,15 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\EveryIdentitySubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 
 /**
- * Puts the credential rules first: userPassword and Password Modify for self and the administrator, userPassword and
- * pwdHistory readable by no one, and the lock, assigned policy, policy state, privileged controls and extended
- * operations for the administrator only.
+ * Puts the credential rules first: writes of userPassword for self and the administrator, userPassword and pwdHistory
+ * readable by no one, and the lock, assigned policy, policy state, privileged controls and extended operations for the
+ * administrator only.
  *
  * @api
  *
@@ -48,11 +47,19 @@ final readonly class CredentialProtection implements AclPresetInterface
                 ...BuiltInRule::CredentialProtection->naming(...self::denials()),
             )
             // Appended rather than prepended, letting an earlier Modify deny still hold.
-            ->append(...BuiltInRule::SelfPassword->naming(AttributeModifyRule::allow(
-                Subject::self(),
-                new AnyTargetMatcher(),
-                'userPassword',
-            )));
+            ->append(
+                ...BuiltInRule::SelfPassword->naming(self::modifyOfPassword(Subject::self())),
+                ...BuiltInRule::Administrators->naming(self::modifyOfPassword(Subject::administrators())),
+            );
+    }
+
+    private static function modifyOfPassword(SubjectMatcherInterface $subject): AttributeModifyRule
+    {
+        return AttributeModifyRule::allow(
+            $subject,
+            new AnyTargetMatcher(),
+            'userPassword',
+        );
     }
 
     /**
@@ -61,11 +68,6 @@ final readonly class CredentialProtection implements AclPresetInterface
     private static function selfRules(): array
     {
         return [
-            OperationRule::allow(
-                Subject::self(),
-                new AnyTargetMatcher(),
-                OperationType::PasswordModify,
-            ),
             AttributeRule::allow(
                 Subject::self(),
                 new AnyTargetMatcher(),
@@ -82,11 +84,6 @@ final readonly class CredentialProtection implements AclPresetInterface
         $administrators = Subject::administrators();
 
         return [
-            OperationRule::allow(
-                $administrators,
-                new AnyTargetMatcher(),
-                OperationType::PasswordModify,
-            ),
             AttributeRule::allow(
                 $administrators,
                 new AnyTargetMatcher(),
@@ -111,11 +108,6 @@ final readonly class CredentialProtection implements AclPresetInterface
         $everyone = new EveryIdentitySubjectMatcher();
 
         return [
-            OperationRule::deny(
-                $everyone,
-                new AnyTargetMatcher(),
-                OperationType::PasswordModify,
-            ),
             AttributeRule::deny(
                 $everyone,
                 new AnyTargetMatcher(),

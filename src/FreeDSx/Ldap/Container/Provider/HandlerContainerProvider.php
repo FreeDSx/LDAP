@@ -305,6 +305,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     accessControl: $container->get(AccessControlInterface::class),
                     reservedContexts: $container->get(ReservedContextWriteGuard::class),
                     changeGuard: $context->changeGuard,
+                    spelling: $container->get(AttributeTypeSpelling::class),
                 ),
                 rotations: new NodeRotationAuthorizer(
                     entries: $container->get(ReadEntryInterface::class),
