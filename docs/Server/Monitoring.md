@@ -45,7 +45,7 @@ determined is left off rather than returned empty.
 | --- | --- |
 | `serverHost` | Host name, to tell instances apart behind a load balancer. |
 | `serverVersion` | The configured DSE vendor version, if set. |
-| `serverRunner` | The process model in use (`pcntl` or `swoole`). |
+| `serverRunner` | The process model in use (`pcntl`, `swoole` or `fiber`). |
 | `serverWorkers` | Workers accepting connections. Omitted when the runner has no worker model. |
 | `serverStartTime`, `serverUptimeSeconds` | Start time and seconds since. |
 | `configReloadCount`, `configReloadTime` | Reloads that were actually performed, and the last one's time. A SIGHUP with nothing to reload, or one whose reload fails, does not count. |
@@ -64,7 +64,7 @@ determined is left off rather than returned empty.
 | `operationsAvgLatencyMsByType` | Mean latency in milliseconds per type, e.g. `search=1.83, bind=0.42`. |
 | `bindsByMethod` | Bind counts split by method, e.g. `anonymous=12, simple=200, sasl=8`. |
 | `searchesByScope` | Search counts split by scope, e.g. `base=4, one=10, sub=1388`. |
-| `operationsInProgressByType` | Operations currently executing, per type. Coroutine runner only (see [Runner Differences](#runner-differences)). |
+| `operationsInProgressByType` | Operations currently executing, per type. Omitted on PCNTL (see [Runner Differences](#runner-differences)). |
 | `trafficBytesSent`, `trafficBytesReceived` | LDAP protocol bytes written to and read from clients. |
 | `trafficEntriesReturned` | Search-result entries returned to clients. |
 | `replicaState` | Where a replica's sync with its provider stands: `connecting`, `refreshing`, `persisting`, `retrying` or `stopped`. This and the three below appear only on a [replica](Replication.md#read-only-replica). |
@@ -88,7 +88,7 @@ Open it to others with `RulePresets::monitorAccess()`, as shown in
 
 ## Runner Differences
 
-**Swoole**:
+**Swoole and Fiber**:
 
 * `cn=monitor` is fully live.
 * `operationsInProgressByType` is reported.

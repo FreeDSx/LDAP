@@ -123,9 +123,10 @@ connections, which means the recorded changes must be visible to whichever proce
 | --- | --- | --- |
 | PCNTL (default) | One forked child process per connection | A storage that is shared across processes, such as SQLite or MySQL. In-memory storage is private to each child, so the server refuses this pairing at startup. |
 | Swoole | One process, one coroutine per connection | Any storage, including in-memory, since everything shares one process. |
+| Fiber | One process, one fiber per connection | Any storage, including in-memory. It serves consumers but cannot run a replica. |
 
-In short, the persistent listen mode is available when either the Swoole runner is in use or the storage is shared
-across processes.
+In short, the persistent listen mode is available when either the runner serves every connection from one process or the
+storage is shared across processes.
 
 ## Access Control
 
@@ -175,7 +176,7 @@ limit counts the entries sent, not the deletes sent together as one set of entry
 The consumer chooses how it reads; the provider supports both:
 
 * Poll: the consumer receives the current content, or the changes since its saved cookie, and the request then ends.
-  This works on both runners with any journaling storage.
+  This works on every runner with any journaling storage.
 * Listen: the request stays open and the server sends changes as they happen. This needs the runner-or-storage
   condition described above. While a listen is idle, the server sends a periodic keepalive that advances the consumer's
   cookie and lets the server notice a consumer that has gone away. Unrelated operations sent during a sync are refused
@@ -202,10 +203,9 @@ Set either limit, both, or neither. The default policy keeps everything. A recor
 fails either limit. After the first start the limits are [stored](Configuration.md#stored-replication-settings), where
 the manager can change them without a restart.
 
-A retention sweep runs about every sixty seconds on both runners, and prunes when a limit is set. It runs off to the
-side so it does not block new connections. It runs as a short-lived forked child under PCNTL, or a background
-coroutine under Swoole. A prune that removes records writes a `storage.journal.pruned` entry to the event log with the count and
-duration. See [Logging](Logging.md).
+A retention sweep runs about every sixty seconds on every runner, and prunes when a limit is set. It runs off to the
+side so it does not block new connections. A prune that removes records writes a `storage.journal.pruned` entry to the
+event log with the count and duration. See [Logging](Logging.md).
 
 There is a sizing trade-off. Pruning moves the oldest point the journal can still serve. A consumer whose saved cookie
 is older than that point cannot be brought up to date incrementally, so it receives a full refresh on its next sync.

@@ -227,12 +227,13 @@ $options = new ServerOptions(
 );
 ```
 
-`RunnerConfig::forPcntl()` selects the forking runner, which is also the default.
+`RunnerConfig::forPcntl()` selects the forking runner, which is also the default. `RunnerConfig::forFiber()` serves every
+connection from one process without an extension.
 
 #### setMode
 
 `RunnerMode::Pcntl` forks a process per connection and is not available on Windows. `RunnerMode::Swoole` handles each connection in
-its own coroutine and requires the Swoole extension.
+its own coroutine and requires the Swoole extension. `RunnerMode::Fiber` handles each connection in a PHP fiber.
 
 **Default**: `RunnerMode::Pcntl`
 
@@ -240,7 +241,7 @@ its own coroutine and requires the Swoole extension.
 
 Worker processes the Swoole runner accepts on. `1` runs a single process. `0` auto-detects, honouring container CPU
 limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
-since it already spans cores by forking.
+since it already spans cores by forking. The Fiber runner always runs one process.
 
 **Note**: Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
 them all.
@@ -258,6 +259,7 @@ RunnerConfig::forSwoole()->setMemoryLimit(2_147_483_648);
 
 * **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit. It limits PHP's own
   memory, and connections hold more outside of it.
+* **Fiber:** the same, with all of it given to the one process.
 * **PCNTL:** the server accepts only as many connections as fit, even when
   [setMaxConnections](#setmaxconnections) is higher. At the defaults, 2 GiB fits about 115, or about 170 with opcache
   turned on (`opcache.enable_cli=1`).
@@ -269,26 +271,36 @@ See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 
 ### Choosing a runner
 
-|                                     | PCNTL                                              | Swoole                                                               |
-|-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|
-| Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                |
-| A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       |
-| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) |
-| CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         |
-| In-memory directory                 | Refused at startup                                 | Supported                                                            |
-| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 |
+|                                     | PCNTL                                              | Swoole                                                               | Fiber                                              |
+|-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|----------------------------------------------------|
+| Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                | One process serving every connection               |
+| A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       | Delays every other client until it finishes        |
+| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) | About 0.45 MiB                         |
+| CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         | About the same as Swoole                           |
+| Connections                         | Up to [setMaxConnections](#setmaxconnections)      | Up to [setMaxConnections](#setmaxconnections)                        | The same on PHP 8.6, fewer [before it](#connections-on-the-fiber-runner) |
+| In-memory directory                 | Refused at startup                                 | Supported                                                            | Supported                                          |
+| Proxy or replica                    | Supported                                          | Supported                                                            | Refused at startup                                 |
+| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | Linux or macOS; the pcntl extension for [signals](#signals) |
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
-or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries.
+or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries. On
+the Fiber runner every query to SQLite or MySQL counts as one too, since other clients wait until it returns.
 
 Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or bcrypt, or when a steady response time
 for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,
-binds against cheaper password schemes, or an in-memory directory.
+binds against cheaper password schemes, or an in-memory directory. Prefer Fiber for the same when one process is enough
+or the Swoole extension is not available.
 
 The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind. See [Sizing](Sizing.md) for
 more on memory.
 
 **Note**: These numbers may vary slightly based on your environment and setup.
+
+### Connections on the Fiber runner
+
+Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 320 clients
+with SQLite storage, 480 with MySQL and 960 in memory, even when [setMaxConnections](#setmaxconnections) is higher. Set
+it no higher than that to start without the [warning](#concurrency-limits).
 
 ### Which backends can use more than one worker
 
@@ -322,6 +334,11 @@ once. The `reason` says which of these applies.
 * `memory_limit`: it can run out of memory.
 * `storage_blocks_worker`: a SQLite lock wait blocks every client in the worker.
 
+**PHP cannot wait on enough open files at once:**
+
+* `watched_stream_limit`: the server accepts fewer connections than [setMaxConnections](#setmaxconnections) allows, given
+  as `max_connections`. See [Connections on the Fiber runner](#connections-on-the-fiber-runner).
+
 **[setMemoryLimit](#setmemorylimit) cannot be met as configured:**
 
 * `server_memory_limit`: it fits fewer connections than [setMaxConnections](#setmaxconnections) allows, so the server
@@ -346,6 +363,9 @@ once. The `reason` says which of these applies.
 | `SIGUSR1` | Not used | Swoole restarts each worker in turn, which drops paged searches and sync streams; prefer `SIGHUP` |
 | `SIGTERM` | Drains, then exits | Every worker drains, then the pool exits; a worker still running 3 s past the shutdown timeout set at startup is killed |
 | `SIGINT` / `SIGQUIT` | Drains, then exits | Ends the master at once; sent to the process group (as Ctrl-C does), each worker still drains, but sent to the master alone the workers keep running, so stop a pool with `SIGTERM` |
+
+The Fiber runner needs the pcntl extension to act on signals. Without it, any of them ends the server at once, and only
+a change to a [setting stored in the directory](#directory-stored-configuration) reloads it.
 
 Reloading a pool in place means sending `SIGHUP` to a worker or to the process group rather than to the master alone,
 because the pool master cannot forward signals. Every worker follows a reload any one of them receives:
@@ -459,7 +479,8 @@ in the accept loop.
 
 The most concurrent client connections the whole server accepts, on every runner. Once reached, further connections
 are closed without being served, and `connectionsRejected` in [cn=monitor](Monitoring.md) counts them. Set `0` for no
-limit. On PCNTL, [setMemoryLimit](#setmemorylimit) can lower it.
+limit. On PCNTL, [setMemoryLimit](#setmemorylimit) can lower it. So can the
+[open files PHP can wait on](#connections-on-the-fiber-runner) on the Fiber runner.
 
 ```php
 $options->getNetworkConfig()->setMaxConnections(4096);

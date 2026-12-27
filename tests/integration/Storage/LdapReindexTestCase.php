@@ -170,6 +170,7 @@ abstract class LdapReindexTestCase extends TestCase
         match ($this->runnerMode()) {
             RunnerMode::Swoole => $this->requireSwoole(),
             RunnerMode::Pcntl => $this->requirePcntl(),
+            RunnerMode::Fiber => null,
         };
     }
 

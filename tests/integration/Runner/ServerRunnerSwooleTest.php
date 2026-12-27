@@ -13,108 +13,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
-use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SharedRequestBudgetTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SingleProcessTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SwooleRunnerTrait;
-use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
-
-use function fclose;
 
 /**
  * Runs the shared runner suite against the Swoole ServerRunner.
  */
 final class ServerRunnerSwooleTest extends ServerRunnerLimitsTestCase
 {
-    use SharedRequestBudgetTestsTrait;
+    use SingleProcessTestsTrait;
     use StraySignalTestsTrait;
     use SwooleRunnerTrait;
-
-    public function testConnectionsOpenedAcrossAReloadShareOneRequestBudget(): void
-    {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            [
-                '--log',
-                '--reload-flag-file=' . $flagFile->path,
-                '--max-held-request-size=550000',
-            ],
-        );
-        $stalled = $this->stalledClient(60_000);
-        $queue = null;
-
-        try {
-            $this->reloadServer();
-            $queue = $this->boundRawQueue();
-            $queue->sendMessage(new LdapMessageRequest(
-                2,
-                self::searchHoldingManyElements(),
-            ));
-
-            self::assertSame(
-                [2 => ResultCode::BUSY],
-                $this->resultCodesFor(
-                    $queue,
-                    2,
-                ),
-            );
-        } finally {
-            $queue?->close();
-            fclose($stalled);
-            $flagFile->remove();
-        }
-    }
-
-    public function testAReloadChangingTheBindNameAttributeIsRefusedWithInMemoryStorage(): void
-    {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            [
-                '--log',
-                '--reload-flag-file=' . $flagFile->path,
-                ...static::untranslatedStorageArgs(),
-            ],
-        );
-
-        try {
-            $before = $this->advertisedAltServer();
-            $flagFile->write('bind-by-mail');
-            $this->sendServerSignal(SIGHUP);
-            $this->waitForServerOutput('configuration reloaded...');
-
-            self::assertSame(
-                [null, null],
-                [$before, $this->advertisedAltServer()],
-            );
-        } finally {
-            $flagFile->remove();
-        }
-    }
-
-    public function testOneProcessRunsUnderAllOfTheServerMemoryLimit(): void
-    {
-        $output = $this->createServerProcess(
-            'tcp',
-            [
-                '--log',
-                '--server-memory-limit=120000000',
-            ],
-        );
-        $this->authenticateUser();
-
-        self::assertStringContainsString(
-            "reason='memory_below_minimum' memory_limit=120000000",
-            $output,
-        );
-    }
-
-    protected static function untranslatedStorageArgs(): array
-    {
-        return ['--storage=memory'];
-    }
 }

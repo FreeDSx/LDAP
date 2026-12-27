@@ -214,17 +214,16 @@ class ConnectionAcceptor
         $this->activeSockets[$socketId] = $socket;
 
         $this->spawner->spawn(function () use ($socket, $socketId): void {
-            $this->metricsRecorder->record(ConnectionObservation::Opened);
-
             try {
+                $this->metricsRecorder->record(ConnectionObservation::Opened);
                 $this->handleClient($socket, $socketId);
             } finally {
                 unset($this->activeSockets[$socketId]);
                 unset($this->activeHandlers[$socketId]);
 
                 $this->connectionSlots->release();
-                $this->metricsRecorder->record(ConnectionObservation::Closed);
                 $this->endDrainOnceEmpty();
+                $this->metricsRecorder->record(ConnectionObservation::Closed);
             }
         });
     }

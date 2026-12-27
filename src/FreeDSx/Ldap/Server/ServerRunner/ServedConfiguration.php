@@ -35,6 +35,7 @@ readonly class ServedConfiguration
         private ServerListenerOptionsInterface $options,
         private ServerProtocolFactoryInterface $protocolFactory,
         private EventLogger $events,
+        private ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ) {}
 
     public function makeHandler(
@@ -57,7 +58,7 @@ readonly class ServedConfiguration
 
     public function maxConnections(): int
     {
-        return $this->options->getNetworkConfig()->getMaxConnections();
+        return $this->ceiling->applyTo($this->options->getNetworkConfig()->getMaxConnections());
     }
 
     public function acceptTimeout(): float

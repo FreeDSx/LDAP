@@ -14,34 +14,52 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\Requirement\CoroutineSafeStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
 use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
-final class CoroutineSafeStorageRequirementTest extends TestCase
+final class ConnectionPerClientStorageRequirementTest extends TestCase
 {
     private ServerOptions $options;
 
-    private CoroutineSafeStorageRequirement $subject;
+    private ConnectionPerClientStorageRequirement $subject;
 
     protected function setUp(): void
     {
         $this->options = TestServerOptions::sqlite();
-        $this->subject = new CoroutineSafeStorageRequirement($this->options);
+        $this->subject = new ConnectionPerClientStorageRequirement($this->options);
     }
 
-    public function test_an_in_memory_sqlite_database_is_refused_under_swoole(): void
+    /**
+     * @return array<string, array{RunnerConfig, string}>
+     */
+    public static function runnerProvider(): array
     {
+        return [
+            'swoole' => [RunnerConfig::forSwoole(1), 'The Swoole runner opens a connection for each client'],
+            'fiber' => [RunnerConfig::forFiber(), 'The Fiber runner opens a connection for each client'],
+        ];
+    }
+
+    #[DataProvider('runnerProvider')]
+    public function test_an_in_memory_sqlite_database_is_refused_naming_the_runner(
+        RunnerConfig $runner,
+        string $expectedMessage,
+    ): void {
+        $this->options->setRunnerConfig($runner);
+
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('an in-memory SQLite database is not supported');
+        $this->expectExceptionMessage($expectedMessage);
 
         $this->subject->assertMet();
     }
 
-    public function test_a_sqlite_file_is_met_under_swoole(): void
+    public function test_a_sqlite_file_is_met(): void
     {
         $this->options->getDatabaseConfig()->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
 
@@ -50,7 +68,7 @@ final class CoroutineSafeStorageRequirementTest extends TestCase
         $this->subject->assertMet();
     }
 
-    public function test_in_memory_storage_is_met_under_swoole(): void
+    public function test_in_memory_storage_is_met(): void
     {
         $this->options->getDatabaseConfig()->setStorageConfig(new InMemoryStorageConfig());
 

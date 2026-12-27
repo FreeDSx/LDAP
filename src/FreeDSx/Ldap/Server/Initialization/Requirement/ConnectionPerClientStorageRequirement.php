@@ -18,14 +18,16 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerOptions;
 
+use function sprintf;
+
 /**
- * An in-memory SQLite database belongs to one connection, and the Swoole runner opens one per coroutine.
+ * An in-memory SQLite database belongs to one connection, and a runner whose clients share a process opens one for each.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class CoroutineSafeStorageRequirement implements RequirementInterface
+readonly class ConnectionPerClientStorageRequirement implements RequirementInterface
 {
     public function __construct(private ServerOptions $options) {}
 
@@ -37,8 +39,9 @@ readonly class CoroutineSafeStorageRequirement implements RequirementInterface
             return;
         }
 
-        throw new RuntimeException(
-            'The Swoole runner opens a connection per coroutine, so an in-memory SQLite database is not supported.',
-        );
+        throw new RuntimeException(sprintf(
+            'The %s runner opens a connection for each client, so an in-memory SQLite database is not supported.',
+            $this->options->getRunnerConfig()->getMode()->name,
+        ));
     }
 }

@@ -72,7 +72,7 @@ final class LoadTestCommand extends Command
                 'runner',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Server runner: ' . self::enumChoices(RunnerMode::cases()) . ' (memory REQUIRES swoole)',
+                'Server runner: ' . self::enumChoices(RunnerMode::cases()) . ' (memory REQUIRES swoole or fiber)',
             )
             ->addOption(
                 'swoole-workers',

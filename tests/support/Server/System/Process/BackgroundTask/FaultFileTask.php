@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask;
 
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedRunnableInterface;
 use RuntimeException;
 
@@ -25,14 +26,12 @@ use const SIGKILL;
 
 /**
  * A long-lived task that throws, or kills its own process, while a fault file exists and otherwise runs until stopped.
- *
- * Functions that wait are left unimported, since the JIT can bind an imported one before something else may hook it (such as Swoole).
  */
 final class FaultFileTask implements LongLivedRunnableInterface
 {
     public const NAME = 'fault-file-task';
 
-    private const POLL_MICROSECONDS = 50_000;
+    private const POLL_SECONDS = 0.05;
 
     private bool $isStopped = false;
 
@@ -41,6 +40,7 @@ final class FaultFileTask implements LongLivedRunnableInterface
      */
     public function __construct(
         private readonly string $faultFile,
+        private readonly SleeperInterface $sleeper,
         private readonly bool $killsProcess = false,
     ) {}
 
@@ -51,7 +51,7 @@ final class FaultFileTask implements LongLivedRunnableInterface
                 $this->fail();
             }
 
-            usleep(self::POLL_MICROSECONDS);
+            $this->sleeper->sleep(self::POLL_SECONDS);
         }
     }
 

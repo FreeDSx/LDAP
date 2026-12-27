@@ -27,6 +27,7 @@ final class RunnerModeTest extends TestCase
         return [
             'pcntl' => [RunnerMode::Pcntl, false],
             'swoole' => [RunnerMode::Swoole, true],
+            'fiber' => [RunnerMode::Fiber, true],
         ];
     }
 

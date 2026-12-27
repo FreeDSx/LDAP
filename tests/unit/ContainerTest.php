@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap;
 
 use DateTimeImmutable;
+use FreeDSx\EventLoop\EventLoop;
+use FreeDSx\EventLoop\Poller\PollerType;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
@@ -223,6 +225,7 @@ use FreeDSx\Ldap\Server\Proxy\ProxyUpstreamSession;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
@@ -2140,6 +2143,37 @@ class ContainerTest extends TestCase
             SwooleServerRunner::class,
             $container->get(ServerRunnerInterface::class),
         );
+    }
+
+    public function test_the_fiber_runner_starts_and_warns_of_the_clients_it_can_wait_on(): void
+    {
+        $logger = new RecordingLogger();
+        $container = Container::forServer(
+            TestServerOptions::defaults()
+                ->setLogger($logger)
+                ->setRunnerConfig(RunnerConfig::forFiber()),
+            [EventLoop::class => EventLoop::create(PollerType::Select)],
+        );
+        $container->get(ServerInitialization::class)->start();
+
+        self::assertInstanceOf(
+            FiberServerRunner::class,
+            $container->get(ServerRunnerInterface::class),
+        );
+        self::assertContains(
+            [LogLevel::WARNING, ConcurrencyLimitReason::WatchedStreamLimit->value],
+            $this->concurrencyLimitsRecorded($logger),
+        );
+    }
+
+    public function test_the_fiber_runner_refuses_to_start_a_proxy(): void
+    {
+        $container = $this->proxyContainerFor(new ProxyServerOptions(runnerConfig: RunnerConfig::forFiber()));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The Fiber runner cannot run a proxy.');
+
+        $container->get(ServerInitialization::class)->start();
     }
 
     public function test_a_proxy_on_a_unix_socket_is_clamped_to_one_process_and_says_why(): void

@@ -15,6 +15,7 @@ namespace Tests\Support\FreeDSx\Ldap\Storage;
 
 use Closure;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 
 use function file_exists;
 use function fwrite;
@@ -24,16 +25,17 @@ use const STDOUT;
 
 /**
  * Runs each write in place, first holding it while a cue file exists, for a test to act while a write is in flight.
- *
- * Functions that wait are left unimported, since the JIT can bind an imported one before something else may hook it (such as Swoole).
  */
 final class HeldWriterQueue implements WriterQueueInterface
 {
     public const HELD_MARKER = 'A write is held.';
 
-    private const POLL_MICROSECONDS = 10_000;
+    private const POLL_SECONDS = 0.01;
 
-    public function __construct(private readonly string $cueFile) {}
+    public function __construct(
+        private readonly string $cueFile,
+        private readonly SleeperInterface $sleeper,
+    ) {}
 
     public function run(Closure $job): mixed
     {
@@ -44,7 +46,7 @@ final class HeldWriterQueue implements WriterQueueInterface
             );
         }
         while (file_exists($this->cueFile)) {
-            usleep(self::POLL_MICROSECONDS);
+            $this->sleeper->sleep(self::POLL_SECONDS);
         }
 
         return $job();

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -36,6 +37,7 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
         private ServerListenerOptionsInterface $options,
         private SystemResources $resources,
         private RequestBudget $budget,
+        private ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ) {}
 
     public function warnings(): array
@@ -45,7 +47,7 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
         }
 
         $network = $this->options->getNetworkConfig();
-        $maxConnections = $network->getMaxConnections();
+        $maxConnections = $this->ceiling->applyTo($network->getMaxConnections());
         $heldRequestSize = $this->budget->limitFor($network->getMaxHeldRequestSize());
         $isReached = $this->resources->memoryLimit()->isReachedBefore(
             $maxConnections,

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use Closure;
+use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
@@ -39,6 +40,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryMinimumAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ServerMemoryLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\WatchedStreamLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
@@ -74,20 +76,31 @@ use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ProcessConnectionSlots;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerConfiguration;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\FiberRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\PcntlRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\FiberStorageRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\PcntlStorageRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\SwooleStorageRuntime;
@@ -125,6 +138,15 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             LongLivedTasks::class => static fn(): LongLivedTasks => new LongLivedTasks(),
             ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
             SystemResources::class => static fn(): SystemResources => new SystemResources(),
+            EventLoop::class => static fn(): EventLoop => EventLoop::create(),
+            EventLoopTaskSpawner::class => $this->makeEventLoopTaskSpawner(...),
+            ReloadRequester::class => static fn(Container $c): ReloadRequester => new ReloadRequester(
+                $c->get(EventLoopTaskSpawner::class),
+            ),
+            ConnectionCeiling::class => static fn(Container $c): ConnectionCeiling => new ConnectionCeiling(
+                $c->get(SocketRuntimeInterface::class)->watchableStreams(),
+                $c->get(ListenerContributorInterface::class)->descriptorsPerClient(),
+            ),
             RuntimeInterface::class => $this->makeRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
             StorageRuntimeInterface::class => $this->makeStorageRuntime(...),
@@ -228,6 +250,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlRuntime(),
             RunnerMode::Swoole => new SwooleRuntime(),
+            RunnerMode::Fiber => new FiberRuntime(
+                $container->get(EventLoop::class),
+                $container->get(EventLoopTaskSpawner::class),
+                $container->get(ReloadRequester::class),
+            ),
         };
     }
 
@@ -236,6 +263,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlSocketRuntime(),
             RunnerMode::Swoole => new SwooleSocketRuntime(),
+            RunnerMode::Fiber => new FiberSocketRuntime($container->get(EventLoop::class)),
         };
     }
 
@@ -244,6 +272,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
             RunnerMode::Swoole => new SwooleStorageRuntime(),
+            RunnerMode::Fiber => new FiberStorageRuntime($container->get(EventLoopTaskSpawner::class)),
         };
     }
 
@@ -252,7 +281,16 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => $this->makePcntlServerRunner($container),
             RunnerMode::Swoole => $this->makeSwooleServerRunner($container),
+            RunnerMode::Fiber => $this->makeFiberServerRunner($container),
         };
+    }
+
+    private function makeEventLoopTaskSpawner(Container $container): EventLoopTaskSpawner
+    {
+        return new EventLoopTaskSpawner(
+            $container->get(EventLoop::class),
+            $this->makeEventLogger($container->get(ServerListenerOptionsInterface::class)),
+        );
     }
 
     private function runnerMode(Container $container): RunnerMode
@@ -302,6 +340,38 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 withTaskProcess: $backgroundTasks->hasTasks(),
             )
             : new SwooleServerRunner($workerFactory);
+    }
+
+    private function makeFiberServerRunner(Container $container): FiberServerRunner
+    {
+        $tasks = $container->get(EventLoopTaskSpawner::class);
+        $socketServerFactory = $container->get(SocketServerFactory::class);
+        $metricsRecorder = $container->get(MetricsRecorderInterface::class);
+        $configuration = new ServerConfiguration(
+            $this->makeRunnerConfiguration($container),
+            $container->get(ConnectionCeiling::class),
+            $metricsRecorder,
+        );
+
+        return new FiberServerRunner(
+            tasks: $tasks,
+            configuration: $configuration,
+            socketServerFactory: $socketServerFactory,
+            acceptor: new ConnectionAcceptor(
+                $configuration->served(),
+                $socketServerFactory->isTlsHandshakeDeferred(),
+                new ProcessConnectionSlots(),
+                $tasks,
+                $container->get(RuntimeInterface::class)->stoppableSleeper(),
+                $metricsRecorder,
+            ),
+            backgroundTasks: $this->makeSpawnedBackgroundTasks(
+                $container,
+                $tasks,
+            ),
+            signals: new ServerSignals($tasks),
+            reloads: $container->get(ReloadRequester::class),
+        );
     }
 
     private function makePcntlBackgroundTasks(Container $container): BackgroundTasksInterface
@@ -458,6 +528,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $resources = $container->get(SystemResources::class);
         $contributor = $container->get(ListenerContributorInterface::class);
         $capacity = $container->get(ConnectionCapacity::class);
+        $ceiling = $container->get(ConnectionCeiling::class);
 
         return [
             new MemoryLimitNotAppliedAdvisory(
@@ -484,11 +555,17 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $options,
                 $resources->openFileLimit(),
                 $contributor->descriptorsPerClient(),
+                $ceiling,
+            ),
+            new WatchedStreamLimitAdvisory(
+                $network,
+                $ceiling,
             ),
             new MemoryLimitAdvisory(
                 $options,
                 $resources,
                 $container->get(RequestBudget::class),
+                $ceiling,
             ),
         ];
     }
@@ -569,6 +646,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $metricsRollup = $this->makeMetricsRollup($container);
         if ($metricsRollup !== null) {
             $shared[MetricsRollupCoordinator::class] = $metricsRollup;
+        }
+        // Kept since only the loop already running can serve what a reload builds.
+        if ($this->runnerMode($container) === RunnerMode::Fiber) {
+            $shared[EventLoop::class] = $container->get(EventLoop::class);
+            $shared[EventLoopTaskSpawner::class] = $container->get(EventLoopTaskSpawner::class);
         }
 
         return $shared + $container->get(ListenerContributorInterface::class)->reloadInstances();

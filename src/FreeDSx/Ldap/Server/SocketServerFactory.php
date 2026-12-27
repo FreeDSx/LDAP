@@ -68,6 +68,7 @@ readonly class SocketServerFactory
             ->setSslCapturePeerCert($this->runtime->capturesPeerCertificates())
             ->setSslCaCert($this->network->getSslCaCert())
             ->setTimeoutHandshake($this->network->getSslHandshakeTimeout())
+            ->setBacklog($this->runtime->backlog())
             ->setReusePort($this->reusePort)
             ->setTcpNoDelay(!$isUnixSocket);
 

@@ -1144,7 +1144,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ServerOptions::class),
             $container->get(ServedSettingsReader::class),
             $container->get(ContainerReloadFactory::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            [
+                // Kept since a change can also be applied from inside the running server.
+                RuntimeInterface::class => $container->get(RuntimeInterface::class),
+                ...$container->get(ListenerContributorInterface::class)->reloadInstances(),
+            ],
         );
     }
 

@@ -20,12 +20,12 @@ jobs:
             task: integration
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Integration-Server
-            test-options: '-- --testsuite integration-server --exclude-group runner-twin-swoole'
+            test-options: '-- --testsuite integration-server --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber'
           - name: Integration Coverage (integration-directory)
             task: integration
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Integration-Directory
-            test-options: '-- --testsuite integration-directory --exclude-group runner-twin-swoole'
+            test-options: '-- --testsuite integration-directory --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber'
     steps:
       - name: Checkout
         uses: actions/checkout@v3

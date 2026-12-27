@@ -4,12 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
+use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
@@ -88,7 +95,21 @@ final class FaultOptionGroup implements OptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): array {
-        $instances = [];
+        $loop = EventLoop::create();
+        $tasks = new EventLoopTaskSpawner(
+            $loop,
+            $this->eventLogger($options),
+        );
+        $sleeper = $this->sleeper(
+            $options,
+            $loop,
+            $tasks,
+        );
+        // Shared since a fault has to wait on the loop the server runs.
+        $instances = [
+            EventLoop::class => $loop,
+            EventLoopTaskSpawner::class => $tasks,
+        ];
         $failFork = $this->getCountOption(
             $input,
             'fail-fork',
@@ -104,6 +125,7 @@ final class FaultOptionGroup implements OptionGroupInterface
         if ($failAccept > 0) {
             $instances[SocketServerFactory::class] = $this->failingAcceptFactory(
                 $options,
+                $loop,
                 $failAccept,
             );
         }
@@ -115,6 +137,7 @@ final class FaultOptionGroup implements OptionGroupInterface
         if ($failBindWhen !== '') {
             $instances[SocketServerFactory::class] = $this->failingBindFactory(
                 $options,
+                $loop,
                 $failBindWhen,
             );
         }
@@ -124,7 +147,10 @@ final class FaultOptionGroup implements OptionGroupInterface
             'crash-task-when',
         );
         if ($crashTaskWhen !== '') {
-            $instances[LongLivedTasks::class] = $this->faultFileTasks($crashTaskWhen);
+            $instances[LongLivedTasks::class] = $this->faultFileTasks(
+                $crashTaskWhen,
+                $sleeper,
+            );
         }
 
         $killTaskProcessWhen = $this->getStringOption(
@@ -134,6 +160,7 @@ final class FaultOptionGroup implements OptionGroupInterface
         if ($killTaskProcessWhen !== '') {
             $instances[LongLivedTasks::class] = $this->faultFileTasks(
                 $killTaskProcessWhen,
+                $sleeper,
                 killsProcess: true,
             );
         }
@@ -143,7 +170,10 @@ final class FaultOptionGroup implements OptionGroupInterface
             'hold-writes-while',
         );
         if ($holdWritesWhile !== '') {
-            $instances[WriterQueueInterface::class] = new HeldWriterQueue($holdWritesWhile);
+            $instances[WriterQueueInterface::class] = new HeldWriterQueue(
+                $holdWritesWhile,
+                $sleeper,
+            );
         }
 
         return $instances;
@@ -151,12 +181,14 @@ final class FaultOptionGroup implements OptionGroupInterface
 
     private function faultFileTasks(
         string $faultFile,
+        SleeperInterface $sleeper,
         bool $killsProcess = false,
     ): LongLivedTasks {
         return new LongLivedTasks([new LongLivedTask(
             FaultFileTask::NAME,
             static fn(): FaultFileTask => new FaultFileTask(
                 $faultFile,
+                $sleeper,
                 $killsProcess,
             ),
         )]);
@@ -164,11 +196,15 @@ final class FaultOptionGroup implements OptionGroupInterface
 
     private function failingAcceptFactory(
         ServerOptions $options,
+        EventLoop $loop,
         int $failAccept,
     ): FailingAcceptSocketServerFactory {
         return new FailingAcceptSocketServerFactory(
             network: $options->getNetworkConfig(),
-            runtime: $this->runtime($options),
+            runtime: $this->runtime(
+                $options,
+                $loop,
+            ),
             eventLogger: $this->eventLogger($options),
             reusePort: $this->reusesPort($options),
             failingAccepts: $failAccept,
@@ -177,22 +213,44 @@ final class FaultOptionGroup implements OptionGroupInterface
 
     private function failingBindFactory(
         ServerOptions $options,
+        EventLoop $loop,
         string $faultFile,
     ): FailingBindSocketServerFactory {
         return new FailingBindSocketServerFactory(
             network: $options->getNetworkConfig(),
-            runtime: $this->runtime($options),
+            runtime: $this->runtime(
+                $options,
+                $loop,
+            ),
             eventLogger: $this->eventLogger($options),
             reusePort: $this->reusesPort($options),
             faultFile: $faultFile,
         );
     }
 
-    private function runtime(ServerOptions $options): SocketRuntimeInterface
-    {
+    private function runtime(
+        ServerOptions $options,
+        EventLoop $loop,
+    ): SocketRuntimeInterface {
         return match ($options->getRunnerConfig()->getMode()) {
             RunnerMode::Pcntl => new PcntlSocketRuntime(),
             RunnerMode::Swoole => new SwooleSocketRuntime(),
+            RunnerMode::Fiber => new FiberSocketRuntime($loop),
+        };
+    }
+
+    private function sleeper(
+        ServerOptions $options,
+        EventLoop $loop,
+        EventLoopTaskSpawner $tasks,
+    ): SleeperInterface {
+        return match ($options->getRunnerConfig()->getMode()) {
+            RunnerMode::Pcntl => new BlockingSleeper(),
+            RunnerMode::Swoole => new CoroutineSleeper(),
+            RunnerMode::Fiber => new EventLoopSleeper(
+                $loop,
+                $tasks,
+            ),
         };
     }
 

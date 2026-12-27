@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -32,6 +33,7 @@ readonly class OpenFileLimitAdvisory implements AdvisoryInterface
         private ServerListenerOptionsInterface $options,
         private OpenFileLimit $openFileLimit,
         private int $descriptorsPerClient,
+        private ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ) {}
 
     public function warnings(): array
@@ -40,7 +42,7 @@ readonly class OpenFileLimitAdvisory implements AdvisoryInterface
             return [];
         }
 
-        $maxConnections = $this->options->getNetworkConfig()->getMaxConnections();
+        $maxConnections = $this->ceiling->applyTo($this->options->getNetworkConfig()->getMaxConnections());
         if (!$this->openFileLimit->isReachedBefore($maxConnections, $this->descriptorsPerClient)) {
             return [];
         }

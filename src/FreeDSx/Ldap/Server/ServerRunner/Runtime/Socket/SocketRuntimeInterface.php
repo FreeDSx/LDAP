@@ -30,4 +30,14 @@ interface SocketRuntimeInterface
      * Whether a client's certificate can be read once TLS is negotiated.
      */
     public function capturesPeerCertificates(): bool;
+
+    /**
+     * How many clients can wait to be accepted, or null for PHP's default.
+     */
+    public function backlog(): ?int;
+
+    /**
+     * The most descriptors one process can wait on at once, or null without a limit.
+     */
+    public function watchableStreams(): ?int;
 }
