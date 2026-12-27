@@ -73,6 +73,9 @@ enum AccessRight: string
      */
     case Extended = 'extended';
 
+    /**
+     * @internal
+     */
     public function takesTarget(): bool
     {
         return match ($this) {
@@ -83,6 +86,9 @@ enum AccessRight: string
         };
     }
 
+    /**
+     * @internal
+     */
     public function takesAttributes(): bool
     {
         return match ($this) {
@@ -98,6 +104,8 @@ enum AccessRight: string
     /**
      * The controls or extended operations the server asks the rules about.
      *
+     * @internal
+     *
      * @return list<string>
      */
     public function oids(): array
@@ -112,6 +120,9 @@ enum AccessRight: string
         };
     }
 
+    /**
+     * @internal
+     */
     public function takesOids(): bool
     {
         return $this->oids() !== [];
@@ -119,6 +130,8 @@ enum AccessRight: string
 
     /**
      * Whether it is decided for the entry under its new DN as well as its old one.
+     *
+     * @internal
      */
     public function changesDn(): bool
     {
@@ -127,6 +140,8 @@ enum AccessRight: string
 
     /**
      * Whether one rule may hold both rights.
+     *
+     * @internal
      */
     public function mayShareARuleWith(self $other): bool
     {

@@ -36,10 +36,10 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -334,20 +334,16 @@ final class ReloadableAccessControlTest extends TestCase
         foreach (['10', '1e1', '1e1'] as $nodeId) {
             $this->subject->replace(
                 self::allowing(),
-                new AccessSettings(
-                    [],
-                    [],
-                    new AccessRule(
-                        'a rule',
-                        10,
-                        Effect::Deny,
-                        [AccessSubject::node($nodeId)],
-                        new AccessScope(
-                            [AccessRight::Search],
-                            [AccessTarget::everyEntry()],
-                        ),
+                (new AccessSettings())->withRules(new StoredAccessRule(
+                    'a rule',
+                    10,
+                    Effect::Deny,
+                    [AccessSubject::node($nodeId)],
+                    new AccessScope(
+                        [AccessRight::Search],
+                        [AccessTarget::everyEntry()],
                     ),
-                ),
+                )),
             );
             $revisions[] = $this->subject->settingsRevision();
         }

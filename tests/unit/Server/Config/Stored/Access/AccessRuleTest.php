@@ -13,221 +13,255 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Stored\Access;
 
-use Closure;
+use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
-use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function ksort;
+
 final class AccessRuleTest extends TestCase
 {
-    private AccessScope $deletes;
+    private const HELPDESK = 'cn=helpdesk,ou=groups,dc=foo,dc=bar';
 
-    private AccessSubject $self;
+    private const PEOPLE = 'ou=people,dc=foo,dc=bar';
 
-    protected function setUp(): void
-    {
-        $this->deletes = new AccessScope(
-            [AccessRight::Delete],
-            [AccessTarget::everyEntry()],
-        );
-        $this->self = AccessSubject::identity(AccessSubjectKind::Self);
-    }
-
-    public function test_a_rule_for_no_one_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new AccessRule(
-            'staff',
-            10,
-            Effect::Deny,
-            [],
-            $this->deletes,
-        );
-    }
-
-    public function test_a_name_the_server_gives_its_own_rules_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new AccessRule(
-            'Built-In:administrators',
-            10,
-            Effect::Deny,
-            [$this->self],
-            $this->deletes,
-        );
-    }
-
-    #[DataProvider('neverAppliesProvider')]
-    public function test_a_rule_that_could_never_apply_is_refused(
-        Effect $effect,
-        AccessSubjectKind $who,
-        AccessScope $scope,
-    ): void {
-        $this->expectException(InvalidArgumentException::class);
-
-        new AccessRule(
-            'a rule',
-            10,
-            $effect,
-            [AccessSubject::identity($who)],
-            $scope,
-        );
-    }
+    private const OBJECT_CLASSES = [
+        'top',
+        'freeDSxServerConfig',
+        'freeDSxAccessRule',
+    ];
 
     /**
-     * @return iterable<string, array{Effect, AccessSubjectKind, AccessScope}>
+     * @param array<string, list<string>> $expected
      */
-    public static function neverAppliesProvider(): iterable
-    {
-        $entry = [AccessTarget::entry('cn=alice,dc=foo,dc=bar')];
-
-        yield 'self with no entry it could be' => [
-            Effect::Allow,
-            AccessSubjectKind::Self,
-            new AccessScope(
-                [AccessRight::Filter],
-                attributes: ['mail'],
-            ),
-        ];
-        yield 'self adding' => [
-            Effect::Deny,
-            AccessSubjectKind::Self,
-            new AccessScope(
-                [AccessRight::Add],
-                [AccessTarget::everyEntry()],
-                ['mail'],
-            ),
-        ];
-        yield 'self moving in' => [
-            Effect::Deny,
-            AccessSubjectKind::Self,
-            new AccessScope(
-                [AccessRight::MoveIn],
-                [AccessTarget::everyEntry()],
-            ),
-        ];
-        yield 'self allowed to rename' => [
-            Effect::Allow,
-            AccessSubjectKind::Self,
-            new AccessScope(
-                [AccessRight::Rename],
-                [AccessTarget::everyEntry()],
-            ),
-        ];
-        yield 'anonymous allowed an extended operation' => [
-            Effect::Allow,
-            AccessSubjectKind::Anonymous,
-            new AccessScope(
-                [AccessRight::Extended],
-                oids: [ExtendedRequest::OID_PPOLICY_STATE_FORWARD],
-            ),
-        ];
-        yield 'anonymous allowed confidential attributes' => [
-            Effect::Allow,
-            AccessSubjectKind::Anonymous,
-            new AccessScope(
-                [AccessRight::ReadConfidential],
-                attributes: ['userPassword'],
-            ),
-        ];
-
-        foreach ([AccessRight::Rename, AccessRight::MoveIn, AccessRight::MoveOut] as $right) {
-            yield 'an allow of ' . $right->value . ' on one entry' => [
-                Effect::Allow,
-                AccessSubjectKind::Authenticated,
-                new AccessScope(
-                    [$right],
-                    $entry,
-                ),
-            ];
-        }
-    }
-
-    public function test_a_deny_of_renaming_one_entry_is_accepted(): void
-    {
-        $subject = new AccessRule(
-            'keep the name',
-            10,
-            Effect::Deny,
-            [$this->self],
-            new AccessScope(
-                [AccessRight::Rename],
-                [AccessTarget::entry('cn=alice,dc=foo,dc=bar')],
-            ),
-        );
+    #[DataProvider('entryProvider')]
+    public function test_it_is_the_entry_to_add_to_the_directory(
+        AccessRule $subject,
+        array $expected,
+    ): void {
+        $attributes = $subject->toEntry()->toArray();
+        ksort($expected);
+        ksort($attributes);
 
         self::assertSame(
-            [AccessRight::Rename],
-            $subject->scope->rights,
+            $expected,
+            $attributes,
         );
     }
 
     /**
-     * @param Closure(string): object $make
+     * @return iterable<string, array{AccessRule, array<string, list<string>>}>
      */
-    #[DataProvider('dnPartProvider')]
-    public function test_a_part_naming_no_entry_of_the_directory_is_refused(
-        Closure $make,
-        string $dn,
-    ): void {
-        $this->expectException(InvalidArgumentException::class);
-
-        $make($dn);
+    public static function entryProvider(): iterable
+    {
+        yield 'rights' => [
+            AccessRule::allow(
+                'phones',
+                order: 10,
+                rights: [AccessRight::Modify, AccessRight::Read],
+            )
+                ->to(AccessSubject::group(self::HELPDESK))
+                ->to(AccessSubject::administrators())
+                ->on(AccessTarget::subtree(self::PEOPLE))
+                ->on(AccessTarget::entry('cn=alice,dc=foo,dc=bar'))
+                ->forAttributes('telephoneNumber')
+                ->forAttributes('mobile')
+                ->describedAs('The help desk keeps the phone numbers'),
+            [
+                'objectClass' => self::OBJECT_CLASSES,
+                'cn' => ['phones'],
+                'description' => ['The help desk keeps the phone numbers'],
+                'freeDSxRuleOrder' => ['10'],
+                'freeDSxRuleEffect' => ['allow'],
+                'freeDSxSubjectIdentity' => ['administrators'],
+                'freeDSxSubjectGroup' => [self::HELPDESK],
+                'freeDSxSubjectMemberAttribute' => ['member'],
+                'freeDSxAccessRight' => ['modify', 'read'],
+                'freeDSxAccessEntry' => ['cn=alice,dc=foo,dc=bar'],
+                'freeDSxAccessSubtree' => [self::PEOPLE],
+                'freeDSxAccessAttribute' => ['telephoneNumber', 'mobile'],
+            ],
+        ];
+        yield 'a preset' => [
+            AccessRule::preset(
+                'resets',
+                order: 20,
+                presets: [AccessPreset::PasswordReset],
+            )
+                ->to(AccessSubject::authenticated())
+                ->on(AccessTarget::subtree(self::PEOPLE)),
+            [
+                'objectClass' => self::OBJECT_CLASSES,
+                'cn' => ['resets'],
+                'freeDSxRuleOrder' => ['20'],
+                'freeDSxRuleEffect' => ['allow'],
+                'freeDSxSubjectIdentity' => ['authenticated'],
+                'freeDSxAccessPreset' => ['passwordReset'],
+                'freeDSxAccessSubtree' => [self::PEOPLE],
+            ],
+        ];
+        yield 'a control' => [
+            AccessRule::deny(
+                'no tree deletes',
+                order: 0,
+                rights: [AccessRight::Control],
+            )
+                ->to(AccessSubject::anyone())
+                ->on(AccessTarget::everyEntry())
+                ->forOids(Control::OID_SUBTREE_DELETE),
+            [
+                'objectClass' => self::OBJECT_CLASSES,
+                'cn' => ['no tree deletes'],
+                'freeDSxRuleOrder' => ['0'],
+                'freeDSxRuleEffect' => ['deny'],
+                'freeDSxSubjectIdentity' => ['anyone'],
+                'freeDSxAccessRight' => ['control'],
+                'freeDSxAccessEveryEntry' => ['TRUE'],
+                'freeDSxAccessControlOid' => [Control::OID_SUBTREE_DELETE],
+            ],
+        ];
+        yield 'an extended operation given twice' => [
+            AccessRule::allow(
+                'state',
+                order: 0,
+                rights: [AccessRight::Extended, AccessRight::Extended],
+            )
+                ->to(AccessSubject::authenticated())
+                ->forOids(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
+            [
+                'objectClass' => self::OBJECT_CLASSES,
+                'cn' => ['state'],
+                'freeDSxRuleOrder' => ['0'],
+                'freeDSxRuleEffect' => ['allow'],
+                'freeDSxSubjectIdentity' => ['authenticated'],
+                'freeDSxAccessRight' => ['extended'],
+                'freeDSxAccessExtendedOid' => [ExtendedRequest::OID_PPOLICY_STATE_FORWARD],
+            ],
+        ];
+        yield 'values that differ only in how they are written' => [
+            AccessRule::allow(
+                'mail',
+                order: 0,
+                rights: [AccessRight::Read],
+            )
+                ->to(AccessSubject::user('cn=alice,dc=foo,dc=bar'))
+                ->to(AccessSubject::user('CN=Alice, DC=foo, DC=bar'))
+                ->on(AccessTarget::subtree(self::PEOPLE))
+                ->on(AccessTarget::subtree('OU=People,DC=foo,DC=bar'))
+                ->forAttributes('mail')
+                ->forAttributes('Mail'),
+            [
+                'objectClass' => self::OBJECT_CLASSES,
+                'cn' => ['mail'],
+                'freeDSxRuleOrder' => ['0'],
+                'freeDSxRuleEffect' => ['allow'],
+                'freeDSxSubjectUser' => ['cn=alice,dc=foo,dc=bar'],
+                'freeDSxAccessRight' => ['read'],
+                'freeDSxAccessSubtree' => [self::PEOPLE],
+                'freeDSxAccessAttribute' => ['mail'],
+            ],
+        ];
     }
 
-    /**
-     * @return iterable<string, array{Closure(string): object, string}>
-     */
-    public static function dnPartProvider(): iterable
+    public function test_adding_a_part_leaves_the_rule_it_started_from_alone(): void
     {
-        $parts = [
-            'a user' => AccessSubject::user(...),
-            'a subtree of users' => AccessSubject::userSubtree(...),
-            'a group' => static fn(string $dn): AccessSubject => AccessSubject::group($dn),
-            'an entry' => AccessTarget::entry(...),
-            'a subtree' => AccessTarget::subtree(...),
-        ];
-        $refused = [
-            'not a DN' => 'staff',
-            'the root' => '',
-            'within cn=config' => 'cn=manager,cn=config',
-            'within cn=shared' => 'cn=access,cn=shared',
-        ];
+        $subject = self::resets()->describedAs('The first');
 
-        foreach ($parts as $part => $make) {
-            foreach ($refused as $why => $dn) {
-                yield $part . ' ' . $why => [
-                    $make,
-                    $dn,
-                ];
-            }
-        }
-    }
+        $subject
+            ->to(AccessSubject::administrators())
+            ->on(AccessTarget::everyEntry())
+            ->describedAs('Another');
 
-    public function test_a_member_attribute_with_an_option_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        AccessSubject::group(
-            'cn=staff,dc=foo,dc=bar',
-            'member;x-old',
+        self::assertEquals(
+            self::resets()->describedAs('The first'),
+            $subject,
         );
     }
 
-    public function test_an_invalid_node_id_is_refused(): void
+    #[DataProvider('unusableProvider')]
+    public function test_a_rule_the_server_could_not_hold_to_has_no_entry(AccessRule $subject): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        AccessSubject::node('not a node');
+        $subject->toEntry();
+    }
+
+    /**
+     * @return iterable<string, array{AccessRule}>
+     */
+    public static function unusableProvider(): iterable
+    {
+        yield 'for no one' => [
+            AccessRule::preset(
+                'resets',
+                order: 10,
+                presets: [AccessPreset::PasswordReset],
+            )->on(AccessTarget::everyEntry()),
+        ];
+        yield 'a preset on no entries' => [
+            AccessRule::preset(
+                'resets',
+                order: 10,
+                presets: [AccessPreset::PasswordReset],
+            )->to(AccessSubject::authenticated()),
+        ];
+        yield 'no preset' => [
+            AccessRule::preset(
+                'nothing',
+                order: 10,
+                presets: [],
+            )
+                ->to(AccessSubject::authenticated())
+                ->on(AccessTarget::everyEntry()),
+        ];
+        yield 'a preset limited to an attribute' => [self::resets()->forAttributes('mail')];
+        yield 'a preset limited to a control' => [self::resets()->forOids(Control::OID_SUBTREE_DELETE)];
+        yield 'the password policy state in one subtree' => [
+            AccessRule::preset(
+                'state',
+                order: 10,
+                presets: [AccessPreset::PasswordPolicyStateAccess],
+            )
+                ->to(AccessSubject::authenticated())
+                ->on(AccessTarget::subtree(self::PEOPLE)),
+        ];
+        yield 'an empty description' => [self::resets()->describedAs('')];
+        yield 'a description that is not UTF-8' => [self::resets()->describedAs("caf\xE9")];
+        yield 'a name that is not UTF-8' => [
+            AccessRule::preset(
+                "caf\xE9",
+                order: 10,
+                presets: [AccessPreset::PasswordReset],
+            )
+                ->to(AccessSubject::authenticated())
+                ->on(AccessTarget::everyEntry()),
+        ];
+    }
+
+    public function test_an_unusable_rule_is_named_by_what_refuses_it(): void
+    {
+        $this->expectExceptionMessage('The access rule "resets" cannot be used');
+
+        self::resets()
+            ->forAttributes('mail')
+            ->toEntry();
+    }
+
+    private static function resets(): AccessRule
+    {
+        return AccessRule::preset(
+            'resets',
+            order: 10,
+            presets: [AccessPreset::PasswordReset],
+        )
+            ->to(AccessSubject::authenticated())
+            ->on(AccessTarget::subtree(self::PEOPLE));
     }
 }

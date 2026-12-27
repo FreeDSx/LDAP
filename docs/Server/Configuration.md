@@ -1358,7 +1358,7 @@ $options = new ServerOptions(
 |----------------------|------------------------------------------------------------------------------------------|----------------------------|
 | `setManagerPassword` | The hashed password of the [manager](Access-Control.md#manager)                          | none                       |
 | `setPasswordPolicy`  | The [default password policy](Password-Policy.md#the-default-policy), or `null` for none | the standard policy        |
-| `setAccess`          | `AccessSettings`, the [access settings](#stored-access-settings)                         | no administrators          |
+| `setAccess`          | `AccessSettings`, the [administrators](#stored-access-settings) and [access rules](#stored-access-rules) | none |
 | `setAuth`            | `AuthSettings`, the [auth settings](#stored-auth-settings)                               | the default of each value  |
 | `setPasswords`       | `PasswordSettings`, the [password settings](#stored-password-settings)                   | the default of each value  |
 | `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits)                        | the default of each value  |
@@ -1464,6 +1464,7 @@ freeDSxAccessSubtree: ou=people,dc=example,dc=com
 | `freeDSxSubjectMemberAttribute` | The attribute those groups list members in, `member` by default                               |
 | `freeDSxSubjectNode`            | The ID of a [registered node](#registered-nodes) it is for                                    |
 | `freeDSxAccessRight`            | A [right](Access-Control.md#rights) it allows or denies                                       |
+| `freeDSxAccessPreset`           | A [preset](Access-Control.md#presets) it allows, in place of rights                           |
 | `freeDSxAccessEntry`            | The DN of an entry it covers                                                                  |
 | `freeDSxAccessSubtree`          | The DN of a subtree it covers, its base included                                              |
 | `freeDSxAccessEveryEntry`       | `TRUE` to cover every entry                                                                   |
@@ -1476,6 +1477,29 @@ must be granted by name.
 
 A rule the server can't use is refused with `constraintViolation`, and a rule can't be renamed. A change applies to open
 connections too, from their next request, and is logged as `server.config.access_rule_changed`.
+
+The [initial settings](#initial-settings) can give the first rules. They are stored on a start that finds no rules in the
+directory, once:
+
+```php
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+
+$helpDesk = AccessRule::preset(
+    'help desk accounts',
+    order: 100,
+    presets: [AccessPreset::PasswordReset, AccessPreset::AccountStatus],
+)
+    ->to(AccessSubject::group('cn=helpdesk,ou=groups,dc=example,dc=com'))
+    ->on(AccessTarget::subtree('ou=people,dc=example,dc=com'));
+
+$initialSettings->setAccess(new AccessSettings(rules: [$helpDesk]));
+```
+
+`toEntry()` gives a rule as the entry to add to a running server.
 
 ### Stored Auth Settings
 

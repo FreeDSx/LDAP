@@ -21,9 +21,13 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+use function array_column;
+use function array_reverse;
 
 final class AccessSettingsTest extends TestCase
 {
@@ -94,6 +98,55 @@ final class AccessSettingsTest extends TestCase
         );
     }
 
+    public function test_the_rules_given_are_held_in_the_order_they_are_evaluated(): void
+    {
+        $subject = new AccessSettings(rules: [
+            self::allowingDelete(
+                'second',
+                20,
+            ),
+            self::allowingDelete(
+                'first',
+                10,
+            ),
+        ]);
+
+        self::assertSame(
+            ['first', 'second'],
+            array_column(
+                $subject->getRules(),
+                'name',
+            ),
+        );
+    }
+
+    public function test_two_rules_of_the_same_name_are_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new AccessSettings(rules: [
+            self::allowingDelete(
+                'staff',
+                10,
+            ),
+            self::allowingDelete(
+                'Staff',
+                20,
+            ),
+        ]);
+    }
+
+    public function test_a_rule_that_is_not_complete_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new AccessSettings(rules: [AccessRule::allow(
+            'staff',
+            order: 10,
+            rights: [AccessRight::Delete],
+        )]);
+    }
+
     #[DataProvider('refusedDnProvider')]
     public function test_an_administrator_must_name_an_entry_of_the_directory(string $dn): void
     {
@@ -123,12 +176,25 @@ final class AccessSettingsTest extends TestCase
         ];
     }
 
+    private static function allowingDelete(
+        string $name,
+        int $order,
+    ): AccessRule {
+        return AccessRule::allow(
+            $name,
+            $order,
+            [AccessRight::Delete],
+        )
+            ->to(AccessSubject::authenticated())
+            ->on(AccessTarget::everyEntry());
+    }
+
     private static function rule(
         string $name,
         int $order = 10,
         Effect $effect = Effect::Allow,
-    ): AccessRule {
-        return new AccessRule(
+    ): StoredAccessRule {
+        return new StoredAccessRule(
             $name,
             $order,
             $effect,

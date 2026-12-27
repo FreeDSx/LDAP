@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
@@ -280,6 +281,7 @@ final class SeededEntryInitializerTest extends TestCase
                 $this->storage,
                 $this->storage,
                 $this->storage,
+                new UnlockedRows($this->storage),
             ),
             $this->storage,
             [new SectionSeededEntry(new LimitsSection())],

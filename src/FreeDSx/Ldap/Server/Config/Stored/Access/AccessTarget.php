@@ -62,17 +62,25 @@ final readonly class AccessTarget
 
     /**
      * The DN it names or an empty string.
+     *
+     * @internal
      */
     public function getDn(): string
     {
         return $this->dn;
     }
 
+    /**
+     * @internal
+     */
     public function isEveryEntry(): bool
     {
         return $this->dn === '';
     }
 
+    /**
+     * @internal
+     */
     public function isSubtree(): bool
     {
         return $this->isSubtree;

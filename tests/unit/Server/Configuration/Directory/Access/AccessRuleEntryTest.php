@@ -18,13 +18,17 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -40,7 +44,7 @@ final class AccessRuleEntryTest extends TestCase
     #[DataProvider('ruleProvider')]
     public function test_a_stored_rule_is_read(
         Entry $entry,
-        AccessRule $expected,
+        StoredAccessRule $expected,
     ): void {
         self::assertEquals(
             $expected,
@@ -48,14 +52,48 @@ final class AccessRuleEntryTest extends TestCase
         );
     }
 
+    #[DataProvider('ruleProvider')]
+    public function test_the_entry_built_for_a_rule_reads_as_the_same_rule(
+        Entry $entry,
+        StoredAccessRule $rule,
+    ): void {
+        $built = AccessRuleEntry::build($rule);
+
+        self::assertTrue($built->getDn()->equals($entry->getDn()));
+        self::assertEquals(
+            $rule,
+            AccessRuleEntry::read($built),
+        );
+    }
+
+    public function test_a_name_holding_a_comma_is_escaped_in_the_dn_only(): void
+    {
+        $built = AccessRule::allow(
+            'staff, all',
+            order: 10,
+            rights: [AccessRight::Search],
+        )
+            ->to(AccessSubject::authenticated())
+            ->on(AccessTarget::everyEntry())
+            ->toEntry();
+
+        self::assertSame(
+            ['cn=staff\2c all,cn=access,cn=shared', 'staff, all'],
+            [
+                $built->getDn()->toString(),
+                AccessRuleEntry::read($built)->name,
+            ],
+        );
+    }
+
     /**
-     * @return iterable<string, array{Entry, AccessRule}>
+     * @return iterable<string, array{Entry, StoredAccessRule}>
      */
     public static function ruleProvider(): iterable
     {
         yield 'a deny' => [
             AccessRuleFixture::deny('hide everything'),
-            new AccessRule(
+            new StoredAccessRule(
                 'hide everything',
                 10,
                 Effect::Deny,
@@ -84,7 +122,7 @@ final class AccessRuleEntryTest extends TestCase
                     AccessRuleEntry::ATTRIBUTE => ['telephoneNumber', 'mobile'],
                 ],
             ),
-            new AccessRule(
+            new StoredAccessRule(
                 'phones',
                 0,
                 Effect::Allow,
@@ -103,6 +141,48 @@ final class AccessRuleEntryTest extends TestCase
                     ],
                     ['telephoneNumber', 'mobile'],
                 ),
+                'The help desk keeps the phone numbers',
+            ),
+        ];
+        yield 'one of presets' => [
+            AccessRuleFixture::allow(
+                'helpdesk accounts',
+                [
+                    AccessRuleEntry::RIGHT => [],
+                    AccessRuleEntry::PRESET => ['passwordReset', 'accountStatus'],
+                    AccessRuleEntry::EVERY_ENTRY => [],
+                    AccessRuleEntry::SUBTREE => [self::PEOPLE],
+                ],
+            ),
+            new StoredAccessRule(
+                'helpdesk accounts',
+                10,
+                Effect::Allow,
+                [AccessSubject::anyone()],
+                new PresetScope(
+                    [AccessPreset::PasswordReset, AccessPreset::AccountStatus],
+                    [AccessTarget::subtree(self::PEOPLE)],
+                ),
+            ),
+        ];
+        yield 'one of an extended operation' => [
+            AccessRuleFixture::allow(
+                'forwarding',
+                [
+                    AccessRuleEntry::RIGHT => ['extended'],
+                    AccessRuleEntry::EVERY_ENTRY => [],
+                    AccessRuleEntry::EXTENDED_OID => [ExtendedRequest::OID_PPOLICY_STATE_FORWARD],
+                ],
+            ),
+            new StoredAccessRule(
+                'forwarding',
+                10,
+                Effect::Allow,
+                [AccessSubject::anyone()],
+                new AccessScope(
+                    [AccessRight::Extended],
+                    oids: [ExtendedRequest::OID_PPOLICY_STATE_FORWARD],
+                ),
             ),
         ];
         yield 'one for a group that lists its members in another attribute' => [
@@ -114,7 +194,7 @@ final class AccessRuleEntryTest extends TestCase
                     AccessRuleEntry::MEMBER_ATTRIBUTE => ['uniqueMember'],
                 ],
             ),
-            new AccessRule(
+            new StoredAccessRule(
                 'by unique member',
                 10,
                 Effect::Deny,
@@ -136,7 +216,7 @@ final class AccessRuleEntryTest extends TestCase
                     AccessRuleEntry::CONTROL_OID => [Control::OID_SUBTREE_DELETE],
                 ],
             ),
-            new AccessRule(
+            new StoredAccessRule(
                 'subtree delete',
                 10,
                 Effect::Allow,
@@ -231,6 +311,41 @@ final class AccessRuleEntryTest extends TestCase
                 AccessRuleEntry::EXTENDED_OID => ['1.2.3'],
             ],
             AccessRuleEntry::EXTENDED_OID,
+        ];
+        yield 'an unknown preset' => [
+            [
+                AccessRuleEntry::EFFECT => ['allow'],
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['passwordReset', 'teleportation'],
+            ],
+            AccessRuleEntry::PRESET,
+        ];
+        yield 'a preset beside a right' => [
+            [
+                AccessRuleEntry::EFFECT => ['allow'],
+                AccessRuleEntry::PRESET => ['passwordReset'],
+            ],
+            AccessRuleEntry::RIGHT,
+        ];
+        yield 'a preset limited to an attribute' => [
+            [
+                AccessRuleEntry::EFFECT => ['allow'],
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['manageEntries'],
+                AccessRuleEntry::ATTRIBUTE => ['mail'],
+            ],
+            AccessRuleEntry::ATTRIBUTE,
+        ];
+        yield 'a deny of a preset' => [
+            [
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['passwordReset'],
+            ],
+            'only allow',
+        ];
+        yield 'neither a right nor a preset' => [
+            [AccessRuleEntry::RIGHT => []],
+            'right or preset',
         ];
         yield 'every entry turned off with no other target' => [
             [AccessRuleEntry::EVERY_ENTRY => ['FALSE']],

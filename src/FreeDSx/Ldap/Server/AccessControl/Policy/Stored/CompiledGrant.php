@@ -16,20 +16,21 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy\Stored;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 
 use function array_map;
 use function array_merge;
 
 /**
- * Turns what a stored rule says of one subject into the rules the server evaluates.
+ * Turns the rights a stored rule holds for one subject into the rules the server evaluates.
  *
  * @internal
  *
@@ -38,7 +39,8 @@ use function array_merge;
 readonly class CompiledGrant
 {
     public function __construct(
-        private AccessRule $rule,
+        private Effect $effect,
+        private AccessScope $scope,
         private SubjectMatcherInterface $subject,
         private GrantedEntries $entries,
         private AttributeGrant $attributes,
@@ -51,7 +53,7 @@ readonly class CompiledGrant
     {
         return array_merge(...array_map(
             $this->rulesFor(...),
-            $this->rule->scope->rights,
+            $this->scope->rights,
         ));
     }
 
@@ -74,9 +76,9 @@ readonly class CompiledGrant
             AccessRight::MoveOut => $this->relocation(RelocationAccess::Out),
             AccessRight::Control => $this->control(),
             AccessRight::Extended => [new ExtendedOperationRule(
-                $this->rule->effect,
+                $this->effect,
                 $this->subject,
-                $this->rule->scope->oids,
+                $this->scope->oids,
             )],
         };
     }
@@ -88,12 +90,12 @@ readonly class CompiledGrant
     {
         return array_map(
             fn(AccessTarget $target): OperationRule => new OperationRule(
-                $this->rule->effect,
+                $this->effect,
                 $this->subject,
                 $this->entries->forOperation($target),
                 [$operation],
             ),
-            $this->rule->scope->targets,
+            $this->scope->targets,
         );
     }
 
@@ -105,7 +107,7 @@ readonly class CompiledGrant
         $attributes = $this->attributes->add();
 
         // A deny of some attributes leaves an entry without them free to be added.
-        return $this->rule->isAllow() || $this->rule->scope->coversEveryAttribute()
+        return $this->effect === Effect::Allow || $this->scope->coversEveryAttribute()
             ? [
                 ...$this->operation(OperationType::Add),
                 ...$attributes,
@@ -120,12 +122,12 @@ readonly class CompiledGrant
     {
         return array_map(
             fn(AccessTarget $target): RelocationRule => new RelocationRule(
-                $this->rule->effect,
+                $this->effect,
                 $this->subject,
                 $this->entries->named($target),
                 $direction,
             ),
-            $this->rule->scope->targets,
+            $this->scope->targets,
         );
     }
 
@@ -136,12 +138,12 @@ readonly class CompiledGrant
     {
         return array_map(
             fn(AccessTarget $target): ControlRule => new ControlRule(
-                $this->rule->effect,
+                $this->effect,
                 $this->subject,
                 $this->entries->named($target),
-                $this->rule->scope->oids,
+                $this->scope->oids,
             ),
-            $this->rule->scope->targets,
+            $this->scope->targets,
         );
     }
 }

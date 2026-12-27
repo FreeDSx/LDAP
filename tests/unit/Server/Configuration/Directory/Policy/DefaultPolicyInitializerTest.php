@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\DefaultPolicyInitializer;
@@ -321,6 +322,7 @@ final class DefaultPolicyInitializerTest extends TestCase
             $this->storage,
             $this->storage,
             $this->storage,
+            new UnlockedRows($this->storage),
         );
         $events = new EventLogger(
             $this->logger,

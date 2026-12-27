@@ -26,15 +26,18 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
+use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\AnonToken;
@@ -365,16 +368,9 @@ final class AccessRuleCompilerTest extends TestCase
             [$right],
             [AccessTarget::subtree(self::PEOPLE)],
         )));
-        $mayMove = fn(RelocationAccess $direction): bool => self::isAllowed(
-            fn() => $this->policy->authorizeRelocation(
-                $this->token,
-                new Dn(self::PEOPLE),
-                $direction,
-            ),
-        );
 
-        self::assertTrue($mayMove($allowed));
-        self::assertFalse($mayMove($refused));
+        self::assertTrue($this->mayMove($allowed));
+        self::assertFalse($this->mayMove($refused));
     }
 
     /**
@@ -852,7 +848,189 @@ final class AccessRuleCompilerTest extends TestCase
         self::assertFalse($scope->isEntryVisible(new Entry('cn=monitor')));
     }
 
-    private function serve(AccessRule ...$rules): void
+    public function test_managing_entries_allows_every_operation_in_the_target_alone(): void
+    {
+        $this->serve(self::allow(self::presetOnPeople(AccessPreset::ManageEntries)));
+
+        self::assertSame(
+            [
+                OperationType::Search,
+                OperationType::Add,
+                OperationType::Modify,
+                OperationType::Delete,
+                OperationType::ModifyDn,
+                OperationType::Compare,
+            ],
+            $this->operationsOn($this->person),
+        );
+        self::assertSame(
+            [],
+            $this->operationsOn($this->outsider),
+        );
+        self::assertTrue($this->mayModify('mail'));
+        self::assertTrue($this->mayAdd('mail'));
+        self::assertTrue($this->mayMove(RelocationAccess::In));
+        self::assertTrue($this->mayMove(RelocationAccess::Out));
+    }
+
+    #[DataProvider('protectedAttributeProvider')]
+    public function test_managing_entries_does_not_reach_a_protected_attribute(string $attribute): void
+    {
+        $this->serve(self::allow(self::presetOnPeople(AccessPreset::ManageEntries)));
+
+        self::assertFalse($this->mayModify($attribute));
+        self::assertFalse($this->mayAdd($attribute));
+    }
+
+    public function test_managing_every_entry_does_not_reach_the_monitor_entry(): void
+    {
+        $this->serve(self::allow(new PresetScope(
+            [AccessPreset::ManageEntries],
+            [AccessTarget::everyEntry()],
+        )));
+
+        self::assertSame(
+            [],
+            $this->operationsOn(new Dn('cn=monitor')),
+        );
+    }
+
+    public function test_a_password_reset_allows_changing_the_password_and_nothing_else(): void
+    {
+        $this->serve(self::allow(self::presetOnPeople(AccessPreset::PasswordReset)));
+
+        self::assertSame(
+            [true, false, false],
+            [
+                $this->mayModify('userPassword'),
+                $this->mayModify('pwdAccountLockedTime'),
+                $this->mayModify('mail'),
+            ],
+        );
+
+        $this->person = $this->outsider;
+        self::assertFalse($this->mayModify('userPassword'));
+    }
+
+    public function test_account_status_allows_changing_the_lock_and_seeing_it(): void
+    {
+        $hidden = ['pwdAccountLockedTime', 'pwdFailureTime'];
+        $this->serve(
+            self::allow(self::presetOnPeople(AccessPreset::AccountStatus)),
+            self::deny(new AccessScope(
+                [AccessRight::Read],
+                [AccessTarget::everyEntry()],
+                $hidden,
+            )),
+            self::deny(self::filtering(...$hidden)),
+        );
+
+        self::assertSame(
+            [true, false],
+            [
+                $this->mayModify('pwdAccountLockedTime'),
+                $this->mayModify('userPassword'),
+            ],
+        );
+        self::assertSame(
+            [true, false],
+            [
+                $this->mayRead('pwdAccountLockedTime'),
+                $this->mayRead('pwdFailureTime'),
+            ],
+        );
+        self::assertSame(
+            [true, false],
+            [
+                $this->mayFilterOn('pwdAccountLockedTime'),
+                $this->mayFilterOn('pwdFailureTime'),
+            ],
+        );
+        self::assertSame(
+            [true, false],
+            [
+                $this->maySeeConfidential('pwdAccountLockedTime'),
+                $this->maySeeConfidential('pwdFailureTime'),
+            ],
+        );
+    }
+
+    #[DataProvider('accountPresetProvider')]
+    public function test_a_preset_over_accounts_does_not_reach_an_administrators_entry(
+        AccessPreset $preset,
+        string $attribute,
+    ): void {
+        $this->serve(self::allow(self::presetOnPeople($preset)));
+
+        self::assertTrue($this->mayModify($attribute));
+
+        $this->person = $this->administrator;
+        self::assertFalse($this->mayModify($attribute));
+    }
+
+    /**
+     * @return iterable<string, array{AccessPreset, string}>
+     */
+    public static function accountPresetProvider(): iterable
+    {
+        yield 'the password' => [
+            AccessPreset::PasswordReset,
+            'userPassword',
+        ];
+        yield 'the lock' => [
+            AccessPreset::AccountStatus,
+            'pwdAccountLockedTime',
+        ];
+    }
+
+    public function test_password_policy_state_access_allows_seeing_every_state_attribute_and_changing_none(): void
+    {
+        $this->serve(
+            self::allow(new PresetScope(
+                [AccessPreset::PasswordPolicyStateAccess],
+                [AccessTarget::everyEntry()],
+            )),
+            self::deny(new AccessScope(
+                [AccessRight::Read],
+                [AccessTarget::everyEntry()],
+                ['*'],
+            )),
+        );
+
+        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+            self::assertSame(
+                [true, true, true, false],
+                [
+                    $this->mayRead($attribute),
+                    $this->mayFilterOn($attribute),
+                    $this->maySeeConfidential($attribute),
+                    $this->mayModify($attribute),
+                ],
+                $attribute,
+            );
+        }
+
+        self::assertFalse($this->maySeeConfidential('userPassword'));
+    }
+
+    public function test_presets_of_one_rule_each_allow_their_own(): void
+    {
+        $this->serve(self::allow(self::presetOnPeople(
+            AccessPreset::PasswordReset,
+            AccessPreset::AccountStatus,
+        )));
+
+        self::assertSame(
+            [true, true, false],
+            [
+                $this->mayModify('userPassword'),
+                $this->mayModify('pwdAccountLockedTime'),
+                $this->mayModify('mail'),
+            ],
+        );
+    }
+
+    private function serve(StoredAccessRule ...$rules): void
     {
         $this->serveOver(
             AclRules::fromEmpty(),
@@ -862,12 +1040,12 @@ final class AccessRuleCompilerTest extends TestCase
 
     private function serveOver(
         AclRules $configured,
-        AccessRule ...$rules,
+        StoredAccessRule ...$rules,
     ): void {
         $inOrder = [];
 
         foreach (array_values($rules) as $order => $rule) {
-            $inOrder[] = new AccessRule(
+            $inOrder[] = new StoredAccessRule(
                 $rule->name,
                 $order,
                 $rule->effect,
@@ -902,9 +1080,9 @@ final class AccessRuleCompilerTest extends TestCase
     }
 
     private static function allow(
-        AccessScope $scope,
+        AccessScope|PresetScope $scope,
         AccessSubject ...$subjects,
-    ): AccessRule {
+    ): StoredAccessRule {
         return self::rule(
             Effect::Allow,
             $scope,
@@ -915,7 +1093,7 @@ final class AccessRuleCompilerTest extends TestCase
     private static function deny(
         AccessScope $scope,
         AccessSubject ...$subjects,
-    ): AccessRule {
+    ): StoredAccessRule {
         return self::rule(
             Effect::Deny,
             $scope,
@@ -925,10 +1103,10 @@ final class AccessRuleCompilerTest extends TestCase
 
     private static function rule(
         Effect $effect,
-        AccessScope $scope,
+        AccessScope|PresetScope $scope,
         AccessSubject ...$subjects,
-    ): AccessRule {
-        return new AccessRule(
+    ): StoredAccessRule {
+        return new StoredAccessRule(
             'a stored rule',
             10,
             $effect,
@@ -947,6 +1125,14 @@ final class AccessRuleCompilerTest extends TestCase
             [$right],
             [AccessTarget::subtree(self::PEOPLE)],
             array_values($attributes),
+        );
+    }
+
+    private static function presetOnPeople(AccessPreset ...$presets): PresetScope
+    {
+        return new PresetScope(
+            array_values($presets),
+            [AccessTarget::subtree(self::PEOPLE)],
         );
     }
 
@@ -1010,6 +1196,23 @@ final class AccessRuleCompilerTest extends TestCase
     private function mayFilterOn(string $attribute): bool
     {
         return $this->policy->mayFilterOnAttribute(
+            $this->token,
+            $attribute,
+        );
+    }
+
+    private function mayMove(RelocationAccess $direction): bool
+    {
+        return self::isAllowed(fn() => $this->policy->authorizeRelocation(
+            $this->token,
+            new Dn(self::PEOPLE),
+            $direction,
+        ));
+    }
+
+    private function maySeeConfidential(string $attribute): bool
+    {
+        return $this->policy->hasConfidentialAccess(
             $this->token,
             $attribute,
         );

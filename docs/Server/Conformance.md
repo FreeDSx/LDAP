@@ -53,7 +53,7 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 | `1.3.6.1.4.1.66207`       | FreeDSx             |           |
 | `1.3.6.1.4.1.66207.1`     | LDAP                |           |
 | `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
-| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 61        |
+| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 62        |
 | `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
 | `1.3.6.1.4.1.66207.1.4`   | Object classes      | 13        |
 
@@ -161,6 +161,7 @@ See [Stored Access Rules](Configuration.md#stored-access-rules).
 | `1.3.6.1.4.1.66207.1.2.59` | `freeDSxAccessAttribute`        | An attribute the rule covers.                          |
 | `1.3.6.1.4.1.66207.1.2.60` | `freeDSxAccessControlOid`       | A control the rule covers.                             |
 | `1.3.6.1.4.1.66207.1.2.61` | `freeDSxAccessExtendedOid`      | An extended operation the rule covers.                 |
+| `1.3.6.1.4.1.66207.1.2.62` | `freeDSxAccessPreset`           | A named set of rights the rule allows.                 |
 
 ### Registered Nodes
 

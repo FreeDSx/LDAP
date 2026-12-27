@@ -22,8 +22,9 @@ use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 
 /**
  * What may be written to the entries holding the access rules every server shares.
@@ -77,9 +78,11 @@ readonly class AccessRuleRegistrations
     /**
      * @throws InvalidArgumentException
      */
-    private function assertNamesDefined(AccessRule $rule): void
+    private function assertNamesDefined(StoredAccessRule $rule): void
     {
-        $names = $rule->scope->namedAttributes();
+        $names = $rule->scope instanceof AccessScope
+            ? $rule->scope->namedAttributes()
+            : [];
 
         foreach ($rule->subjects as $subject) {
             if ($subject->getKind() === AccessSubjectKind::Group) {

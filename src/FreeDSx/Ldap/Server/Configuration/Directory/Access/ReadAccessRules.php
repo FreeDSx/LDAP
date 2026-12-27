@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 
 /**
  * The access rules read from the directory and why any was left out.
@@ -26,11 +26,19 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 readonly class ReadAccessRules
 {
     /**
-     * @param list<AccessRule> $rules
+     * @param list<StoredAccessRule> $rules
      * @param list<UnreadableAccessRuleException> $skipped One for each rule left out.
      */
     public function __construct(
         public array $rules,
         public array $skipped,
     ) {}
+
+    /**
+     * Whether the directory stores no rule at all.
+     */
+    public function isEmpty(): bool
+    {
+        return $this->rules === [] && $this->skipped === [];
+    }
 }
