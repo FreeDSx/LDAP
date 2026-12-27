@@ -23,4 +23,15 @@ enum RunnerMode: string
     case Pcntl = 'pcntl';
 
     case Swoole = 'swoole';
+
+    /**
+     * Whether one process serves many clients rather than each client having its own.
+     */
+    public function sharesProcess(): bool
+    {
+        return match ($this) {
+            self::Pcntl => false,
+            self::Swoole => true,
+        };
+    }
 }

@@ -61,6 +61,28 @@ final class CoroutineStoppableSleeperTest extends TestCase
         );
     }
 
+    public function test_one_stop_ends_the_sleep_of_every_coroutine_waiting(): void
+    {
+        $started = microtime(true);
+
+        Coroutine\run(function (): void {
+            foreach ([5.0, 6.0, 7.0] as $seconds) {
+                Coroutine::create(function () use ($seconds): void {
+                    $this->subject->sleep($seconds);
+                });
+            }
+            Coroutine::create(function (): void {
+                Coroutine::sleep(0.01);
+                $this->subject->stop();
+            });
+        });
+
+        self::assertLessThan(
+            1000.0,
+            (microtime(true) - $started) * 1000,
+        );
+    }
+
     public function test_a_stop_outside_any_coroutine_makes_later_sleeps_return_at_once(): void
     {
         $this->millisecondsSleeping(0.001);

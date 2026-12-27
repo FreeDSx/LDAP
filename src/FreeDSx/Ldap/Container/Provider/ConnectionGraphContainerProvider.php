@@ -53,7 +53,6 @@ use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -149,10 +148,10 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
 
-        // A Swoole worker records straight into the table cn=monitor reads, with nothing to send on.
+        // Clients that share a process record straight into the store cn=monitor reads.
         return new MetricsMiddleware(
             $container->get(MetricsRecorderInterface::class),
-            $options->isMonitorEnabled() && !$options->isRunnerMode(RunnerMode::Swoole)
+            $options->isMonitorEnabled() && !$options->getRunnerConfig()->sharesProcess()
                 ? $container->get(MetricsRollupCoordinator::class)
                 : null,
         );

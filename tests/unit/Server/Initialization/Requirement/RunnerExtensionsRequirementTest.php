@@ -14,68 +14,33 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class RunnerExtensionsRequirementTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
-    private ServerOptions $options;
-
-    private RunnerExtensionsRequirement $subject;
-
-    protected function setUp(): void
+    public function test_it_is_refused_with_its_reason_when_any_extension_is_missing(): void
     {
-        $this->options = TestServerOptions::defaults();
-        $this->subject = new RunnerExtensionsRequirement($this->options);
-    }
-
-    public function test_the_swoole_runner_is_refused_without_the_swoole_extension(): void
-    {
-        $this->requireMissingExtension('swoole');
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(1));
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The Swoole extension is required to use the Swoole runner.');
-
-        $this->subject->assertMet();
-    }
-
-    public function test_the_pcntl_runner_is_refused_without_process_control(): void
-    {
-        $this->requireMissingExtension(
-            'pcntl',
-            'posix',
+        $subject = new RunnerExtensionsRequirement(
+            ['json', 'no_such_extension'],
+            'The runner needs both extensions.',
         );
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The pcntl and posix extensions are required to fork and manage child processes');
+        $this->expectExceptionMessage('The runner needs both extensions.');
 
-        $this->subject->assertMet();
+        $subject->assertMet();
     }
 
-    public function test_the_swoole_runner_is_met_with_the_swoole_extension(): void
+    public function test_it_is_met_when_every_extension_is_loaded(): void
     {
-        $this->requireSwoole();
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $subject = new RunnerExtensionsRequirement(
+            ['json', 'pcre'],
+            'The runner needs both extensions.',
+        );
 
         $this->expectNotToPerformAssertions();
 
-        $this->subject->assertMet();
-    }
-
-    public function test_the_pcntl_runner_is_met_with_process_control(): void
-    {
-        $this->requirePcntl();
-        $this->requirePosix();
-
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertMet();
+        $subject->assertMet();
     }
 }

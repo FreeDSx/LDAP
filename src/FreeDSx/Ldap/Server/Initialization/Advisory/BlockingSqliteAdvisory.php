@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 
 use function defined;
@@ -38,10 +37,10 @@ readonly class BlockingSqliteAdvisory implements AdvisoryInterface
     {
         $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole) || !$storageConfig instanceof PdoConfig) {
+        if (!$storageConfig instanceof PdoConfig || $storageConfig->getDriver() !== PdoDriver::Sqlite) {
             return [];
         }
-        if ($storageConfig->getDriver() !== PdoDriver::Sqlite || defined('SWOOLE_HOOK_PDO_SQLITE')) {
+        if (defined('SWOOLE_HOOK_PDO_SQLITE')) {
             return [];
         }
 

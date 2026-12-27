@@ -15,13 +15,11 @@ namespace FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 use function extension_loaded;
 
 /**
- * The extensions the configured runner is built on must be loaded.
+ * The extensions a runner is built on must be loaded.
  *
  * @internal
  *
@@ -29,21 +27,21 @@ use function extension_loaded;
  */
 readonly class RunnerExtensionsRequirement implements RequirementInterface
 {
-    public function __construct(private ServerListenerOptionsInterface $options) {}
+    /**
+     * @param list<string> $extensions
+     * @param string $reason The error the server refuses to start with.
+     */
+    public function __construct(
+        private array $extensions,
+        private string $reason,
+    ) {}
 
     public function assertMet(): void
     {
-        $isSwoole = $this->options->isRunnerMode(RunnerMode::Swoole);
-
-        if ($isSwoole && !extension_loaded('swoole')) {
-            throw new RuntimeException('The Swoole extension is required to use the Swoole runner.');
-        }
-
-        if (!$isSwoole && (!extension_loaded('pcntl') || !extension_loaded('posix'))) {
-            throw new RuntimeException(
-                'The pcntl and posix extensions are required to fork and manage child processes '
-                . '(not available on Windows).',
-            );
+        foreach ($this->extensions as $extension) {
+            if (!extension_loaded($extension)) {
+                throw new RuntimeException($this->reason);
+            }
         }
     }
 }

@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
@@ -32,7 +31,7 @@ final class ForkSafeStorageRequirementTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forPcntl());
+        $this->options = TestServerOptions::defaults();
         $this->subject = new ForkSafeStorageRequirement($this->options);
     }
 
@@ -62,15 +61,6 @@ final class ForkSafeStorageRequirementTest extends TestCase
     public function test_storage_every_process_shares_is_met_under_the_forking_runner(): void
     {
         $this->options->getDatabaseConfig()->setStorageConfig(PdoConfig::forSqlite('/var/lib/ldap.sqlite'));
-
-        $this->expectNotToPerformAssertions();
-
-        $this->subject->assertMet();
-    }
-
-    public function test_storage_one_process_holds_is_met_under_swoole(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(1));
 
         $this->expectNotToPerformAssertions();
 

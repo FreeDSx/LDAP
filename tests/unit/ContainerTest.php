@@ -52,6 +52,7 @@ use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTasks;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
@@ -165,6 +166,7 @@ use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionSweeper;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
@@ -222,6 +224,7 @@ use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
@@ -865,6 +868,16 @@ class ContainerTest extends TestCase
         self::assertSame(
             $container->get(NamingContextKeys::class),
             $container->get(ListenerContributorInterface::class)->reloadInstances()[NamingContextKeys::class] ?? null,
+        );
+    }
+
+    public function test_a_reload_keeps_how_the_runner_shares_storage(): void
+    {
+        $container = Container::forServer(TestServerOptions::defaults());
+
+        self::assertSame(
+            $container->get(StorageRuntimeInterface::class),
+            $container->get(ListenerContributorInterface::class)->reloadInstances()[StorageRuntimeInterface::class] ?? null,
         );
     }
 
@@ -1897,6 +1910,43 @@ class ContainerTest extends TestCase
         self::assertInstanceOf(
             ServerRunnerInterface::class,
             $container->get(ServerRunnerInterface::class),
+        );
+    }
+
+    public function test_a_journaling_directory_sweeps_its_journal_periodically(): void
+    {
+        self::assertSame(
+            [RetentionSweeper::TASK_NAME],
+            array_column(
+                $this->containerFor($this->journalingOptions())
+                    ->get(PeriodicTasks::class)
+                    ->tasks,
+                'name',
+            ),
+        );
+    }
+
+    public function test_a_directory_without_a_journal_has_no_background_tasks(): void
+    {
+        self::assertSame(
+            [[], []],
+            [
+                $this->subject->get(PeriodicTasks::class)->tasks,
+                $this->subject->get(LongLivedTasks::class)->tasks,
+            ],
+        );
+    }
+
+    public function test_a_proxy_has_no_background_tasks(): void
+    {
+        $container = Container::forProxy(new ProxyOptions(new ProxyServerOptions()));
+
+        self::assertSame(
+            [[], []],
+            [
+                $container->get(PeriodicTasks::class)->tasks,
+                $container->get(LongLivedTasks::class)->tasks,
+            ],
         );
     }
 

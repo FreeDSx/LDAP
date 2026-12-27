@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Swoole;
+namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner;
 
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -21,8 +21,12 @@ use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\ServedConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Exception\AcceptException;
 use FreeDSx\Socket\Socket;
@@ -36,6 +40,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\ScriptedSocketServer;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\LateTaskSpawner;
 
 final class ConnectionAcceptorTest extends TestCase
 {
@@ -69,16 +74,7 @@ final class ConnectionAcceptorTest extends TestCase
         $this->protocolFactory = $this->createMock(ServerProtocolFactoryInterface::class);
         $this->options = TestServerOptions::defaults();
         $this->connectionSlots = new ConnectionSlots();
-        $this->subject = new ConnectionAcceptor(
-            $this->protocolFactory,
-            $this->options,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::default(),
-            ),
-            false,
-            $this->connectionSlots,
-        );
+        $this->subject = $this->acceptorSpawningWith(new CoroutineTaskSpawner());
     }
 
     protected function tearDown(): void
@@ -282,6 +278,119 @@ final class ConnectionAcceptorTest extends TestCase
         );
     }
 
+    public function test_a_shutdown_timeout_of_zero_tells_each_session_and_then_closes_its_connection(): void
+    {
+        $this->options->getNetworkConfig()->setShutdownTimeout(0);
+        $seen = new CallLog();
+        $socket = $this->connectedSocket();
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilClosed(
+                $socket,
+                $seen,
+            ));
+        $server = new ScriptedSocketServer(
+            [$socket],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['told while open', 'closed'],
+            $seen->entries,
+        );
+        self::assertContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_connection_whose_task_starts_after_a_shutdown_is_closed_without_a_session(): void
+    {
+        $this->subject = $this->acceptorSpawningWith(new LateTaskSpawner());
+        $socket = $this->connectedSocket();
+        $server = new ScriptedSocketServer(
+            [$socket],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        $this->protocolFactory
+            ->expects(self::never())
+            ->method('make');
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertFalse($socket->isConnected());
+        self::assertNotContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_drain_ends_without_forcing_anything_once_the_last_connection_closes(): void
+    {
+        $this->options->getNetworkConfig()->setShutdownTimeout(60);
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilShutdown(
+                'open',
+                0.001,
+                new CallLog(),
+            ));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->shutdown(...),
+        );
+        $started = microtime(true);
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertNotContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+        self::assertLessThan(
+            30.0,
+            microtime(true) - $started,
+        );
+    }
+
+    public function test_a_connection_accepted_after_a_reload_is_handled_under_the_reloaded_configuration(): void
+    {
+        $reloadedFactory = $this->createMock(ServerProtocolFactoryInterface::class);
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        $this->protocolFactory
+            ->expects(self::never())
+            ->method('make');
+        $reloadedFactory
+            ->expects(self::once())
+            ->method('make')
+            ->willReturn($this->createMock(ServerProtocolHandler::class));
+
+        $this->subject->useConfiguration(new ServedConfiguration(
+            $this->options,
+            $reloadedFactory,
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+        ));
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+    }
+
     public function test_retiring_ends_each_session_as_unavailable_without_a_shutdown_notice(): void
     {
         $ended = new CallLog();
@@ -381,6 +490,52 @@ final class ConnectionAcceptorTest extends TestCase
         });
 
         self::assertFalse($this->subject->isRetired());
+    }
+
+    private function acceptorSpawningWith(TaskSpawnerInterface $spawner): ConnectionAcceptor
+    {
+        return new ConnectionAcceptor(
+            new ServedConfiguration(
+                $this->options,
+                $this->protocolFactory,
+                new EventLogger(
+                    $this->logger,
+                    EventLogPolicy::default(),
+                ),
+            ),
+            false,
+            $this->connectionSlots,
+            $spawner,
+            new CoroutineStoppableSleeper(),
+        );
+    }
+
+    /**
+     * A connection whose session ends only once its socket is closed, recording when it was told of a shutdown.
+     */
+    private function connectionHeldUntilClosed(
+        Socket $socket,
+        CallLog $seen,
+    ): ServerProtocolHandler {
+        $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->method('handle')
+            ->willReturnCallback(static function () use ($socket, $seen): ?ConnectionObservation {
+                $deadline = microtime(true) + self::CONNECTION_HOLD_SECONDS;
+                while ($socket->isConnected() && microtime(true) < $deadline) {
+                    Coroutine::sleep(0.01);
+                }
+                $seen->record($socket->isConnected() ? 'left open' : 'closed');
+
+                return null;
+            });
+        $handler
+            ->method('shutdown')
+            ->willReturnCallback(static function () use ($socket, $seen): void {
+                $seen->record($socket->isConnected() ? 'told while open' : 'told once closed');
+            });
+
+        return $handler;
     }
 
     /**

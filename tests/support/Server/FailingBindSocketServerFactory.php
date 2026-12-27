@@ -16,7 +16,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
@@ -34,14 +34,14 @@ final readonly class FailingBindSocketServerFactory extends SocketServerFactory
 {
     public function __construct(
         NetworkConfig $network,
-        RunnerMode $runner,
+        SocketRuntimeInterface $runtime,
         EventLogger $eventLogger,
         bool $reusePort,
         private string $faultFile,
     ) {
         parent::__construct(
             $network,
-            $runner,
+            $runtime,
             $eventLogger,
             $reusePort,
         );

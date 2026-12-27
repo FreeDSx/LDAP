@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\CoroutinePdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
@@ -84,8 +83,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexCho
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SwooleWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
@@ -100,7 +97,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -396,15 +393,12 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         }
 
         $open = $connector->open(...);
-        $reads = $container->get(ServerOptions::class)->isRunnerMode(RunnerMode::Swoole)
-            ? new CoroutinePdoConnectionProvider($open)
-            : new SharedPdoConnectionProvider(
-                $initial,
-                $open,
-            );
 
         return new RoutingPdoConnectionProvider(
-            $reads,
+            $container->get(StorageRuntimeInterface::class)->readConnections(
+                $initial,
+                $open,
+            ),
             new SharedPdoConnectionProvider(
                 null,
                 $open,
@@ -436,36 +430,16 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         );
     }
 
-    /**
-     * Swoole funnels writes through one writer coroutine when configured to; every other setup writes in place.
-     */
     private function makeWriterQueue(Container $container): WriterQueueInterface
     {
-        $config = $this->requirePdoConfig($container);
-        $serializes = $container->get(ServerOptions::class)->isRunnerMode(RunnerMode::Swoole)
-            && $config->getSerializeSwooleWrites();
-
-        if (!$serializes) {
-            return new ImmediateWriterQueue();
-        }
-
-        // Batched only where nothing else can commit under the batch's snapshot, so a job's lock-then-read sees current rows.
-        return new SwooleWriterQueue(
-            batchWrapper: $config->getDriver()->serializesWrites()
-                ? $this->batchWrapper($container->get(PdoConnection::class))
-                : null,
-            scope: $container->get(WriteScope::class),
+        return $container->get(StorageRuntimeInterface::class)->writerQueue(
+            $this->requirePdoConfig($container),
+            $container->get(WriteScope::class),
+            static function (Closure $batch) use ($container): void {
+                // Resolved in the batch to keep the queue itself from opening a connection.
+                $container->get(PdoConnection::class)->atomic(static fn() => $batch());
+            },
         );
-    }
-
-    /**
-     * @return Closure(Closure(): void): void
-     */
-    private function batchWrapper(PdoConnection $connection): Closure
-    {
-        return static function (Closure $batch) use ($connection): void {
-            $connection->atomic(static fn() => $batch());
-        };
     }
 
     private function makeEntryRowCodec(Container $container): EntryRowCodec

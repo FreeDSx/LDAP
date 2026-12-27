@@ -23,7 +23,11 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ServerObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\ServedConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\NoWorkerStartRecorder;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\NoRestartBackoff;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterface;
@@ -167,11 +171,11 @@ class Worker
         }
 
         $acceptor = new ConnectionAcceptor(
-            $this->configuration->protocolFactory(),
-            $this->configuration->options(),
-            $this->events(),
+            $this->servedConfiguration(),
             $this->socketServerFactory->isTlsHandshakeDeferred(),
             $this->connectionSlots,
+            new CoroutineTaskSpawner(),
+            new CoroutineStoppableSleeper(),
             $this->metricsRecorder,
             $this->backgroundTasks,
         );
@@ -257,11 +261,7 @@ class Worker
                 ServerTransition::Reloaded,
                 time(),
             ));
-            $this->acceptor?->useConfiguration(
-                $this->configuration->options(),
-                $this->configuration->protocolFactory(),
-                $this->events(),
-            );
+            $this->acceptor?->useConfiguration($this->servedConfiguration());
             $this->wake($this->servable);
         }
 
@@ -275,6 +275,15 @@ class Worker
         $this->events()->record(
             ServerEvent::ReloadNotAdopted,
             $context + [EventContext::REASON => ReloadNotAdoptedReason::AppliedElsewhere->value],
+        );
+    }
+
+    private function servedConfiguration(): ServedConfiguration
+    {
+        return new ServedConfiguration(
+            $this->configuration->options(),
+            $this->configuration->protocolFactory(),
+            $this->events(),
         );
     }
 

@@ -20,7 +20,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
 use FreeDSx\Socket\Io\BlockingIo;
@@ -52,7 +53,7 @@ final class SocketServerFactoryTest extends TestCase
 
         $this->subject = new SocketServerFactory(
             NetworkConfig::withPort(3390),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
     }
 
@@ -74,7 +75,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setPort(3391)
                 ->setWriteTimeout(45),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
 
         $options = $subject->makeAndBind()->getOptions();
@@ -95,7 +96,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setPort(3392)
                 ->setWriteTimeout(45),
-            RunnerMode::Swoole,
+            new SwooleSocketRuntime(),
         );
 
         $options = $subject->makeAndBind()->getOptions();
@@ -119,7 +120,7 @@ final class SocketServerFactoryTest extends TestCase
                 ->setSslCiphers('ECDHE-RSA-AES128-GCM-SHA256')
                 ->setSslValidateCert(true)
                 ->setSslCaCert('/path/to/ca.pem'),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
 
         $options = $subject->makeAndBind()->getOptions();
@@ -145,7 +146,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setPort(3394)
                 ->setUseSsl(true),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
 
         self::assertTrue($subject->isTlsHandshakeDeferred());
@@ -158,7 +159,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setPort(3395)
                 ->setUseSsl(true),
-            RunnerMode::Swoole,
+            new SwooleSocketRuntime(),
         );
 
         self::assertTrue($subject->isTlsHandshakeDeferred());
@@ -179,7 +180,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setUnixSocket($this->tmpUnixSocketFilePath)
                 ->setTransport('unix'),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
 
         $this->subject->makeAndBind();
@@ -198,7 +199,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setUnixSocket($this->tmpUnixSocketFilePath)
                 ->setTransport('unix'),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
         );
 
         self::assertFalse($subject->makeAndBind()->getOptions()->isTcpNoDelay());
@@ -232,7 +233,7 @@ final class SocketServerFactoryTest extends TestCase
             (new NetworkConfig())
                 ->setUnixSocket($this->tmpUnixSocketFilePath)
                 ->setTransport('unix'),
-            RunnerMode::Pcntl,
+            new PcntlSocketRuntime(),
             new EventLogger(
                 $logger,
                 EventLogPolicy::default(),

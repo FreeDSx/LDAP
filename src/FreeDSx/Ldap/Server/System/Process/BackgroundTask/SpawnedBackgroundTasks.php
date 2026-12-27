@@ -17,30 +17,23 @@ use Closure;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\EpochMicroseconds;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
-use Swoole\Coroutine;
-use Swoole\Coroutine\Channel;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use Throwable;
 
-use const SWOOLE_CHANNEL_CLOSED;
-
 /**
- * Runs periodic and long-lived background tasks as background coroutines under Swoole.
+ * Runs periodic and long-lived background tasks alongside each other in one process.
+ *
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class SwooleBackgroundTasks implements BackgroundTasksInterface
+class SpawnedBackgroundTasks implements BackgroundTasksInterface
 {
     private bool $stopping = false;
-
-    /**
-     * @var list<Channel<mixed>>
-     */
-    private array $wakeups = [];
 
     /**
      * The instance each long-lived task is running, for a stop to reach.
@@ -54,20 +47,21 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     /**
      * @param list<PeriodicTask> $periodicTasks
      * @param list<LongLivedTask> $longLivedTasks
-     * @param StoppableSleeperInterface $restartSleeper Waits out the restart delays, which a stop ends.
+     * @param StoppableSleeperInterface $sleeper Waits out the intervals and restart delays until a stop.
      */
     public function __construct(
         private readonly array $periodicTasks,
         private readonly array $longLivedTasks,
         private readonly RestartPolicy $restartPolicy,
+        private readonly TaskSpawnerInterface $spawner,
+        private readonly StoppableSleeperInterface $sleeper,
         private readonly TaskLifecycle $lifecycle = new TaskLifecycle(),
-        private readonly StoppableSleeperInterface $restartSleeper = new CoroutineStoppableSleeper(),
         private readonly ClockInterface $clock = new SystemClock(),
     ) {}
 
     public function onChildStart(Closure $onStart): void
     {
-        // Coroutine workers share the parent's memory; there is nothing to release.
+        // The tasks share this process's memory; there is nothing to release.
     }
 
     public function hasTasks(): bool
@@ -90,60 +84,53 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     public function start(): void
     {
         foreach ($this->periodicTasks as $task) {
-            $this->startPeriodic($task);
+            $this->spawner->spawn(function () use ($task): void {
+                $this->repeatPeriodic($task);
+            });
         }
         foreach ($this->longLivedTasks as $task) {
-            Coroutine::create(fn() => $this->superviseLongLived($task));
+            $this->spawner->spawn(function () use ($task): void {
+                $this->superviseLongLived($task);
+            });
         }
     }
 
     public function tick(): void
     {
-        // Coroutines are self-managing; there is nothing to reap between accepts.
+        // The tasks are self-managing; there is nothing to reap between accepts.
     }
 
     public function releaseInherited(): void
     {
-        // Coroutine tasks hold no channels to a parent; there is nothing to release.
+        // The tasks hold no channels to a parent; there is nothing to release.
     }
 
     public function stop(): void
     {
         $this->stopping = true;
 
-        // Closing wakes each periodic wait from any context, where a push outside a coroutine is a fatal error.
-        foreach ($this->wakeups as $wakeup) {
-            $wakeup->close();
-        }
-        $this->restartSleeper->stop();
+        $this->sleeper->stop();
         foreach ($this->running as $instance) {
             $instance->stop();
         }
     }
 
-    private function startPeriodic(PeriodicTask $task): void
+    private function repeatPeriodic(PeriodicTask $task): void
     {
-        $wakeup = new Channel(1);
-        $this->wakeups[] = $wakeup;
+        $this->sleeper->sleep($task->intervalSeconds);
 
-        Coroutine::create(function () use ($task, $wakeup): void {
-            while (!$this->stopping) {
-                $wakeup->pop($task->intervalSeconds);
-                // A stop closes the channel, which ends the wait early as an elapsed interval would.
-                if ($wakeup->errCode === SWOOLE_CHANNEL_CLOSED) {
-                    break;
-                }
-
-                $error = $this->attempt($task->run);
-                if ($error !== null) {
-                    $this->lifecycle->logFailure(
-                        $task->name,
-                        TaskFailedReason::Error,
-                        cause: $error,
-                    );
-                }
+        while (!$this->stopping) {
+            $error = $this->attempt($task->run);
+            if ($error !== null) {
+                $this->lifecycle->logFailure(
+                    $task->name,
+                    TaskFailedReason::Error,
+                    cause: $error,
+                );
             }
-        });
+
+            $this->sleeper->sleep($task->intervalSeconds);
+        }
     }
 
     /**
@@ -164,7 +151,7 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
         }
 
         while (($ranFor = $this->runOnce($task, $restarts)) !== null) {
-            $this->restartSleeper->sleep($restarts->ended($ranFor));
+            $this->sleeper->sleep($restarts->ended($ranFor));
         }
 
         $this->lifecycle->stopped($task->name);
@@ -233,7 +220,7 @@ final class SwooleBackgroundTasks implements BackgroundTasksInterface
     }
 
     /**
-     * Runs a task body, catching what it throws so an unhandled exception does not silently kill the coroutine.
+     * Nothing outside the spawned task could handle what its body throws.
      *
      * @param Closure(): void $run
      */

@@ -35,8 +35,7 @@ readonly class ForkSafeStorageRequirement implements RequirementInterface
     {
         $storageConfig = $this->options->getDatabaseConfig()->getStorageConfig();
 
-        // Swoole is exempt, since its workers share memory.
-        if ($this->options->isRunnerMode(RunnerMode::Swoole) || $storageConfig->isMultiProcessSafe()) {
+        if ($storageConfig->isMultiProcessSafe()) {
             return;
         }
 

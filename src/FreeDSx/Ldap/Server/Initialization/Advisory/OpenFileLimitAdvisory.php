@@ -17,11 +17,10 @@ use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
- * A Swoole worker holds every client's open files in one process and can reach the open-file limit first.
+ * A process that clients share holds all of their open files and can reach the open-file limit first.
  *
  * @internal
  *
@@ -37,7 +36,7 @@ readonly class OpenFileLimitAdvisory implements AdvisoryInterface
 
     public function warnings(): array
     {
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole)) {
+        if (!$this->options->getRunnerConfig()->sharesProcess()) {
             return [];
         }
 
