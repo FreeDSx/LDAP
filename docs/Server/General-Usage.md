@@ -427,7 +427,7 @@ use cases that need durable persistence across restarts with support for concurr
 
 - **PCNTL**: a single shared PDO connection is inherited by all forked child processes. SQLite WAL mode handles concurrent access at the OS level.
 - **Swoole**: each coroutine gets its own PDO connection to avoid blocking (swoole must be compiled with `--enable-swoole-sqlite` for this to fully work).
-- **Fiber**: each client gets its own PDO connection, and every other client waits while a query runs.
+- **Fiber**: each client gets its own PDO connection. Other clients wait while a query runs, except during a long sorted search.
 
 Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the storage to match the configured
 runner, using WAL journal mode:

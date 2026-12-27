@@ -16,16 +16,23 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\SqliteStatementPause;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
+
+use function defined;
 
 final class PdoStorageContainerProviderTest extends TestCase
 {
@@ -61,6 +68,41 @@ final class PdoStorageContainerProviderTest extends TestCase
         self::assertNotContains(
             'ldap_schema_version',
             $this->tableNames($probe),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{RunnerConfig, class-string<StatementPauseInterface>}>
+     */
+    public static function statementPausesProvider(): iterable
+    {
+        yield 'pcntl' => [
+            RunnerConfig::forPcntl(),
+            NoStatementPause::class,
+        ];
+        yield 'fiber' => [
+            RunnerConfig::forFiber(),
+            defined('SWOOLE_HOOK_PDO_SQLITE')
+                ? NoStatementPause::class
+                : SqliteStatementPause::class,
+        ];
+    }
+
+    /**
+     * @param class-string<StatementPauseInterface> $expected
+     */
+    #[DataProvider('statementPausesProvider')]
+    public function test_a_statement_pauses_where_clients_share_the_process(
+        RunnerConfig $runner,
+        string $expected,
+    ): void {
+        $container = Container::forServer(
+            TestServerOptions::forStorage($this->database->config())->setRunnerConfig($runner),
+        );
+
+        self::assertInstanceOf(
+            $expected,
+            $container->get(StatementPauseInterface::class),
         );
     }
 

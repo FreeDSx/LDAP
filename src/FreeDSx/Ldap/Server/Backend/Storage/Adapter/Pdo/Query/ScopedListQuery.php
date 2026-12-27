@@ -17,6 +17,8 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 
 use function array_filter;
@@ -34,6 +36,7 @@ readonly class ScopedListQuery
         private PdoEntryListDialectInterface $dialect,
         private ListScopeConditions $conditions,
         private DescendantScope $subtreeScope = DescendantScope::ParentLinks,
+        private StatementPauseInterface $pause = new NoStatementPause(),
     ) {}
 
     /**
@@ -163,13 +166,16 @@ readonly class ScopedListQuery
         $scope = $spec->scope->subtree && $spec->base() !== ''
             ? $this->conditions->namingContext($spec)
             : $this->conditions->excludedSuffixes($spec);
-        $conditions = array_filter([
-            $this->rowFilter($spec),
-            $this->conditions->subentries($spec),
-            $scope->sql,
-        ]);
+        $conditions = $this->pause->before(implode(
+            ' AND ',
+            array_filter([
+                $this->rowFilter($spec),
+                $this->conditions->subentries($spec),
+                $scope->sql,
+            ]),
+        ));
 
-        if ($conditions === []) {
+        if ($conditions === '') {
             return new SqlQuery('');
         }
         $prefix = $spec->scope->subtree
@@ -177,10 +183,7 @@ readonly class ScopedListQuery
             : ' AND ';
 
         return new SqlQuery(
-            $prefix . implode(
-                ' AND ',
-                $conditions,
-            ),
+            $prefix . $conditions,
             [...($spec->filter->params ?? []), ...$scope->params],
         );
     }
@@ -212,15 +215,16 @@ readonly class ScopedListQuery
             [$spec->base()],
         );
 
-        $subentries = $this->conditions->subentries($spec);
-        if ($subentries !== null) {
-            $query = $query->appending(' WHERE ' . $subentries);
+        $conditions = $this->pause->before($this->conditions->subentries($spec) ?? '');
+
+        if ($conditions !== '') {
+            $query = $query->appending(' WHERE ' . $conditions);
         }
 
         return $this->appendSeek(
             $query,
             $spec,
-            $subentries !== null,
+            $conditions !== '',
         );
     }
 
@@ -238,10 +242,10 @@ readonly class ScopedListQuery
             ? ''
             : "AND $context->sql";
         $visibility = $this->visibilityClause($spec);
+        $matched = $this->pause->before("$filter (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')");
         $query = new SqlQuery(
             <<<SQL
-                $select WHERE $filter
-                (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')
+                $select WHERE $matched
                 $contextClause
                 $visibility
                 SQL,

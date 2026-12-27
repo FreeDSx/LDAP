@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StatementTooLargeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -115,6 +116,28 @@ final class PdoStatementPoolTest extends TestCase
             2,
             $this->pdo->preparedMatching('SELECT 2 FROM t'),
         );
+    }
+
+    public function test_each_run_of_a_repeated_query_starts_a_new_pause(): void
+    {
+        $provider = new SharedPdoConnectionProvider($this->pdo);
+        $pause = $this->createMock(StatementPauseInterface::class);
+        $pool = new PdoStatementPool(
+            $provider,
+            new PdoErrorFactory(PdoDriver::Sqlite),
+            $this->connectionLossOver($provider),
+            pause: $pause,
+        );
+
+        $pause->expects(self::exactly(2))
+            ->method('starting')
+            ->with(
+                self::identicalTo($this->pdo),
+                self::identicalTo($provider->txState()),
+            );
+
+        $pool->execute('SELECT 1 FROM t');
+        $pool->execute('SELECT 1 FROM t');
     }
 
     public function test_reset_drops_every_pooled_statement(): void

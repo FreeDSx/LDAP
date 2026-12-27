@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\SqliteStatementPause;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShapeKind;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\SidecarFilterSql;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class SidecarFilterSqlTest extends TestCase
 {
@@ -53,6 +55,32 @@ final class SidecarFilterSqlTest extends TestCase
             $unscoped->sql,
         );
         self::assertFalse($unscoped->isExact);
+    }
+
+    public function test_a_pause_comes_first_in_the_value_set_alone(): void
+    {
+        $result = (new SidecarFilterSql(
+            true,
+            pause: new SqliteStatementPause(new RecordingSleeper()),
+        ))
+            ->inContext(7)
+            ->presence(
+                ['cn'],
+                true,
+            );
+
+        self::assertStringContainsString(
+            "WHERE freedsx_pause() AND s.naming_context_id = 7 AND s.attr_name_lower = 'cn'",
+            $result->sql,
+        );
+        self::assertSame(
+            "s.attr_name_lower = 'cn'",
+            $result->sidecarCondition,
+        );
+        self::assertStringNotContainsString(
+            'freedsx_pause',
+            $result->correlatedSql ?? '',
+        );
     }
 
     public function test_value_pairs_sql_and_sidecar_condition_with_params(): void

@@ -284,7 +284,8 @@ See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
 or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries. On
-the Fiber runner every query to SQLite or MySQL counts as one too, since other clients wait until it returns.
+the Fiber runner every query to SQLite or MySQL counts as one too, since other clients wait until it returns (except for
+a long sorted search on SQLite).
 
 Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or bcrypt, or when a steady response time
 for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,
