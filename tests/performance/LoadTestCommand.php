@@ -85,7 +85,7 @@ final class LoadTestCommand extends Command
                 'clients',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Concurrent coroutines',
+                'Concurrent clients',
                 (string) RunSettings::DEFAULT_CLIENTS,
             )
             ->addOption(

@@ -29,24 +29,30 @@ jobs:
         # Shared runners are a regression check, not a load-test data point, so they seed a smaller directory than the default.
         include:
           # In-memory storage scans every entry a filtered search covers and stays small; one worker is a smoke check.
-          - { id: memory-swoole,      backend: memory, runner: swoole, profile: 'memory:swoole',      workers: 1, entries: 100,  args: '--password-hash=ssha' }
-          - { id: sqlite-pcntl,       backend: sqlite, runner: pcntl,  profile: 'sqlite:pcntl',       workers: 1, entries: 1000, args: '' }
+          - { id: memory-swoole,      php: '8.5', backend: memory, runner: swoole, profile: 'memory:swoole',      workers: 1, entries: 100,  args: '--password-hash=ssha' }
+          - { id: sqlite-pcntl,       php: '8.5', backend: sqlite, runner: pcntl,  profile: 'sqlite:pcntl',       workers: 1, entries: 1000, args: '' }
           # Worker count left to auto-detect, so the pool is exercised on whatever cores the runner has.
           # Argon2 verification blocks a Swoole worker's loop; the pool keeps {SSHA} until hashing moves off it.
-          - { id: sqlite-swoole-pool, backend: sqlite, runner: swoole, profile: 'sqlite:swoole-pool', workers: 0, entries: 1000, args: '--password-hash=ssha' }
+          - { id: sqlite-swoole-pool, php: '8.5', backend: sqlite, runner: swoole, profile: 'sqlite:swoole-pool', workers: 0, entries: 1000, args: '--password-hash=ssha' }
+          # Runs on PHP 8.6 for its poller, and with {SSHA} because one process does all of the hashing.
+          - { id: memory-fiber,       php: '8.6', backend: memory, runner: fiber,  profile: 'memory:fiber',       workers: 1, entries: 100,  args: '--password-hash=ssha' }
+          - { id: sqlite-fiber,       php: '8.6', backend: sqlite, runner: fiber,  profile: 'sqlite:fiber',       workers: 1, entries: 1000, args: '--password-hash=ssha' }
     steps:
       - name: Checkout
         uses: actions/checkout@v3
 
+      # Swoole does not support PHP 8.6 yet.
       - name: Setup extension cache environment
+        if: matrix.php != '8.6'
         id: extcache
         uses: shivammathur/cache-extensions@1.15.12
         with:
-          php-version: '8.5'
+          php-version: ${{ matrix.php }}
           extensions: swoole, pdo_sqlite, pcntl, opcache
           key: load-test-ext-v2
 
       - name: Cache extensions
+        if: matrix.php != '8.6'
         uses: actions/cache@v3
         with:
           path: ${{ steps.extcache.outputs.dir }}
@@ -56,8 +62,8 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
-          extensions: swoole, pdo_sqlite, pcntl, opcache
+          php-version: ${{ matrix.php }}
+          extensions: ${{ matrix.php != '8.6' && 'swoole, pdo_sqlite, pcntl, opcache' || 'pdo_sqlite, pcntl, opcache' }}
           coverage: none
           tools: composer:2.9
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
@@ -100,9 +106,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: pcntl,  profile: 'mysql:pcntl',       workers: 1, args: '' }
+          - { runner: pcntl,  php: '8.5', profile: 'mysql:pcntl',       workers: 1, args: '' }
           # Worker count left to auto-detect; argon2 verification blocks a Swoole worker's loop, so it keeps {SSHA}.
-          - { runner: swoole, profile: 'mysql:swoole-pool', workers: 0, args: '--password-hash=ssha' }
+          - { runner: swoole, php: '8.5', profile: 'mysql:swoole-pool', workers: 0, args: '--password-hash=ssha' }
+          - { runner: fiber,  php: '8.6', profile: 'mysql:fiber',       workers: 1, args: '--password-hash=ssha' }
     services:
       mysql:
         image: mysql:8.0
@@ -120,15 +127,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3
 
+      # Swoole does not support PHP 8.6 yet.
       - name: Setup extension cache environment
+        if: matrix.php != '8.6'
         id: extcache
         uses: shivammathur/cache-extensions@1.15.12
         with:
-          php-version: '8.5'
+          php-version: ${{ matrix.php }}
           extensions: swoole, pdo_mysql, pcntl, opcache
           key: load-test-mysql-ext-v2
 
       - name: Cache extensions
+        if: matrix.php != '8.6'
         uses: actions/cache@v3
         with:
           path: ${{ steps.extcache.outputs.dir }}
@@ -138,8 +148,8 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
-          extensions: swoole, pdo_mysql, pcntl, opcache
+          php-version: ${{ matrix.php }}
+          extensions: ${{ matrix.php != '8.6' && 'swoole, pdo_mysql, pcntl, opcache' || 'pdo_mysql, pcntl, opcache' }}
           coverage: none
           tools: composer:2.9
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function

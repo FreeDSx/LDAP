@@ -76,7 +76,7 @@ final class BenchCompareCommand extends Command
                 'clients',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Concurrent coroutines',
+                'Concurrent clients',
                 '16',
             )
             ->addOption(
@@ -328,7 +328,7 @@ final class BenchCompareCommand extends Command
                 'driver-processes',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Number of OS-level driver processes to fan out (each runs --clients coroutines). '
+                'Number of OS-level driver processes to fan out (each runs --clients clients). '
                 . 'Use >1 to escape the single-process bench client throughput ceiling.',
                 '1',
             );
