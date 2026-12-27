@@ -45,6 +45,11 @@ enum BuiltInRule: string
     case NoRule = 'built-in:no-rule';
 
     /**
+     * The name of a stored rule cannot start with this.
+     */
+    public const PREFIX = 'built-in:';
+
+    /**
      * @return list<AclRuleInterface>
      */
     public function naming(AclRuleInterface ...$rules): array

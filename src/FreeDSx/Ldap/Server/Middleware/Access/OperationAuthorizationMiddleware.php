@@ -36,6 +36,8 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Operation\OperationType;
@@ -57,22 +59,6 @@ use FreeDSx\Ldap\Sync\Provider\Access\SyncAudience;
  */
 final readonly class OperationAuthorizationMiddleware implements MiddlewareInterface
 {
-    /**
-     * Control OIDs requiring an explicit ControlRule grant, fixed because each conveys authority no other check covers.
-     */
-    public const PRIVILEGED_CONTROLS = [
-        Control::OID_RELAX_RULES,
-        Control::OID_SYNC_REQUEST,
-        Control::OID_SUBTREE_DELETE,
-    ];
-
-    /**
-     * Extended operation OIDs requiring an explicit ExtendedOperationRule grant.
-     */
-    public const PRIVILEGED_EXTENDED_OPS = [
-        ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
-    ];
-
     public function __construct(
         private HandlerRouteResolverInterface $routeResolver,
         private AccessControlInterface $accessControl,
@@ -158,7 +144,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
             return;
         }
 
-        if (!in_array($request->getName(), self::PRIVILEGED_EXTENDED_OPS, true)) {
+        if (!in_array($request->getName(), ExtendedOperationRule::PRIVILEGED, true)) {
             return;
         }
 
@@ -217,7 +203,7 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         $controls = $context->message->controls();
         $denied = [];
 
-        foreach (self::PRIVILEGED_CONTROLS as $oid) {
+        foreach (ControlRule::PRIVILEGED as $oid) {
             if (!$controls->has($oid) || !$this->isServed($oid)) {
                 continue;
             }

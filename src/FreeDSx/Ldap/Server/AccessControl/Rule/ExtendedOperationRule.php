@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 
 /**
@@ -28,6 +29,15 @@ final readonly class ExtendedOperationRule implements AclRuleInterface
 {
     use RuleEffectAndSubjectTrait;
     use TargetlessSubjectTrait;
+
+    /**
+     * The extended operations refused unless a rule allows them.
+     *
+     * @internal
+     */
+    public const PRIVILEGED = [
+        ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
+    ];
 
     /**
      * @param string[] $extendedOpOids Extended operation request OIDs; empty matches all extended operations.
