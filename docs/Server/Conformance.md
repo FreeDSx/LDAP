@@ -4,6 +4,15 @@ Conformance
 * [Registered Identifiers](#registered-identifiers)
     * [OID Arcs](#oid-arcs)
     * [Assigned OIDs](#assigned-oids)
+        * [General](#general)
+        * [Password Policy](#password-policy)
+        * [Limits](#limits)
+        * [Authentication](#authentication)
+        * [Password Settings](#password-settings)
+        * [Administrators](#administrators)
+        * [Access Rules](#access-rules)
+        * [Registered Nodes](#registered-nodes)
+        * [Replication](#replication)
     * [Schema Extensions](#schema-extensions)
 * [Deliberate Deviations](#deliberate-deviations)
     * [Group Membership Is Optional](#group-membership-is-optional)
@@ -39,95 +48,161 @@ it.
 
 Each kind of identifier has its own arc, and a new one takes the next number in its arc.
 
-| Arc                       | Holds               |
-|---------------------------|---------------------|
-| `1.3.6.1.4.1.66207`       | FreeDSx             |
-| `1.3.6.1.4.1.66207.1`     | LDAP                |
-| `1.3.6.1.4.1.66207.1.1`   | Extended operations |
-| `1.3.6.1.4.1.66207.1.2`   | Attribute types     |
-| `1.3.6.1.4.1.66207.1.3`   | Controls            |
-| `1.3.6.1.4.1.66207.1.4`   | Object classes      |
+| Arc                       | Holds               | Last used |
+|---------------------------|---------------------|-----------|
+| `1.3.6.1.4.1.66207`       | FreeDSx             |           |
+| `1.3.6.1.4.1.66207.1`     | LDAP                |           |
+| `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
+| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 61        |
+| `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
+| `1.3.6.1.4.1.66207.1.4`   | Object classes      | 13        |
 
 ## Assigned OIDs
 
-| OID                        | Name                                  | Purpose                                                                                                                                                                                                                                                   |
-|----------------------------|---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `1.3.6.1.4.1.66207.1.1.1`  | Password policy state forward         | An extended operation letting a replica send the bind state it observed to the primary. See [Replication](Replication.md).                                                                                                                               |
-| `1.3.6.1.4.1.66207.1.2.1`  | `pwdMaxRecordedFailure`               | How many failure timestamps `pwdFailureTime` retains. `draft-behera-ldap-password-policy-10` purges the list only by `pwdFailureCountInterval` and says nothing about retention. This closes a gap in the RFC. See [Password Policy](Password-Policy.md). |
-| `1.3.6.1.4.1.66207.1.2.2`  | `pwdAccountUnlockedTime`              | When the account was last unlocked. Failures recorded at or before it no longer count, including those a replica forwards after the unlock. See [Locking and Unlocking an Account](Password-Policy.md#locking-and-unlocking-an-account).                  |
-| `1.3.6.1.4.1.66207.1.2.3`  | `pwdStorageScheme`                    | The scheme a password written under the policy is hashed with. See [Storage Scheme](Password-Policy.md#storage-scheme).                                                                                                                                  |
-| `1.3.6.1.4.1.66207.1.2.4`  | `freeDSxConfigSeededSetting`          | Names each setting the server has stored in a seeded entry at least once. See [Directory Stored Configuration](Configuration.md#directory-stored-configuration).                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.5`  | `freeDSxLimitSize`                    | The stored search size limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.6`  | `freeDSxLimitTime`                    | The stored search time limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.7`  | `freeDSxLimitPageSize`                | The stored paged-search page size limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                               |
-| `1.3.6.1.4.1.66207.1.2.8`  | `freeDSxLimitLookthrough`             | The stored search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                   |
-| `1.3.6.1.4.1.66207.1.2.9`  | `freeDSxLimitPagedLookthrough`        | The stored paged-search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.10` | `freeDSxLimitVlvLookthrough`          | The stored VLV search lookthrough limit. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                                |
-| `1.3.6.1.4.1.66207.1.2.11` | `freeDSxLimitPagingSessions`          | The stored limit on unfinished paged searches per connection. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                           |
-| `1.3.6.1.4.1.66207.1.2.12` | `freeDSxLimitLinkedValues`            | The stored limit on linked values a read returns. See [Stored Search Limits](Configuration.md#stored-search-limits).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.13` | `freeDSxAuthRequired`                 | Whether operations other than a bind need an authenticated connection. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                 |
-| `1.3.6.1.4.1.66207.1.2.14` | `freeDSxAuthAllowAnonymous`           | Whether an anonymous or unauthenticated bind is accepted. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.15` | `freeDSxAuthConfidentiality`          | Which requests need a protected connection. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                                            |
-| `1.3.6.1.4.1.66207.1.2.16` | `freeDSxPasswordAllowPreHashed`       | Whether any writer may store a pre-hashed `userPassword`. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.17` | `freeDSxPasswordReportAccountLock`    | Whether a refused bind reports its reason in the password policy control. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.18` | `freeDSxPasswordMaxValues`            | How many `userPassword` values an entry may hold. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.19` | `freeDSxNodeRole`                     | Whether a server of the replication topology takes client writes. See [Registered Nodes](Configuration.md#registered-nodes).                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.20` | `freeDSxPasswordLastSuccessPrecision` | How often a successful bind writes `pwdLastSuccess`. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                           |
-| `1.3.6.1.4.1.66207.1.2.21` | `freeDSxReplicationConfidentiality`   | Whether a sync, a password policy forward or a node secret needs a protected connection. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                |
-| `1.3.6.1.4.1.66207.1.2.22` | `freeDSxReplicationPollInterval`      | How often a provider polls its journal for a persisting sync. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                                           |
-| `1.3.6.1.4.1.66207.1.2.23` | `freeDSxReplicationForwardInterval`   | How often a replica forwards password policy state. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                                                     |
-| `1.3.6.1.4.1.66207.1.2.24` | `freeDSxReplicationRetentionRecords`  | How many journal records are kept. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.25` | `freeDSxReplicationRetentionAge`      | How long journal records are kept. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.26` | `freeDSxSyncCookie`                   | The cookie a replica resumes its sync of `cn=shared` from. See [Shared Configuration](Replication.md#shared-configuration).                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.27` | `freeDSxCredentialAllowGroup`         | A group whose members a read-only node may hold the credentials of. See [Credential Policy](Configuration.md#credential-policy).                                                                                                                         |
-| `1.3.6.1.4.1.66207.1.2.28` | `freeDSxCredentialAllowSubtree`       | A subtree whose entries a read-only node may hold the credentials of. See [Credential Policy](Configuration.md#credential-policy).                                                                                                                       |
-| `1.3.6.1.4.1.66207.1.2.29` | `freeDSxCredentialDenyGroup`          | A group whose members a read-only node never holds the credentials of. See [Credential Policy](Configuration.md#credential-policy).                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.30` | `freeDSxCredentialDenySubtree`        | A subtree whose entries a read-only node never holds the credentials of. See [Credential Policy](Configuration.md#credential-policy).                                                                                                                    |
-| `1.3.6.1.4.1.66207.1.2.31` | `freeDSxDataSyncBase`                 | The base a replica last completed a refresh of its data sync under. See [Before the First Refresh](Replication.md#before-the-first-refresh).                                                                                                             |
-| `1.3.6.1.4.1.66207.1.2.32` | `freeDSxDataSyncFilter`               | The filter a replica last completed a refresh of its data sync under. See [Before the First Refresh](Replication.md#before-the-first-refresh).                                                                                                           |
-| `1.3.6.1.4.1.66207.1.2.33` | `freeDSxScramMockSecret`              | The secret the SCRAM salt of a name without a credential is derived from, which only the server writes.                                                                                                                                                  |
-| `1.3.6.1.4.1.66207.1.2.34` | `freeDSxNodeRotationRequested`        | When the manager asked a node to change its own password, which it may do once. See [Registered Nodes](Configuration.md#registered-nodes).                                                                                                               |
-| `1.3.6.1.4.1.66207.1.2.35` | `freeDSxNodeCredentialCurrent`        | What a replica derives its password in use from. See [Rotating a Replica's Password](Replication.md#rotating-a-replicas-password).                                                                                                                       |
-| `1.3.6.1.4.1.66207.1.2.36` | `freeDSxNodeCredentialPending`        | What a replica derives the password it is changing to from. See [Rotating a Replica's Password](Replication.md#rotating-a-replicas-password).                                                                                                            |
-| `1.3.6.1.4.1.66207.1.2.37` | `freeDSxPasswordPolicy`               | The password policy assigned to an entry. See [Policy Resolution Order](Password-Policy.md#policy-resolution-order).                                                                                                                                     |
-| `1.3.6.1.4.1.66207.1.2.38` | `freeDSxPasswordDefaultPolicy`        | The password policy of an entry without one of its own. See [The Default Policy](Password-Policy.md#the-default-policy).                                                                                                                                 |
-| `1.3.6.1.4.1.66207.1.2.39` | `freeDSxAuthSaslMechanism`            | A SASL mechanism clients may bind with. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                                              |
-| `1.3.6.1.4.1.66207.1.2.40` | `freeDSxNodeBindMechanism`            | The SASL mechanism a node last bound with, which only the server writes. See [Read-Only Replica](Replication.md#read-only-replica).                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.41` | `freeDSxLimitAttributeValues`         | The stored limit on the values an attribute may hold. See [Stored Entry Limits](Configuration.md#stored-entry-limits).                                                                                                                                   |
-| `1.3.6.1.4.1.66207.1.2.42` | `freeDSxLimitValueBytes`              | The stored limit on the size of a value. See [Stored Entry Limits](Configuration.md#stored-entry-limits).                                                                                                                                                |
-| `1.3.6.1.4.1.66207.1.2.43` | `freeDSxLimitEntryBytes`              | The stored limit on the size of an entry. See [Stored Entry Limits](Configuration.md#stored-entry-limits).                                                                                                                                               |
-| `1.3.6.1.4.1.66207.1.2.44` | `freeDSxAccessAdministrator`          | An entry that is an administrator. See [Stored Access Settings](Configuration.md#stored-access-settings).                                                                                                                                                |
-| `1.3.6.1.4.1.66207.1.2.45` | `freeDSxAccessAdministratorGroup`     | A group whose members are administrators. See [Stored Access Settings](Configuration.md#stored-access-settings).                                                                                                                                         |
-| `1.3.6.1.4.1.66207.1.2.46` | `freeDSxSyncComplete`                 | Whether a replica holds a complete copy of `cn=shared`. See [Shared Configuration](Replication.md#shared-configuration).                                                                                                                                 |
-| `1.3.6.1.4.1.66207.1.2.47` | `freeDSxRuleOrder`                    | Where a stored access rule is checked. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                  |
-| `1.3.6.1.4.1.66207.1.2.48` | `freeDSxRuleEffect`                   | Whether a stored access rule allows or denies. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.49` | `freeDSxSubjectIdentity`              | A kind of identity a stored access rule is for. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                         |
-| `1.3.6.1.4.1.66207.1.2.50` | `freeDSxSubjectUser`                  | An entry a stored access rule is for. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                   |
-| `1.3.6.1.4.1.66207.1.2.51` | `freeDSxSubjectUserSubtree`           | A subtree whose entries a stored access rule is for. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                    |
-| `1.3.6.1.4.1.66207.1.2.52` | `freeDSxSubjectGroup`                 | A group whose members a stored access rule is for. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.2.53` | `freeDSxSubjectNode`                  | A registered node a stored access rule is for. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.54` | `freeDSxSubjectMemberAttribute`       | The attribute the groups of a stored access rule list members in. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                       |
-| `1.3.6.1.4.1.66207.1.2.55` | `freeDSxAccessRight`                  | A right a stored access rule allows or denies. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                          |
-| `1.3.6.1.4.1.66207.1.2.56` | `freeDSxAccessEntry`                  | An entry a stored access rule covers. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                   |
-| `1.3.6.1.4.1.66207.1.2.57` | `freeDSxAccessSubtree`                | A subtree a stored access rule covers. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                  |
-| `1.3.6.1.4.1.66207.1.2.58` | `freeDSxAccessEveryEntry`             | Whether a stored access rule covers every entry. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                        |
-| `1.3.6.1.4.1.66207.1.2.59` | `freeDSxAccessAttribute`              | An attribute a stored access rule covers. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                               |
-| `1.3.6.1.4.1.66207.1.2.60` | `freeDSxAccessControlOid`             | A control a stored access rule covers. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                  |
-| `1.3.6.1.4.1.66207.1.2.61` | `freeDSxAccessExtendedOid`            | An extended operation a stored access rule covers. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.3.1`  | Subtree delete progress               | A response control giving the number of entries a subtree delete removed. See [Access Control](Access-Control.md#subtree-delete).                                                                                                                        |
-| `1.3.6.1.4.1.66207.1.4.1`  | `freeDSxServerConfig`                 | The object class every `cn=config` and `cn=shared` entry builds on. See [Directory Stored Configuration](Configuration.md#directory-stored-configuration).                                                                                                |
-| `1.3.6.1.4.1.66207.1.4.2`  | `freeDSxManager`                      | The manager super-user. See [Manager](Access-Control.md#manager).                                                                                                                                                                                         |
-| `1.3.6.1.4.1.66207.1.4.3`  | `freeDSxLimits`                       | The entry holding the stored limits. See [Stored Search Limits](Configuration.md#stored-search-limits) and [Stored Entry Limits](Configuration.md#stored-entry-limits).                                                                                  |
-| `1.3.6.1.4.1.66207.1.4.4`  | `freeDSxAuth`                         | The entry holding the stored auth settings. See [Stored Auth Settings](Configuration.md#stored-auth-settings).                                                                                                                                            |
-| `1.3.6.1.4.1.66207.1.4.5`  | `freeDSxPassword`                     | The entry holding the stored password settings. See [Stored Password Settings](Configuration.md#stored-password-settings).                                                                                                                                |
-| `1.3.6.1.4.1.66207.1.4.6`  | `freeDSxNode`                         | A server of the replication topology. See [Registered Nodes](Configuration.md#registered-nodes).                                                                                                                                                         |
-| `1.3.6.1.4.1.66207.1.4.7`  | `freeDSxReplication`                  | The entry holding the stored replication settings. See [Stored Replication Settings](Configuration.md#stored-replication-settings).                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.4.8`  | `freeDSxSyncState`                    | Where a replica stands in its sync of `cn=shared`. See [Shared Configuration](Replication.md#shared-configuration).                                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.4.9`  | `freeDSxDataSyncState`                | Where a replica last completed a refresh of its data sync. See [Before the First Refresh](Replication.md#before-the-first-refresh).                                                                                                                      |
-| `1.3.6.1.4.1.66207.1.4.10` | `freeDSxSasl`                         | The entry holding the SASL settings every server shares.                                                                                                                                                                                                 |
-| `1.3.6.1.4.1.66207.1.4.11` | `freeDSxNodeCredential`               | The entry holding what a replica derives its own password from, which it never shares. See [Rotating a Replica's Password](Replication.md#rotating-a-replicas-password).                                                                                 |
-| `1.3.6.1.4.1.66207.1.4.12` | `freeDSxAccess`                       | The entry holding the stored access settings. See [Stored Access Settings](Configuration.md#stored-access-settings).                                                                                                                                     |
-| `1.3.6.1.4.1.66207.1.4.13` | `freeDSxAccessRule`                   | The entry holding a stored access rule. See [Stored Access Rules](Configuration.md#stored-access-rules).                                                                                                                                                 |
+### General
+
+See [Directory Stored Configuration](Configuration.md#directory-stored-configuration),
+[Manager](Access-Control.md#manager) and [Subtree Delete](Access-Control.md#subtree-delete).
+
+| OID                       | Name                         | Purpose                                                                          |
+|---------------------------|------------------------------|----------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.1` | `freeDSxServerConfig`        | The object class every `cn=config` and `cn=shared` entry builds on.              |
+| `1.3.6.1.4.1.66207.1.2.4` | `freeDSxConfigSeededSetting` | Names each setting the server has stored in a seeded entry at least once.        |
+| `1.3.6.1.4.1.66207.1.4.2` | `freeDSxManager`             | The manager super-user.                                                          |
+| `1.3.6.1.4.1.66207.1.3.1` | Subtree delete progress      | A response control giving the number of entries a subtree delete removed.        |
+
+### Password Policy
+
+See [Password Policy](Password-Policy.md).
+
+| OID                        | Name                           | Purpose                                                                                                                                                                                                               |
+|----------------------------|--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.2.1`  | `pwdMaxRecordedFailure`        | How many failure timestamps `pwdFailureTime` retains. `draft-behera-ldap-password-policy-10` purges the list only by `pwdFailureCountInterval` and says nothing about retention. This closes a gap in the RFC.        |
+| `1.3.6.1.4.1.66207.1.2.2`  | `pwdAccountUnlockedTime`       | When the account was last unlocked. Failures recorded at or before it no longer count, including those a replica forwards after the unlock.                                                                           |
+| `1.3.6.1.4.1.66207.1.2.3`  | `pwdStorageScheme`             | The scheme a password written under the policy is hashed with.                                                                                                                                                        |
+| `1.3.6.1.4.1.66207.1.2.37` | `freeDSxPasswordPolicy`        | The password policy assigned to an entry.                                                                                                                                                                             |
+| `1.3.6.1.4.1.66207.1.2.38` | `freeDSxPasswordDefaultPolicy` | The password policy of an entry without one of its own.                                                                                                                                                               |
+
+### Limits
+
+See [Stored Search Limits](Configuration.md#stored-search-limits) and
+[Stored Entry Limits](Configuration.md#stored-entry-limits).
+
+| OID                        | Name                           | Purpose                                               |
+|----------------------------|--------------------------------|-------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.3`  | `freeDSxLimits`                | The entry holding the stored limits.                  |
+| `1.3.6.1.4.1.66207.1.2.5`  | `freeDSxLimitSize`             | The search size limit.                                |
+| `1.3.6.1.4.1.66207.1.2.6`  | `freeDSxLimitTime`             | The search time limit.                                |
+| `1.3.6.1.4.1.66207.1.2.7`  | `freeDSxLimitPageSize`         | The paged-search page size limit.                     |
+| `1.3.6.1.4.1.66207.1.2.8`  | `freeDSxLimitLookthrough`      | The search lookthrough limit.                         |
+| `1.3.6.1.4.1.66207.1.2.9`  | `freeDSxLimitPagedLookthrough` | The paged-search lookthrough limit.                   |
+| `1.3.6.1.4.1.66207.1.2.10` | `freeDSxLimitVlvLookthrough`   | The VLV search lookthrough limit.                     |
+| `1.3.6.1.4.1.66207.1.2.11` | `freeDSxLimitPagingSessions`   | The limit on unfinished paged searches per connection. |
+| `1.3.6.1.4.1.66207.1.2.12` | `freeDSxLimitLinkedValues`     | The limit on linked values a read returns.            |
+| `1.3.6.1.4.1.66207.1.2.41` | `freeDSxLimitAttributeValues`  | The limit on the values an attribute may hold.        |
+| `1.3.6.1.4.1.66207.1.2.42` | `freeDSxLimitValueBytes`       | The limit on the size of a value.                     |
+| `1.3.6.1.4.1.66207.1.2.43` | `freeDSxLimitEntryBytes`       | The limit on the size of an entry.                    |
+
+### Authentication
+
+See [Stored Auth Settings](Configuration.md#stored-auth-settings).
+
+| OID                        | Name                         | Purpose                                                                                                |
+|----------------------------|------------------------------|--------------------------------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.4`  | `freeDSxAuth`                | The entry holding the stored auth settings.                                                            |
+| `1.3.6.1.4.1.66207.1.2.13` | `freeDSxAuthRequired`        | Whether operations other than a bind need an authenticated connection.                                 |
+| `1.3.6.1.4.1.66207.1.2.14` | `freeDSxAuthAllowAnonymous`  | Whether an anonymous or unauthenticated bind is accepted.                                              |
+| `1.3.6.1.4.1.66207.1.2.15` | `freeDSxAuthConfidentiality` | Which requests need a protected connection.                                                            |
+| `1.3.6.1.4.1.66207.1.2.39` | `freeDSxAuthSaslMechanism`   | A SASL mechanism clients may bind with.                                                                |
+| `1.3.6.1.4.1.66207.1.4.10` | `freeDSxSasl`                | The entry holding the SASL settings every server shares.                                               |
+| `1.3.6.1.4.1.66207.1.2.33` | `freeDSxScramMockSecret`     | The secret the SCRAM salt of a name without a credential is derived from, which only the server writes. |
+
+### Password Settings
+
+See [Stored Password Settings](Configuration.md#stored-password-settings).
+
+| OID                        | Name                                  | Purpose                                                                      |
+|----------------------------|---------------------------------------|------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.5`  | `freeDSxPassword`                     | The entry holding the stored password settings.                              |
+| `1.3.6.1.4.1.66207.1.2.16` | `freeDSxPasswordAllowPreHashed`       | Whether any writer may store a pre-hashed `userPassword`.                    |
+| `1.3.6.1.4.1.66207.1.2.17` | `freeDSxPasswordReportAccountLock`    | Whether a refused bind reports its reason in the password policy control.    |
+| `1.3.6.1.4.1.66207.1.2.18` | `freeDSxPasswordMaxValues`            | How many `userPassword` values an entry may hold.                            |
+| `1.3.6.1.4.1.66207.1.2.20` | `freeDSxPasswordLastSuccessPrecision` | How often a successful bind writes `pwdLastSuccess`.                         |
+
+### Administrators
+
+See [Stored Access Settings](Configuration.md#stored-access-settings).
+
+| OID                        | Name                              | Purpose                                       |
+|----------------------------|-----------------------------------|-----------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.12` | `freeDSxAccess`                   | The entry holding the stored access settings. |
+| `1.3.6.1.4.1.66207.1.2.44` | `freeDSxAccessAdministrator`      | An entry that is an administrator.            |
+| `1.3.6.1.4.1.66207.1.2.45` | `freeDSxAccessAdministratorGroup` | A group whose members are administrators.     |
+
+### Access Rules
+
+See [Stored Access Rules](Configuration.md#stored-access-rules).
+
+| OID                        | Name                            | Purpose                                                |
+|----------------------------|---------------------------------|--------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.13` | `freeDSxAccessRule`             | The entry holding a rule.                              |
+| `1.3.6.1.4.1.66207.1.2.47` | `freeDSxRuleOrder`              | Where the rule is checked.                             |
+| `1.3.6.1.4.1.66207.1.2.48` | `freeDSxRuleEffect`             | Whether the rule allows or denies.                     |
+| `1.3.6.1.4.1.66207.1.2.49` | `freeDSxSubjectIdentity`        | A kind of identity the rule is for.                    |
+| `1.3.6.1.4.1.66207.1.2.50` | `freeDSxSubjectUser`            | An entry the rule is for.                              |
+| `1.3.6.1.4.1.66207.1.2.51` | `freeDSxSubjectUserSubtree`     | A subtree whose entries the rule is for.               |
+| `1.3.6.1.4.1.66207.1.2.52` | `freeDSxSubjectGroup`           | A group whose members the rule is for.                 |
+| `1.3.6.1.4.1.66207.1.2.53` | `freeDSxSubjectNode`            | A registered node the rule is for.                     |
+| `1.3.6.1.4.1.66207.1.2.54` | `freeDSxSubjectMemberAttribute` | The attribute the groups of the rule list members in.  |
+| `1.3.6.1.4.1.66207.1.2.55` | `freeDSxAccessRight`            | A right the rule allows or denies.                     |
+| `1.3.6.1.4.1.66207.1.2.56` | `freeDSxAccessEntry`            | An entry the rule covers.                              |
+| `1.3.6.1.4.1.66207.1.2.57` | `freeDSxAccessSubtree`          | A subtree the rule covers.                             |
+| `1.3.6.1.4.1.66207.1.2.58` | `freeDSxAccessEveryEntry`       | Whether the rule covers every entry.                   |
+| `1.3.6.1.4.1.66207.1.2.59` | `freeDSxAccessAttribute`        | An attribute the rule covers.                          |
+| `1.3.6.1.4.1.66207.1.2.60` | `freeDSxAccessControlOid`       | A control the rule covers.                             |
+| `1.3.6.1.4.1.66207.1.2.61` | `freeDSxAccessExtendedOid`      | An extended operation the rule covers.                 |
+
+### Registered Nodes
+
+See [Registered Nodes](Configuration.md#registered-nodes), [Credential Policy](Configuration.md#credential-policy) and
+[Read-Only Replica](Replication.md#read-only-replica).
+
+| OID                        | Name                            | Purpose                                                                            |
+|----------------------------|---------------------------------|------------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.6`  | `freeDSxNode`                   | A server of the replication topology.                                              |
+| `1.3.6.1.4.1.66207.1.2.19` | `freeDSxNodeRole`               | Whether a server of the replication topology takes client writes.                  |
+| `1.3.6.1.4.1.66207.1.2.27` | `freeDSxCredentialAllowGroup`   | A group whose members a read-only node may hold the credentials of.                |
+| `1.3.6.1.4.1.66207.1.2.28` | `freeDSxCredentialAllowSubtree` | A subtree whose entries a read-only node may hold the credentials of.              |
+| `1.3.6.1.4.1.66207.1.2.29` | `freeDSxCredentialDenyGroup`    | A group whose members a read-only node never holds the credentials of.             |
+| `1.3.6.1.4.1.66207.1.2.30` | `freeDSxCredentialDenySubtree`  | A subtree whose entries a read-only node never holds the credentials of.           |
+| `1.3.6.1.4.1.66207.1.2.34` | `freeDSxNodeRotationRequested`  | When the manager asked a node to change its own password, which it may do once.    |
+| `1.3.6.1.4.1.66207.1.2.40` | `freeDSxNodeBindMechanism`      | The SASL mechanism a node last bound with, which only the server writes.           |
+
+### Replication
+
+See [Stored Replication Settings](Configuration.md#stored-replication-settings),
+[Shared Configuration](Replication.md#shared-configuration),
+[Before the First Refresh](Replication.md#before-the-first-refresh) and
+[Rotating a Replica's Password](Replication.md#rotating-a-replicas-password).
+
+| OID                        | Name                                 | Purpose                                                                                     |
+|----------------------------|--------------------------------------|---------------------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.1.1`  | Password policy state forward        | An extended operation letting a replica send the bind state it observed to the primary.     |
+| `1.3.6.1.4.1.66207.1.4.7`  | `freeDSxReplication`                 | The entry holding the stored replication settings.                                          |
+| `1.3.6.1.4.1.66207.1.2.21` | `freeDSxReplicationConfidentiality`  | Whether a sync, a password policy forward or a node secret needs a protected connection.    |
+| `1.3.6.1.4.1.66207.1.2.22` | `freeDSxReplicationPollInterval`     | How often a provider polls its journal for a persisting sync.                               |
+| `1.3.6.1.4.1.66207.1.2.23` | `freeDSxReplicationForwardInterval`  | How often a replica forwards password policy state.                                         |
+| `1.3.6.1.4.1.66207.1.2.24` | `freeDSxReplicationRetentionRecords` | How many journal records are kept.                                                          |
+| `1.3.6.1.4.1.66207.1.2.25` | `freeDSxReplicationRetentionAge`     | How long journal records are kept.                                                          |
+| `1.3.6.1.4.1.66207.1.4.8`  | `freeDSxSyncState`                   | Where a replica stands in its sync of `cn=shared`.                                          |
+| `1.3.6.1.4.1.66207.1.2.26` | `freeDSxSyncCookie`                  | The cookie a replica resumes its sync of `cn=shared` from.                                  |
+| `1.3.6.1.4.1.66207.1.2.46` | `freeDSxSyncComplete`                | Whether a replica holds a complete copy of `cn=shared`.                                     |
+| `1.3.6.1.4.1.66207.1.4.9`  | `freeDSxDataSyncState`               | Where a replica last completed a refresh of its data sync.                                  |
+| `1.3.6.1.4.1.66207.1.2.31` | `freeDSxDataSyncBase`                | The base a replica last completed a refresh of its data sync under.                         |
+| `1.3.6.1.4.1.66207.1.2.32` | `freeDSxDataSyncFilter`              | The filter a replica last completed a refresh of its data sync under.                       |
+| `1.3.6.1.4.1.66207.1.4.11` | `freeDSxNodeCredential`              | The entry holding what a replica derives its own password from, which it never shares.      |
+| `1.3.6.1.4.1.66207.1.2.35` | `freeDSxNodeCredentialCurrent`       | What a replica derives its password in use from.                                            |
+| `1.3.6.1.4.1.66207.1.2.36` | `freeDSxNodeCredentialPending`       | What a replica derives the password it is changing to from.                                 |
 
 ## Schema Extensions
 
