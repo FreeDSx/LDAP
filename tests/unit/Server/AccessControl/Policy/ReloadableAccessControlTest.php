@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\EntrylessRight;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
@@ -31,6 +32,11 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
@@ -297,6 +303,37 @@ final class ReloadableAccessControlTest extends TestCase
 
         self::assertSame(
             [0, 1, 1, 2],
+            $revisions,
+        );
+    }
+
+    public function test_the_settings_revision_changes_between_node_ids_that_read_as_the_same_number(): void
+    {
+        $revisions = [];
+
+        foreach (['10', '1e1', '1e1'] as $nodeId) {
+            $this->subject->replace(
+                self::allowing(),
+                new AccessSettings(
+                    [],
+                    [],
+                    new AccessRule(
+                        'a rule',
+                        10,
+                        Effect::Deny,
+                        [AccessSubject::node($nodeId)],
+                        new AccessScope(
+                            [AccessRight::Search],
+                            [AccessTarget::everyEntry()],
+                        ),
+                    ),
+                ),
+            );
+            $revisions[] = $this->subject->settingsRevision();
+        }
+
+        self::assertSame(
+            [1, 2, 2],
             $revisions,
         );
     }

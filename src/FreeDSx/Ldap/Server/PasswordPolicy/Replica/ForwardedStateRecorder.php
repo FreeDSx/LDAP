@@ -185,7 +185,7 @@ readonly class ForwardedStateRecorder
                 $token,
                 $dn,
                 $change->getAttribute()->getName(),
-                AttributeAccess::Write,
+                AttributeAccess::Modify,
             );
         }
     }

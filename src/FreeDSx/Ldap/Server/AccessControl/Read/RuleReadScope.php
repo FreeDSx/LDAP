@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\TokenDecidedSubjectInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Target\ExceptTargetMatcher;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
@@ -160,7 +161,16 @@ final class RuleReadScope implements ReadScopeInterface
                 continue;
             }
 
-            if (!$target instanceof AnyTargetMatcher || !$subject instanceof TokenDecidedSubjectInterface) {
+            $isAnyButOne = $target instanceof ExceptTargetMatcher;
+
+            if ($isAnyButOne) {
+                $this->namedDNs[$target->normalizedDn()] = true;
+            }
+
+            if (
+                (!$isAnyButOne && !$target instanceof AnyTargetMatcher)
+                || !$subject instanceof TokenDecidedSubjectInterface
+            ) {
                 return;
             }
 

@@ -355,7 +355,7 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
      */
     private function defaultEffectFor(AttributeAccess $access): Effect
     {
-        return $access === AttributeAccess::Write
+        return AttributeAccess::Write->includes($access)
             ? Effect::Deny
             : Effect::Allow;
     }
@@ -474,7 +474,13 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
         string $attribute,
     ): ?FilterAccessRule {
         foreach ($this->rules->getFilterAccessRules() as $rule) {
-            if (!$this->namesAttribute($rule->getAttributes(), $attribute)) {
+            $excepted = $rule->getExceptAttributes();
+            $isExcepted = $excepted !== [] && $this->namesAttribute(
+                $excepted,
+                $attribute,
+            );
+
+            if ($isExcepted || !$this->namesAttribute($rule->getAttributes(), $attribute)) {
                 continue;
             }
 

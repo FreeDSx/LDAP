@@ -172,7 +172,7 @@ readonly class ServerPasswordPolicyForwardHandler implements ServerProtocolHandl
             $token,
             $target->getDn(),
             PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-            AttributeAccess::Write,
+            AttributeAccess::Modify,
         );
         $admitted = $this->credentialPolicy->admits(
             $token,

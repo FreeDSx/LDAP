@@ -117,7 +117,8 @@ readonly class AclRuleIndex
         $byName = [];
 
         foreach ($rules as $rule) {
-            foreach ($rule->getAttributes() as $name) {
+            // A name some rule leaves out has different rules than a name no rule mentions.
+            foreach ([...$rule->getAttributes(), ...$rule->getExceptAttributes()] as $name) {
                 $byName[$name] ??= self::naming(
                     $rules,
                     $name,
@@ -129,7 +130,7 @@ readonly class AclRuleIndex
     }
 
     /**
-     * The rules applying to one name, or to any name when null. This keeps a rule naming no attribute in both cases.
+     * The rules applying to one name, or to a name none of them mentions when null.
      *
      * @param list<AttributeRule> $rules
      *
@@ -141,8 +142,28 @@ readonly class AclRuleIndex
     ): array {
         return array_values(array_filter(
             $rules,
-            static fn(AttributeRule $rule): bool => $rule->getAttributes() === []
-                || ($name !== null && in_array($name, $rule->getAttributes(), true)),
+            static fn(AttributeRule $rule): bool => self::appliesTo(
+                $rule,
+                $name,
+            ),
         ));
+    }
+
+    private static function appliesTo(
+        AttributeRule $rule,
+        ?string $name,
+    ): bool {
+        $isNamed = $name !== null && in_array(
+            $name,
+            $rule->getAttributes(),
+            true,
+        );
+        $isExcepted = $name !== null && in_array(
+            $name,
+            $rule->getExceptAttributes(),
+            true,
+        );
+
+        return $isNamed || ($rule->getAttributes() === [] && !$isExcepted);
     }
 }

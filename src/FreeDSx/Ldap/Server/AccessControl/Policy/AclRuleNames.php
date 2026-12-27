@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\AdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\DnSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\AccessControl\Target\NonAdministratorTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use WeakMap;
@@ -166,6 +167,13 @@ readonly class AclRuleNames
 
     private function target(TargetMatcherInterface $target): TargetMatcherInterface
     {
+        if ($target instanceof NonAdministratorTargetMatcher) {
+            return new NonAdministratorTargetMatcher(
+                $this->target($target->getTarget()),
+                $this->administrators,
+            );
+        }
+
         return $target instanceof DnSpellableInterface
             ? $target->spelledBy($this->spelling)
             : $target;
@@ -200,6 +208,7 @@ readonly class AclRuleNames
             $subject,
             $target,
             $rule->getOperations(),
+            exceptAttributes: $rule->getExceptAttributes(),
         );
     }
 
@@ -225,6 +234,7 @@ readonly class AclRuleNames
             $this->target($rule->getTarget()),
             $this->names($rule->getAttributes()),
             $rule->getAccess(),
+            exceptAttributes: $rule->getExceptAttributes(),
         );
     }
 
@@ -298,7 +308,7 @@ readonly class AclRuleNames
         FilterAccessRule $rule,
         SubjectMatcherInterface $subject,
     ): FilterAccessRule {
-        return $rule->getEffect() === Effect::Allow
+        $made = $rule->getEffect() === Effect::Allow
             ? FilterAccessRule::allow(
                 $subject,
                 ...$this->names($rule->getAttributes()),
@@ -307,6 +317,8 @@ readonly class AclRuleNames
                 $subject,
                 ...$this->names($rule->getAttributes()),
             );
+
+        return $made->except($rule->getExceptAttributes());
     }
 
     /**

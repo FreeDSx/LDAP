@@ -33,12 +33,14 @@ final readonly class FilterAccessRule implements AclRuleInterface
 
     /**
      * @param string[] $attributes Attribute names. Empty matches every attribute.
+     * @param list<string> $exceptAttributes Names a rule for every attribute leaves to a later one.
      */
     private function __construct(
         private Effect $effect,
         private SubjectMatcherInterface $subject,
         private array $attributes,
         private ?string $name = null,
+        private array $exceptAttributes = [],
     ) {
         self::assertSubjectNeedsNoTarget($subject);
     }
@@ -50,7 +52,36 @@ final readonly class FilterAccessRule implements AclRuleInterface
             $this->subject,
             $this->attributes,
             $name,
+            $this->exceptAttributes,
         );
+    }
+
+    /**
+     * The same rule leaving these attributes to a later one.
+     *
+     * @internal
+     *
+     * @param list<string> $attributes
+     */
+    public function except(array $attributes): self
+    {
+        return new self(
+            $this->effect,
+            $this->subject,
+            $this->attributes,
+            $this->name,
+            $attributes,
+        );
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getExceptAttributes(): array
+    {
+        return $this->exceptAttributes;
     }
 
     /**

@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 /**
  * The access direction an attribute rule applies to.
  *
- * A request is always Read or Write, a rule may be Both.
+ * Only a rule may be Write or Both.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -24,6 +24,19 @@ enum AttributeAccess
 {
     case Read;
 
+    /**
+     * Writing the attribute of an entry being added.
+     */
+    case Add;
+
+    /**
+     * Writing the attribute of an entry that exists.
+     */
+    case Modify;
+
+    /**
+     * Both Add and Modify.
+     */
     case Write;
 
     case Both;
@@ -33,7 +46,10 @@ enum AttributeAccess
      */
     public function includes(self $requested): bool
     {
-        return $this === self::Both
-            || $this === $requested;
+        return match ($this) {
+            self::Both => true,
+            self::Write => $requested !== self::Read && $requested !== self::Both,
+            default => $this === $requested,
+        };
     }
 }

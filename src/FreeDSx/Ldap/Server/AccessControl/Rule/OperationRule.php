@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 
+use function array_diff;
+use function array_values;
 use function in_array;
 
 /**
@@ -35,6 +37,7 @@ final readonly class OperationRule implements OperationRuleInterface
 
     /**
      * @param OperationType[] $operations Empty matches all operation types.
+     * @param list<string> $exceptAttributes Lowercase names of attributes whose changes it leaves to a later rule.
      */
     public function __construct(
         private Effect $effect,
@@ -42,6 +45,7 @@ final readonly class OperationRule implements OperationRuleInterface
         private TargetMatcherInterface $target,
         private array $operations,
         private ?string $name = null,
+        private array $exceptAttributes = [],
     ) {}
 
     public function named(?string $name): static
@@ -52,7 +56,18 @@ final readonly class OperationRule implements OperationRuleInterface
             $this->target,
             $this->operations,
             $name,
+            $this->exceptAttributes,
         );
+    }
+
+    /**
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function getExceptAttributes(): array
+    {
+        return $this->exceptAttributes;
     }
 
     public function getTarget(): TargetMatcherInterface
@@ -79,13 +94,20 @@ final readonly class OperationRule implements OperationRuleInterface
     }
 
     /**
-     * Every attribute when this decides a Modify, as a rule on the whole operation decides all of its changes.
+     * Every attribute without an exception when this decides a Modify.
      */
     public function covering(array $attributes): array
     {
-        return $this->decides(OperationType::Modify)
+        if (!$this->decides(OperationType::Modify)) {
+            return [];
+        }
+
+        return $this->exceptAttributes === []
             ? $attributes
-            : [];
+            : array_values(array_diff(
+                $attributes,
+                $this->exceptAttributes,
+            ));
     }
 
     public static function allow(

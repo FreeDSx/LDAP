@@ -596,8 +596,8 @@ final class ServerPasswordPolicyForwardHandlerTest extends TestCase
 
         self::assertSame(
             [
-                self::DN . '/pwdFailureTime/Write',
-                self::DN . '/pwdFailureTime/Write',
+                self::DN . '/pwdFailureTime/Modify',
+                self::DN . '/pwdFailureTime/Modify',
             ],
             $seen,
         );

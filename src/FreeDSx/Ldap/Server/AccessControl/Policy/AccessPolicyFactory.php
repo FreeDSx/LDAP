@@ -16,10 +16,11 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\AccessRuleCompiler;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 
 /**
- * Builds the access policy the configured rules and the stored access settings make together.
+ * Builds the access policy of the stored access settings and the configured rules after them.
  *
  * @internal
  *
@@ -41,6 +42,8 @@ readonly class AccessPolicyFactory
             $access,
         );
 
-        return new RuleBasedAccessControl($names->canonicalize($rules));
+        $stored = (new AccessRuleCompiler($schema))->compile($access->getRules());
+
+        return new RuleBasedAccessControl($names->canonicalize($rules->prepend(...$stored)));
     }
 }
