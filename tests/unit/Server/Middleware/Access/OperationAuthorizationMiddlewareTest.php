@@ -443,6 +443,55 @@ final class OperationAuthorizationMiddlewareTest extends TestCase
         self::assertNull($this->next->received);
     }
 
+    public function test_dispatch_route_authorizes_an_add_by_its_attributes_and_those_of_its_rdn(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $authorized = [];
+        $this->accessControl
+            ->method('authorizeAttribute')
+            ->willReturnCallback(static function (
+                TokenInterface $token,
+                Dn $dn,
+                string $attribute,
+                AttributeAccess $access,
+            ) use (&$authorized): void {
+                $authorized[] = [$attribute, $access];
+            });
+
+        $this->subject->process(
+            $this->contextFor(new AddRequest(Entry::create(
+                'cn=foo+title=director,dc=bar',
+                ['sn' => 'bar'],
+            ))),
+            $this->next,
+        );
+
+        self::assertSame(
+            [
+                ['sn', AttributeAccess::Write],
+                ['cn', AttributeAccess::Write],
+                ['title', AttributeAccess::Write],
+            ],
+            $authorized,
+        );
+    }
+
+    public function test_an_add_of_the_root_dse_has_no_rdn_to_authorize(): void
+    {
+        $this->routeResolvesTo(HandlerId::Dispatch);
+        $this->accessControl
+            ->expects(self::once())
+            ->method('authorizeAttribute');
+
+        $this->subject->process(
+            $this->contextFor(new AddRequest(Entry::create(
+                '',
+                ['cn' => 'foo'],
+            ))),
+            $this->next,
+        );
+    }
+
     public function test_dispatch_route_add_attribute_denial_blocks_dispatch(): void
     {
         $this->routeResolvesTo(HandlerId::Dispatch);

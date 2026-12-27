@@ -374,6 +374,11 @@ class LdapAclCommand extends Command
                                 Target::dn(self::PRIVATE_MEMBERS_GROUP_DN),
                                 'member',
                             )->forRead(),
+                            AttributeRule::deny(
+                                Subject::anyone(),
+                                Target::subtree('ou=people,dc=foo,dc=bar'),
+                                'title',
+                            )->forWrite(),
                             // Built through the public constructor with a mixed-case name, so the rule only bites
                             // if names are normalized wherever a rule is made.
                             new AttributeRule(

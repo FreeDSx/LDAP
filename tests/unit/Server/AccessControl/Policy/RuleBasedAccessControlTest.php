@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\CallbackSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SelfSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Target\DnTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -255,6 +256,56 @@ final class RuleBasedAccessControlTest extends TestCase
                 ControlRule::allow(
                     new AnySubjectMatcher(),
                     new AnyTargetMatcher(),
+                    Control::OID_PROXY_AUTHORIZATION,
+                ),
+            ],
+        ));
+
+        self::assertFalse($subject->mayUseControl(
+            $this->bindToken,
+            Control::OID_PROXY_AUTHORIZATION,
+        ));
+    }
+
+    public function test_a_control_denied_on_one_entry_may_be_used_on_the_others(): void
+    {
+        $denied = new Dn('cn=admin,dc=foo,dc=bar');
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty(
+            controls: [
+                ControlRule::deny(
+                    new AnySubjectMatcher(),
+                    new DnTargetMatcher($denied->toString()),
+                    Control::OID_PROXY_AUTHORIZATION,
+                ),
+                ControlRule::allow(
+                    new AnySubjectMatcher(),
+                    new AnyTargetMatcher(),
+                    Control::OID_PROXY_AUTHORIZATION,
+                ),
+            ],
+        ));
+
+        self::assertTrue($subject->mayUseControl(
+            $this->bindToken,
+            Control::OID_PROXY_AUTHORIZATION,
+        ));
+
+        $this->expectException(AccessDeniedException::class);
+
+        $subject->authorizeControl(
+            $this->bindToken,
+            $denied,
+            Control::OID_PROXY_AUTHORIZATION,
+        );
+    }
+
+    public function test_a_control_denied_on_one_entry_and_allowed_on_none_may_not_be_used(): void
+    {
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty(
+            controls: [
+                ControlRule::deny(
+                    new AnySubjectMatcher(),
+                    new DnTargetMatcher('cn=admin,dc=foo,dc=bar'),
                     Control::OID_PROXY_AUTHORIZATION,
                 ),
             ],

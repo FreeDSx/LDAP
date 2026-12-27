@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
@@ -724,6 +725,34 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
     /**
      * @throws OperationException
      */
+    private function authorizeAddedAttributes(
+        Entry $entry,
+        TokenInterface $token,
+    ): void {
+        $dn = $entry->getDn();
+        $added = $entry->getAttributes();
+
+        // The attributes of the RDN are stored whether or not the request lists them (RFC 4511 §4.7).
+        if (!$dn->isRootDse()) {
+            $added = [
+                ...$added,
+                ...$dn->getRdn()->getAll(),
+            ];
+        }
+
+        foreach ($added as $attribute) {
+            $this->accessControl->authorizeAttribute(
+                $token,
+                $dn,
+                $attribute->getName(),
+                AttributeAccess::Write,
+            );
+        }
+    }
+
+    /**
+     * @throws OperationException
+     */
     private function authorizeWriteAttributes(
         RequestInterface $request,
         TokenInterface $token,
@@ -738,15 +767,10 @@ final readonly class OperationAuthorizationMiddleware implements MiddlewareInter
         }
 
         if ($request instanceof AddRequest) {
-            $dn = $request->getEntry()->getDn();
-            foreach ($request->getEntry()->getAttributes() as $attribute) {
-                $this->accessControl->authorizeAttribute(
-                    $token,
-                    $dn,
-                    $attribute->getName(),
-                    AttributeAccess::Write,
-                );
-            }
+            $this->authorizeAddedAttributes(
+                $request->getEntry(),
+                $token,
+            );
 
             return;
         }
