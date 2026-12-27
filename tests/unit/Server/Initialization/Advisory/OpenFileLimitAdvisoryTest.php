@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -74,12 +75,29 @@ final class OpenFileLimitAdvisoryTest extends TestCase
         );
     }
 
-    private function advisoryFor(OpenFileLimit $openFileLimit): OpenFileLimitAdvisory
+    public function test_it_does_not_warn_when_there_are_open_files_for_every_client_the_process_can_serve(): void
     {
+        self::assertSame(
+            [],
+            $this->advisoryFor(
+                new OpenFileLimit(1_024),
+                new ConnectionCeiling(
+                    1_024,
+                    2,
+                ),
+            )->warnings(),
+        );
+    }
+
+    private function advisoryFor(
+        OpenFileLimit $openFileLimit,
+        ConnectionCeiling $ceiling = new ConnectionCeiling(),
+    ): OpenFileLimitAdvisory {
         return new OpenFileLimitAdvisory(
             $this->options,
             $openFileLimit,
             2,
+            $ceiling,
         );
     }
 }

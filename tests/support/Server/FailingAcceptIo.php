@@ -45,9 +45,14 @@ final class FailingAcceptIo implements IoInterface
         );
     }
 
-    public function prepareListener($listener): void
-    {
-        $this->io->prepareListener($listener);
+    public function prepareListener(
+        $listener,
+        SocketOptionsInterface $options,
+    ): void {
+        $this->io->prepareListener(
+            $listener,
+            $options,
+        );
     }
 
     public function accept(

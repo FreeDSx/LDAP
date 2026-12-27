@@ -43,7 +43,7 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 'runner',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Server runner (pcntl, swoole)',
+                'Server runner (pcntl, swoole, fiber)',
                 'pcntl',
             )
             ->addOption(
@@ -108,8 +108,9 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
         return match ($runner) {
             'pcntl' => RunnerMode::Pcntl,
             'swoole' => RunnerMode::Swoole,
+            'fiber' => RunnerMode::Fiber,
             default => throw new InvalidOptionException(
-                "Invalid --runner value: {$runner}. Expected one of: pcntl, swoole.",
+                "Invalid --runner value: {$runner}. Expected one of: pcntl, swoole, fiber.",
             ),
         };
     }

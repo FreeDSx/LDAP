@@ -58,6 +58,14 @@ final class RunnerConfig
         return new self(RunnerMode::Pcntl);
     }
 
+    /**
+     * One process that serves every client without the Swoole extension or forking.
+     */
+    public static function forFiber(): self
+    {
+        return new self(RunnerMode::Fiber);
+    }
+
     public function getMode(): RunnerMode
     {
         return $this->mode;

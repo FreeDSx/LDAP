@@ -10,45 +10,50 @@ jobs:
         php-versions: ['8.3', '8.4', '8.5', '8.6']
         database: ['mysql:8.0']
         suite: [integration-server, integration-directory]
-        # Each Linux leg runs one side of the runner twins; between them, every push runs both runners.
+        # Each Linux leg leaves out some of the runner twins; between them, every push runs every runner.
+        # The fiber twins run where streams are waited on in different ways: PHP 8.6 has its own poller, older versions do not.
         include:
           - operating-system: ubuntu-latest
             php-versions: '8.3'
-            exclude-group: runner-twin-pcntl
+            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.4'
-            exclude-group: runner-twin-swoole
+            exclude-groups: --exclude-group runner-twin-swoole
           - operating-system: ubuntu-latest
             php-versions: '8.5'
-            exclude-group: runner-twin-pcntl
+            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.6'
-            exclude-group: runner-twin-swoole
+            exclude-groups: --exclude-group runner-twin-swoole
           # The MariaDB legs only need the suite that holds the database tests.
           - operating-system: ubuntu-latest
             php-versions: '8.4'
             database: 'mariadb:10.6'
             suite: integration-directory
             label: ' with MariaDB 10.6'
-            exclude-group: runner-twin-swoole
+            exclude-groups: --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.4'
             database: 'mariadb:11.8'
             suite: integration-directory
             label: ' with MariaDB 11.8'
-            exclude-group: runner-twin-pcntl
+            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.3'
             suite: integration
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.4'
             suite: integration
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.5'
             suite: integration
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.6'
             suite: integration
+            exclude-groups: --exclude-group runner-twin-fiber
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }} (${{ matrix.suite }})
     steps:
       # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
@@ -106,7 +111,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: pdo_sqlite
+          extensions: pdo_sqlite, sockets
           coverage: none
           tools: composer:2.9
 
@@ -170,4 +175,4 @@ jobs:
           MYSQL_DSN: ${{ runner.os == 'Linux' && 'mysql:host=127.0.0.1;port=3306;dbname=freedsx' || '' }}
           MYSQL_USER: root
           MYSQL_PASSWORD: root
-        run: composer run-script test-integration -- --testsuite ${{ matrix.suite }} ${{ matrix.exclude-group && format('--exclude-group {0}', matrix.exclude-group) || '' }}
+        run: composer run-script test-integration -- --testsuite ${{ matrix.suite }} ${{ matrix.exclude-groups }}

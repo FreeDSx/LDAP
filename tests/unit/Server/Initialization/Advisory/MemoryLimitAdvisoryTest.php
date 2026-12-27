@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerOptions;
@@ -81,9 +82,30 @@ final class MemoryLimitAdvisoryTest extends TestCase
         );
     }
 
+    public function test_it_counts_only_the_clients_the_process_can_serve(): void
+    {
+        self::assertEquals(
+            [
+                InitializationWarning::concurrencyLimited(
+                    ConcurrencyLimitReason::MemoryLimit,
+                    [
+                        'memory_limit' => 134_217_728,
+                        'max_connections' => 960,
+                        'max_held_request_size' => self::HELD_REQUEST_SIZE,
+                    ],
+                ),
+            ],
+            $this->advisoryFor(
+                new MemoryLimit(134_217_728),
+                ceiling: new ConnectionCeiling(1_024),
+            )->warnings(),
+        );
+    }
+
     private function advisoryFor(
         MemoryLimit $memoryLimit,
         int $baseline = 0,
+        ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ): MemoryLimitAdvisory {
         $this->options->getNetworkConfig()->setMaxHeldRequestSize(self::HELD_REQUEST_SIZE);
         $resources = new SystemResources(memoryLimit: $memoryLimit);
@@ -93,6 +115,7 @@ final class MemoryLimitAdvisoryTest extends TestCase
             $this->options,
             $resources,
             new RequestBudget(),
+            $ceiling,
         );
     }
 }

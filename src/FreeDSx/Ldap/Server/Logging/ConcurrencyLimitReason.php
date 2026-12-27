@@ -46,6 +46,11 @@ enum ConcurrencyLimitReason: string
     case OpenFileLimit = 'open_file_limit';
 
     /**
+     * PHP before 8.6 lets one process wait on fewer connections than are configured.
+     */
+    case WatchedStreamLimit = 'watched_stream_limit';
+
+    /**
      * A worker serving many clients in one process can need more than its memory limit before the connection limit.
      */
     case MemoryLimit = 'memory_limit';

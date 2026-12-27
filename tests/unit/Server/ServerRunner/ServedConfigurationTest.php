@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\ServerRunner\ServedConfiguration;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -77,6 +78,24 @@ final class ServedConfigurationTest extends TestCase
                 $this->subject->acceptTimeout(),
                 $this->subject->shutdownTimeout(),
             ],
+        );
+    }
+
+    public function test_it_allows_no_more_connections_than_the_process_can_serve(): void
+    {
+        $this->options
+            ->getNetworkConfig()
+            ->setMaxConnections(5_000);
+        $subject = new ServedConfiguration(
+            $this->options,
+            $this->createMock(ServerProtocolFactoryInterface::class),
+            new EventLogger($this->logger),
+            new ConnectionCeiling(1_024),
+        );
+
+        self::assertSame(
+            960,
+            $subject->maxConnections(),
         );
     }
 

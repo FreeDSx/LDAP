@@ -162,6 +162,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.concurrency_limited`        | `recommended_memory_limit`                                  | The least memory limit a server process needs, in bytes.  |
 | `server.concurrency_limited`        | `server_memory_limit`, `requested_memory_limit`             | The memory set for the whole server, and the share of it a process asked PHP for, in bytes. |
 | `server.concurrency_limited`        | `sqlite_heap_limit`, `connection_minimum`                   | The SQLite heap limit, and the least one connection needs, in bytes. |
+| `server.concurrency_limited`        | `watched_stream_limit`, `max_connections`                   | The open files PHP can wait on at once, and the connections the server accepts. |
 
 ### Server Lifecycle and Reload
 
@@ -176,7 +177,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.reload.failed`           | error   | A reload failed and the current configuration was kept    |
 | `server.reload.ignored`          | info    | A reload signal arrived with nothing configured to reload |
 | `server.reload.not_adopted`      | error   | A server process could not adopt the reloaded configuration and serves no clients until a reload succeeds |
-| `server.shutdown.started`        | info    | A shutdown signal was received, or a pool worker started after the pool began stopping |
+| `server.shutdown.started`        | info    | A shutdown signal was received, a pool worker started after the pool began stopping, or the server can no longer accept clients |
 | `server.shutdown.draining`       | info    | The server stopped accepting and is waiting on open connections |
 | `server.shutdown.forced`         | warning | Connections still open past the shutdown timeout were closed |
 | `server.shutdown.completed`      | info    | The server has stopped                                    |
@@ -188,7 +189,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.process.restart_delayed` | `consecutive_failures`, `backoff_seconds` | How many processes in a row ended soon after starting, and how long this one waited: 0.5 s at first, doubling up to 30 s. |
 | `server.reload.ignored`          | `reason`                                  | `no_reloader` or `unsupported`.                           |
 | `server.reload.not_adopted`      | `reason`                                  | `restarted` or `applied_elsewhere`.                       |
-| `server.shutdown.started`        | `reason`                                  | `pool_stopping` for a pool worker that started after the pool began stopping, in place of a `signal`. |
+| `server.shutdown.started`        | `reason`                                  | In place of a `signal`: `pool_stopping` for a pool worker that started after the pool began stopping, or `accept_failed` when the server can no longer accept clients. |
 | `server.shutdown.forced`         | `active_connections`                      | The connections force closed.                             |
 
 ### Client Connections

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server;
 
+use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -20,11 +21,13 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
 use FreeDSx\Socket\Io\BlockingIo;
+use FreeDSx\Socket\Io\EventLoopIo;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
 use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 use PHPUnit\Framework\TestCase;
@@ -108,6 +111,26 @@ final class SocketServerFactoryTest extends TestCase
         self::assertEquals(
             new BlockingIo(new SwooleTimerEnforcer()),
             $options->getIo(),
+        );
+    }
+
+    public function test_it_waits_on_the_event_loop_behind_a_longer_queue_for_the_fiber_runner(): void
+    {
+        $loop = EventLoop::create();
+        $subject = new SocketServerFactory(
+            NetworkConfig::withPort(3399),
+            new FiberSocketRuntime($loop),
+        );
+
+        $options = $subject->makeAndBind()->getOptions();
+
+        self::assertEquals(
+            new EventLoopIo($loop),
+            $options->getIo(),
+        );
+        self::assertSame(
+            1_024,
+            $options->getBacklog(),
         );
     }
 

@@ -100,8 +100,8 @@ $server->run();
 
 Clients bind as `cn=admin,dc=example,dc=com` with password `secret`. No further configuration needed.
 
-For a transient server that should leave nothing behind, swap in `DatabaseConfig::inMemory()` and the Swoole runner,
-and seed it the same way. See [InMemoryStorage](#inmemorystorage).
+For a transient server that should leave nothing behind, swap in `DatabaseConfig::inMemory()` and a runner that supports
+it, and seed it the same way. See [InMemoryStorage](#inmemorystorage).
 
 ---
 
@@ -208,7 +208,7 @@ $server->run();
 A running server can reload its configuration on a `SIGHUP` signal without dropping connections. New connections
 accepted after the reload use the updated configuration. Connections already open switch to the reloaded access control
 rules immediately, so a revoked grant stops working everywhere. Every other setting applies only to new connections.
-This works on both the PCNTL and Swoole runners.
+This works on every runner. See [Signals](Configuration.md#signals) for what it needs.
 
 By default `SIGHUP` re-reads only the
 [settings stored in the directory](Configuration.md#directory-stored-configuration). To reload the rest, register a
@@ -289,7 +289,8 @@ is refused the same way. A change to the [stored administrators](Configuration.m
 The server can act as a transparent proxy to an upstream LDAP server via a dedicated `LdapProxyServer`.
 
 **Note**: Each client connection gets its own upstream connection. Requests (with their controls) are relayed upstream and
-the responses (with their controls) relayed back. So the upstream is the authority. Works on all server runners.
+the responses (with their controls) relayed back. So the upstream is the authority. See
+[Choosing a runner](Configuration.md#choosing-a-runner) for the runners it works on.
 
 ```php
 use FreeDSx\Ldap\ClientOptions;
@@ -374,12 +375,12 @@ Three storage backends are included, each selected with a `DatabaseConfig` facto
 
 - **SQLite** (`DatabaseConfig::forSqlite()`): recommended for most deployments. It is the most optimized backend and gives durable persistence with concurrent access.
 - **MySQL** (`DatabaseConfig::forMysql()`): durable persistence backed by a shared MySQL/MariaDB server.
-- **InMemoryStorage** (`DatabaseConfig::inMemory()`): non-persistent, for transient servers under the Swoole runner.
+- **InMemoryStorage** (`DatabaseConfig::inMemory()`): non-persistent, for transient servers. Not every [runner](Configuration.md#choosing-a-runner) supports it.
 
 #### InMemoryStorage
 
-An in-memory, array-backed storage implementation. Entries live in the process that holds them, so it requires the
-Swoole runner, where all connections share one process and every client sees the same reads and writes.
+An in-memory, array-backed storage implementation. Entries live in the process that holds them, so it requires a
+runner where all connections share one process and every client sees the same reads and writes.
 
 The forking runner gives each connection its own copy of the store at fork time, so writes made on one connection would
 be invisible to the rest and lost when it closes. That pairing is refused at startup. Use `DatabaseConfig::forSqlite()`
@@ -426,9 +427,10 @@ use cases that need durable persistence across restarts with support for concurr
 
 - **PCNTL**: a single shared PDO connection is inherited by all forked child processes. SQLite WAL mode handles concurrent access at the OS level.
 - **Swoole**: each coroutine gets its own PDO connection to avoid blocking (swoole must be compiled with `--enable-swoole-sqlite` for this to fully work).
+- **Fiber**: each client gets its own PDO connection, and every other client waits while a query runs.
 
-Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the shared-connection (PCNTL) or
-per-coroutine (Swoole) storage to match the configured runner, both using WAL journal mode:
+Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the storage to match the configured
+runner, using WAL journal mode:
 
 ```php
 use FreeDSx\Ldap\LdapServer;
@@ -455,8 +457,11 @@ $server = new LdapServer(new ServerOptions(DatabaseConfig::forSqlite(
 
 A MySQL/MariaDB-backed `PdoStorage`. Requires MySQL 8.0+ or MariaDB 10.6+.
 
-Pass a `DatabaseConfig::forMysql()` to `ServerOptions`. The container builds the shared-connection (PCNTL) or
-per-coroutine (Swoole) storage to match the configured runner:
+Pass a `DatabaseConfig::forMysql()` to `ServerOptions`. The container builds the storage to match the configured runner.
+
+On the Fiber runner every other client waits while one connects to the database or runs a query. Use a database on the
+same host or network. The `mysqlnd.net_read_timeout` PHP setting limits how long the server waits for a database that
+stops answering.
 
 ```php
 use FreeDSx\Ldap\LdapServer;

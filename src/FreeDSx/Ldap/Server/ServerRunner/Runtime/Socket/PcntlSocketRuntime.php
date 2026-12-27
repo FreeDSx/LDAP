@@ -35,4 +35,14 @@ class PcntlSocketRuntime implements SocketRuntimeInterface
     {
         return true;
     }
+
+    public function backlog(): ?int
+    {
+        return null;
+    }
+
+    public function watchableStreams(): ?int
+    {
+        return null;
+    }
 }

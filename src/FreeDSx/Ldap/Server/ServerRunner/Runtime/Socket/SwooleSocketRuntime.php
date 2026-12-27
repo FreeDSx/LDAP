@@ -38,4 +38,14 @@ class SwooleSocketRuntime implements SocketRuntimeInterface
     {
         return false;
     }
+
+    public function backlog(): ?int
+    {
+        return null;
+    }
+
+    public function watchableStreams(): ?int
+    {
+        return null;
+    }
 }

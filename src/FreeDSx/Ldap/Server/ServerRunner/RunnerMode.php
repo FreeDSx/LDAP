@@ -24,6 +24,8 @@ enum RunnerMode: string
 
     case Swoole = 'swoole';
 
+    case Fiber = 'fiber';
+
     /**
      * Whether one process serves many clients rather than each client having its own.
      */
@@ -31,7 +33,8 @@ enum RunnerMode: string
     {
         return match ($this) {
             self::Pcntl => false,
-            self::Swoole => true,
+            self::Swoole,
+            self::Fiber => true,
         };
     }
 }

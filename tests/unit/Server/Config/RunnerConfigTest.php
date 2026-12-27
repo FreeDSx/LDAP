@@ -95,13 +95,24 @@ final class RunnerConfigTest extends TestCase
         );
     }
 
-    public function test_only_a_coroutine_runner_has_clients_share_a_process(): void
+    public function test_it_builds_a_fiber_runner_on_a_single_process(): void
+    {
+        $subject = RunnerConfig::forFiber();
+
+        self::assertSame(
+            [RunnerMode::Fiber, 1],
+            [$subject->getMode(), $subject->getWorkers()],
+        );
+    }
+
+    public function test_clients_share_a_process_unless_each_has_its_own(): void
     {
         self::assertSame(
-            [false, true],
+            [false, true, true],
             [
                 RunnerConfig::forPcntl()->sharesProcess(),
                 RunnerConfig::forSwoole()->sharesProcess(),
+                RunnerConfig::forFiber()->sharesProcess(),
             ],
         );
     }

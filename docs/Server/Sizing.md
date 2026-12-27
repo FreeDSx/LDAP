@@ -7,6 +7,7 @@ How much memory, and how many open files and processes, the server needs for the
 * [Limiting the Server's Memory](#limiting-the-servers-memory)
     * [PCNTL](#pcntl)
     * [Swoole](#swoole)
+    * [Fiber](#fiber)
 * [PHP's memory_limit](#phps-memory_limit)
 * [In-memory Storage](#in-memory-storage)
 * [The Request Budget](#the-request-budget)
@@ -20,6 +21,7 @@ How much memory, and how many open files and processes, the server needs for the
 | PCNTL with opcache (`opcache.enable_cli=1`)                              | About 3.5 MiB   | 3.6 GiB             |
 | Swoole                                                                   | About 0.65 MiB  | 0.65 GiB            |
 | Swoole with the [allocator setting](#the-memory-allocator-on-linux) below | About 0.4 MiB   | 0.4 GiB             |
+| Fiber                                                                    | About 0.45 MiB  | 0.45 GiB            |
 
 Opcache is off by default on the command line. Turning it on lets PCNTL processes share the code they load.
 
@@ -33,7 +35,7 @@ Also allow for:
 These were measured on Linux with SQLite storage and 10,000 entries. Each client bound with an argon2id password, then
 searched, modified and compared entries. Clients with larger requests or results need more.
 
-**Note**: Tools such as `top` overstate both runners, since they count shared memory more than once.
+**Note**: Tools such as `top` overstate every runner, since they count shared memory more than once.
 
 ## The Memory Allocator on Linux
 
@@ -99,6 +101,11 @@ happens, set a larger size before starting the server:
 Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);
 ```
 
+### Fiber
+
+The one process gets the whole limit as its `memory_limit`. As on Swoole, it does not count what connections hold outside
+of PHP's own memory.
+
 ## PHP's memory_limit
 
 Each server process needs a `memory_limit` of at least 128M, and more with in-memory storage. A server refuses to start
@@ -124,7 +131,7 @@ with `BUSY`.
 
 One identity may use a quarter of the budget, and always enough for one request of the largest size.
 
-On Swoole, the connections of a worker share its budget. An application that binds all of its connections as one account
+Connections served by the same process share its budget. An application that binds all of its connections as one account
 gets a quarter of it, about 14 MiB at 128M, or two of the largest requests at once. If its clients see `BUSY`, raise
 `memory_limit`, or [setMemoryLimit](Configuration.md#setmemorylimit) when it is set.
 
@@ -136,7 +143,9 @@ adding tens of thousands of members to a group. Split the request, or set
 ## Open Files, Processes and Database Connections
 
 * PCNTL runs one process for each connection. Check `ulimit -u`, and the process limit of the container or service.
-* Swoole needs up to 3 open files for each connection with SQLite, 2 with MySQL. `ulimit -n` applies to each worker, and
-  connections are not always spread evenly between them.
-* MySQL storage needs one database connection for each client on either runner. MySQL allows 151 by default. Raise its
+* Swoole and Fiber need up to 3 open files for each connection with SQLite, 2 with MySQL. `ulimit -n` applies to each
+  worker, and connections are not always spread evenly between them.
+* Before PHP 8.6, the Fiber runner cannot use more than 1,024 open files whatever `ulimit -n` allows. See
+  [Connections on the Fiber runner](Configuration.md#connections-on-the-fiber-runner).
+* MySQL storage needs one database connection for each client on every runner. MySQL allows 151 by default. Raise its
   `max_connections` above [setMaxConnections](Configuration.md#setmaxconnections).
