@@ -54,6 +54,11 @@ class Dn implements IteratorAggregate, Countable, Stringable
 
     private ?Dn $normalized = null;
 
+    /**
+     * Marks this DN as its own normalized copy without a reference cycle for the garbage collector.
+     */
+    private bool $isNormal = false;
+
     private bool $canonical = false;
 
     public function __construct(private readonly string $dn) {}
@@ -69,7 +74,7 @@ class Dn implements IteratorAggregate, Countable, Stringable
     public static function fromCanonical(string $canonical): self
     {
         $dn = new self($canonical);
-        $dn->normalized = $dn;
+        $dn->isNormal = true;
         $dn->canonical = true;
 
         return $dn;
@@ -89,7 +94,7 @@ class Dn implements IteratorAggregate, Countable, Stringable
         $stored = new self($dn);
 
         if ($canonical === $dn) {
-            $stored->normalized = $stored;
+            $stored->isNormal = true;
             $stored->canonical = true;
 
             return $stored;
@@ -161,15 +166,18 @@ class Dn implements IteratorAggregate, Countable, Stringable
         ));
         $parent->pieces = $parentPieces;
 
-        if ($this->normalized === null || !$this->normalized->canonical) {
+        $normalized = $this->isNormal
+            ? $this
+            : $this->normalized;
+        if ($normalized === null || !$normalized->canonical) {
             return $parent;
         }
 
-        $parentCanonical = self::canonicalParent($this->normalized->toString());
+        $parentCanonical = self::canonicalParent($normalized->toString());
 
         if ($parentCanonical === $parent->dn) {
             $parent->canonical = true;
-            $parent->normalized = $parent;
+            $parent->isNormal = true;
 
             return $parent;
         }
@@ -255,6 +263,9 @@ class Dn implements IteratorAggregate, Countable, Stringable
      */
     public function normalize(): Dn
     {
+        if ($this->isNormal) {
+            return $this;
+        }
         if ($this->normalized !== null) {
             return $this->normalized;
         }
@@ -262,9 +273,10 @@ class Dn implements IteratorAggregate, Countable, Stringable
         $canonical = DnNormalizer::tryCanonicalize($this->dn);
 
         if ($canonical === $this->dn) {
+            $this->isNormal = true;
             $this->canonical = true;
 
-            return $this->normalized = $this;
+            return $this;
         }
 
         if ($canonical !== null) {
@@ -274,11 +286,13 @@ class Dn implements IteratorAggregate, Countable, Stringable
         $fallback = strtolower($this->dn);
 
         if ($fallback === $this->dn) {
-            return $this->normalized = $this;
+            $this->isNormal = true;
+
+            return $this;
         }
 
         $unvalidated = new self($fallback);
-        $unvalidated->normalized = $unvalidated;
+        $unvalidated->isNormal = true;
 
         return $this->normalized = $unvalidated;
     }
