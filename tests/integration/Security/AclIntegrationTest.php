@@ -273,6 +273,23 @@ final class AclIntegrationTest extends ServerTestCase
         $this->ldapClient()->delete('cn=acl-temp-add,dc=foo,dc=bar');
     }
 
+    public function testAnAddCannotWriteADeniedAttributeThroughItsRdnAlone(): void
+    {
+        $this->authenticateAdmin();
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->ldapClient()->create(Entry::fromArray(
+            'cn=acl-temp-rdn+title=director,ou=people,dc=foo,dc=bar',
+            [
+                'cn' => 'acl-temp-rdn',
+                'sn' => 'Temp',
+                'objectClass' => 'inetOrgPerson',
+            ],
+        ));
+    }
+
     public function testGroupMemberCanDeleteEntry(): void
     {
         $this->authenticateAdmin();

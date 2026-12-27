@@ -39,6 +39,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -432,9 +433,24 @@ final readonly class RuleBasedAccessControl implements AccessControlInterface, B
     ): ?ControlRule {
         return $this->entrylessRuleFor(
             $this->rules->getControlRules(),
-            $this->controlMatches(...),
+            $this->controlMatchesWithoutEntry(...),
             $controlOid,
             $token,
+        );
+    }
+
+    private function controlMatchesWithoutEntry(
+        ControlRule $rule,
+        string $controlOid,
+    ): bool {
+        // A deny on some entries leaves the control usable on the others.
+        if ($rule->getEffect() === Effect::Deny && !$rule->getTarget() instanceof AnyTargetMatcher) {
+            return false;
+        }
+
+        return $this->controlMatches(
+            $rule,
+            $controlOid,
         );
     }
 

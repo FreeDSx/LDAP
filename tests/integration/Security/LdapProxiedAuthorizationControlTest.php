@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\ProxyAuthorizationControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
@@ -31,6 +32,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Command\AccessOptionGroup;
 
 /**
  * End-to-end RFC 4370 proxied authorization; the shared server grants cn=user the control for identities under ou=people.
@@ -249,6 +251,41 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
                 ->useSubtreeScope(),
             Controls::proxyAuthorization(AuthzId::fromString('dn:dc=foo,dc=bar')),
         );
+    }
+
+    public function test_a_deny_for_one_identity_leaves_the_others_to_a_later_allow(): void
+    {
+        $this->asAdministrator(Operations::add(Entry::fromArray(
+            AccessOptionGroup::UNPROXIED_DN,
+            [
+                'objectClass' => 'person',
+                'cn' => 'unproxied',
+                'sn' => 'Unproxied',
+            ],
+        )));
+        $this->ldapClient()->bind(
+            self::PROXYING_DN,
+            '12345',
+        );
+        $actAs = fn(string $dn): ?int => $this->codeOf(fn() => $this->ldapClient()->send(
+            Operations::whoami(),
+            Controls::proxyAuthorization(AuthzId::fromString('dn:' . $dn)),
+        ));
+
+        try {
+            self::assertSame(
+                [
+                    null,
+                    ResultCode::AUTHORIZATION_DENIED,
+                ],
+                [
+                    $actAs(self::PROXIED_DN),
+                    $actAs(AccessOptionGroup::UNPROXIED_DN),
+                ],
+            );
+        } finally {
+            $this->asAdministrator(Operations::delete(AccessOptionGroup::UNPROXIED_DN));
+        }
     }
 
     public function test_a_sasl_session_acting_as_an_identity_moved_out_of_its_grant_is_ended(): void

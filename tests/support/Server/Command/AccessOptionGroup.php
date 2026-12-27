@@ -24,6 +24,11 @@ use Symfony\Component\Console\Input\InputOption;
  */
 final class AccessOptionGroup implements ServerOptionGroupInterface
 {
+    /**
+     * The identity cn=user may not act as.
+     */
+    public const UNPROXIED_DN = 'cn=unproxied,ou=people,dc=foo,dc=bar';
+
     public function define(Command $command): void
     {
         $command
@@ -37,7 +42,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 'allow-proxy',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the Proxied Authorization control for identities under ou=people',
+                'Grant cn=user the Proxied Authorization control for identities under ou=people, but one',
             )
             ->addOption(
                 'open-monitor',
@@ -148,11 +153,17 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
             return $rules;
         }
 
-        return $rules->append(ControlRule::allow(
-            Subject::dn('cn=user,dc=foo,dc=bar'),
-            Target::subtree('ou=people,dc=foo,dc=bar'),
-            Control::OID_PROXY_AUTHORIZATION,
-        ));
+        return $rules
+            ->append(ControlRule::deny(
+                Subject::dn('cn=user,dc=foo,dc=bar'),
+                Target::dn(self::UNPROXIED_DN),
+                Control::OID_PROXY_AUTHORIZATION,
+            ))
+            ->append(ControlRule::allow(
+                Subject::dn('cn=user,dc=foo,dc=bar'),
+                Target::subtree('ou=people,dc=foo,dc=bar'),
+                Control::OID_PROXY_AUTHORIZATION,
+            ));
     }
 
     private function adjustEntryAccess(
