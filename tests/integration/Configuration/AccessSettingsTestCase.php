@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use Closure;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
@@ -22,6 +26,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\Seed\BackendSeedGrants;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 /**
@@ -42,6 +47,8 @@ abstract class AccessSettingsTestCase extends ServerTestCase
     private const ALICE_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
 
     private const GROUP_DN = 'cn=admins,dc=foo,dc=bar';
+
+    private const UNUSED_DN = 'cn=unused,dc=foo,dc=bar';
 
     private const FOLLOW_SECONDS = 15.0;
 
@@ -245,6 +252,121 @@ abstract class AccessSettingsTestCase extends ServerTestCase
     }
 
     /**
+     * @param Closure(LdapClient): mixed $vacate
+     */
+    #[DataProvider('vacatingWriteProvider')]
+    public function test_an_administrators_entry_stays_where_it_is_until_the_settings_no_longer_name_it(
+        Closure $vacate,
+    ): void {
+        $this->changeAccess(Change::add(
+            self::ADMINISTRATOR,
+            self::ALICE_DN,
+        ));
+        $whileNamed = self::resultOf(fn() => $this->asManager($vacate));
+        $kept = $this->asManager(static fn(LdapClient $manager) => $manager->read(self::ALICE_DN));
+
+        $this->changeAccess(Change::reset(self::ADMINISTRATOR));
+
+        self::assertSame(
+            [
+                ResultCode::UNWILLING_TO_PERFORM,
+                self::ALICE_DN,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $whileNamed,
+                $kept?->getDn()->toString(),
+                self::resultOf(fn() => $this->asManager($vacate)),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapClient): mixed}>
+     */
+    public static function vacatingWriteProvider(): iterable
+    {
+        yield 'a delete' => [static fn(LdapClient $client) => $client->delete(self::ALICE_DN)];
+        yield 'a delete of the subtree it is in' => [static fn(LdapClient $client) => $client->delete(
+            'ou=people,dc=foo,dc=bar',
+            Controls::subtreeDelete(),
+        )];
+        yield 'a rename' => [static fn(LdapClient $client) => $client->rename(
+            self::ALICE_DN,
+            'cn=renamed',
+        )];
+        yield 'a rename of the entry above it' => [static fn(LdapClient $client) => $client->rename(
+            'ou=people,dc=foo,dc=bar',
+            'ou=staff',
+        )];
+    }
+
+    /**
+     * @param Closure(LdapClient): mixed $take
+     */
+    #[DataProvider('takingWriteProvider')]
+    public function test_an_account_that_is_no_administrator_cannot_take_an_administrators_dn(
+        string $account,
+        Closure $take,
+    ): void {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(self::person(
+            $account,
+            '12345',
+        )));
+        $this->changeAccess(Change::add(
+            self::ADMINISTRATOR,
+            self::UNUSED_DN,
+        ));
+        $client = $this->openConnection($account);
+        $whileNamed = self::resultOf(static fn() => $take($client));
+
+        $this->changeAccess(Change::reset(self::ADMINISTRATOR));
+
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $whileNamed,
+                self::resultOf(static fn() => $take($client)),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, Closure(LdapClient): mixed}>
+     */
+    public static function takingWriteProvider(): iterable
+    {
+        yield 'an add' => [
+            BackendSeedGrants::ADDER_DN,
+            static fn(LdapClient $client) => $client->create(self::person(self::UNUSED_DN)),
+        ];
+        yield 'a rename' => [
+            BackendSeedGrants::MOVER_DN,
+            static fn(LdapClient $client) => $client->rename(
+                BackendSeedGrants::MOVER_DN,
+                'cn=unused',
+            ),
+        ];
+    }
+
+    public function test_an_administrator_can_add_an_entry_the_settings_already_name(): void
+    {
+        $this->changeAccess(Change::add(
+            self::ADMINISTRATOR,
+            self::UNUSED_DN,
+        ));
+        $admin = $this->openConnection(self::ADMIN_DN);
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            self::resultOf(static fn() => $admin->create(self::person(self::UNUSED_DN))),
+        );
+    }
+
+    /**
      * The runner and storage the server is started with.
      *
      * @return list<string>
@@ -259,6 +381,23 @@ abstract class AccessSettingsTestCase extends ServerTestCase
                 ...$this->serverArgs(),
                 '--manager',
                 ...array_values($extraArgs),
+            ],
+        );
+    }
+
+    private static function person(
+        string $dn,
+        string ...$passwords,
+    ): Entry {
+        $name = (new Dn($dn))->getRdn()->getValue();
+
+        return Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => ['person'],
+                'cn' => [$name],
+                'sn' => [$name],
+                ...($passwords === [] ? [] : ['userPassword' => array_values($passwords)]),
             ],
         );
     }

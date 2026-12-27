@@ -61,9 +61,33 @@ final class BackendSeedGrants
      */
     public const PRUNE_GUARDED_DN = 'cn=guarded,ou=prunable,dc=foo,dc=bar';
 
+    /**
+     * Holds Add without administrator rights.
+     */
+    public const ADDER_DN = 'cn=adder,dc=foo,dc=bar';
+
     public static function grant(AclRules $rules): AclRules
     {
-        return self::grantSubtreeDeletes(self::grantSubtreeMoves($rules));
+        return self::grantAdds(self::grantSubtreeDeletes(self::grantSubtreeMoves($rules)));
+    }
+
+    private static function grantAdds(AclRules $rules): AclRules
+    {
+        $adder = Subject::dn(self::ADDER_DN);
+
+        return $rules
+            ->append(OperationRule::allow(
+                $adder,
+                Target::subtree(self::NAMING_CONTEXT),
+                OperationType::Add,
+            ))
+            ->append(AttributeRule::allow(
+                $adder,
+                Target::subtree(self::NAMING_CONTEXT),
+                'objectClass',
+                'cn',
+                'sn',
+            )->forWrite());
     }
 
     /**
