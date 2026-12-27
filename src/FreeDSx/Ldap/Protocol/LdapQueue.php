@@ -33,6 +33,7 @@ use FreeDSx\Socket\Queue\Asn1MessageQueue;
 use FreeDSx\Socket\Queue\Message;
 use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\Tls\Certificate;
+use Generator;
 
 use function strlen;
 use function substr;
@@ -163,10 +164,20 @@ class LdapQueue extends Asn1MessageQueue
      */
     protected function sendLdapMessage(iterable $messages): static
     {
+        return $this->sendEncoded($this->encodeLazily($messages));
+    }
+
+    /**
+     * Send messages that are already encoded, in writes of at most 8KB.
+     *
+     * @param iterable<string> $messages
+     * @throws ConnectionException
+     */
+    protected function sendEncoded(iterable $messages): static
+    {
         $buffer = '';
 
-        foreach ($messages as $message) {
-            $encoded = $this->encodeMessage($message);
+        foreach ($messages as $encoded) {
             $this->onMessageEncoded($encoded);
             $buffer .= $encoded;
             $buffer = $this->flushFilledChunks($buffer);
@@ -177,6 +188,23 @@ class LdapQueue extends Asn1MessageQueue
         }
 
         return $this;
+    }
+
+    /**
+     * Encodes a message to BER, taking a dedicated fast path for search result entries.
+     *
+     * @throws ProtocolException
+     */
+    protected function encodeMessage(LdapMessage $message): string
+    {
+        try {
+            return $this->encodeMessageBody($message);
+        } catch (EncoderException $e) {
+            throw new ProtocolException(
+                'The response could not be encoded.',
+                previous: $e,
+            );
+        }
     }
 
     /**
@@ -259,35 +287,36 @@ class LdapQueue extends Asn1MessageQueue
         return  $message;
     }
 
-    private function flushFilledChunks(string $buffer): string
-    {
-        while (strlen($buffer) >= self::BUFFER_SIZE) {
-            $this->writeToSocket(substr(
-                $buffer,
-                0,
-                self::BUFFER_SIZE,
-            ));
-            $buffer = substr($buffer, self::BUFFER_SIZE);
-        }
-
-        return $buffer;
-    }
-
     /**
-     * Encodes a message to BER, taking a dedicated fast path for search result entries.
-     *
+     * @param iterable<LdapMessage> $messages
+     * @return Generator<string>
      * @throws ProtocolException
      */
-    private function encodeMessage(LdapMessage $message): string
+    private function encodeLazily(iterable $messages): Generator
     {
-        try {
-            return $this->encodeMessageBody($message);
-        } catch (EncoderException $e) {
-            throw new ProtocolException(
-                'The response could not be encoded.',
-                previous: $e,
-            );
+        foreach ($messages as $message) {
+            yield $this->encodeMessage($message);
         }
+    }
+
+    private function flushFilledChunks(string $buffer): string
+    {
+        $length = strlen($buffer);
+        $offset = 0;
+
+        while ($length - $offset >= self::BUFFER_SIZE) {
+            $this->writeToSocket(substr(
+                $buffer,
+                $offset,
+                self::BUFFER_SIZE,
+            ));
+            $offset += self::BUFFER_SIZE;
+        }
+
+        return substr(
+            $buffer,
+            $offset,
+        );
     }
 
     /**

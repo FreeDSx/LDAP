@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Entry;
 
+use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use WeakReference;
 
 class DnTest extends TestCase
 {
@@ -590,6 +592,57 @@ class DnTest extends TestCase
     public function test_get_parent_returns_null_for_an_empty_canonical_dn(): void
     {
         self::assertNull(Dn::fromCanonical('')->getParent());
+    }
+
+    /**
+     * @param Closure(): Dn $make
+     */
+    #[DataProvider('normalizedDnProvider')]
+    public function test_a_normalized_dn_is_freed_without_the_garbage_collector(Closure $make): void
+    {
+        $dn = $make();
+        $normalized = $dn->normalize();
+        $references = [
+            WeakReference::create($dn),
+            WeakReference::create($normalized),
+        ];
+
+        unset(
+            $dn,
+            $normalized,
+        );
+
+        self::assertSame(
+            [null, null],
+            array_map(
+                static fn(WeakReference $reference): ?object => $reference->get(),
+                $references,
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{Closure(): Dn}>
+     */
+    public static function normalizedDnProvider(): array
+    {
+        return [
+            'in canonical form already' => [static fn(): Dn => new Dn('cn=alice,dc=example,dc=com')],
+            'in another form' => [static fn(): Dn => new Dn('CN=Alice, DC=Example,DC=Com')],
+            'malformed and in lowercase' => [static fn(): Dn => new Dn('malformed')],
+            'malformed and in uppercase' => [static fn(): Dn => new Dn('MALFORMED')],
+            'made from a canonical string' => [static fn(): Dn => Dn::fromCanonical('cn=alice,dc=example,dc=com')],
+            'stored in canonical form' => [static fn(): Dn => Dn::fromStored(
+                'cn=alice,dc=example,dc=com',
+                'cn=alice,dc=example,dc=com',
+            )],
+            'the parent of a normalized one' => [static function (): Dn {
+                $child = new Dn('CN=Alice,dc=example,dc=com');
+                $child->normalize();
+
+                return $child->getParent() ?? self::fail('The DN has no parent.');
+            }],
+        ];
     }
 
     public function test_get_parent_reuses_canonical_parent_after_normalize(): void

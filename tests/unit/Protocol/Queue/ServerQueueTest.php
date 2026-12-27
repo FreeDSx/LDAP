@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue;
 
 use Closure;
 use FreeDSx\Asn1\Asn1;
+use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Asn1\Exception\PduDepthException;
 use FreeDSx\Asn1\Exception\PduElementsException;
 use FreeDSx\Asn1\Exception\PduLengthException;
@@ -53,6 +54,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\Queue\DecodeAllocation;
 use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
+use FreeDSx\Ldap\Protocol\Queue\Response\ResponseChunk;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
@@ -387,6 +389,177 @@ final class ServerQueueTest extends TestCase
             count($log->entries),
             'The whole result set was produced even though the session was ending.',
         );
+    }
+
+    public function test_a_batch_is_freed_before_the_first_write(): void
+    {
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturn($this->bytes(8192));
+
+        $chunk = new ResponseChunk(3);
+        $references = [];
+        foreach ($this->batchOfThree() as $response) {
+            $chunk->add($response);
+            $references[] = WeakReference::create($response);
+        }
+        unset($response);
+        $alive = [];
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function () use ($references, &$alive) {
+                $alive[] = count(array_filter(
+                    $references,
+                    static fn(WeakReference $reference): bool => $reference->get() !== null,
+                ));
+
+                return $this->mockSocket;
+            });
+
+        $this->subject->sendMessages($chunk->take());
+
+        self::assertSame(
+            [0, 0, 0],
+            $alive,
+        );
+    }
+
+    public function test_a_close_while_a_batch_goes_out_stops_the_responses_that_have_not_been_sent(): void
+    {
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturn($this->bytes(8192));
+        $writes = 0;
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function () use (&$writes) {
+                $writes++;
+                $this->subject->close();
+
+                return $this->mockSocket;
+            });
+
+        $this->subject->sendMessages($this->batchOfThree());
+
+        self::assertSame(
+            1,
+            $writes,
+        );
+    }
+
+    public function test_a_close_part_way_through_a_batch_of_large_messages_ends_it_after_a_whole_message(): void
+    {
+        $encoded = 0;
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturnCallback(function () use (&$encoded): string {
+                $encoded++;
+
+                return $this->bytes(70_000);
+            });
+        $written = 0;
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function (string $bytes) use (&$written) {
+                $written += strlen($bytes);
+                if ($written > 70_000) {
+                    $this->subject->close();
+                }
+
+                return $this->mockSocket;
+            });
+
+        $this->subject->sendMessages($this->batchOfThree());
+
+        self::assertSame(
+            140_000,
+            $written,
+        );
+        self::assertSame(
+            2,
+            $encoded,
+        );
+    }
+
+    public function test_the_rest_of_a_batch_of_large_messages_is_encoded_after_the_first_ones_are_written(): void
+    {
+        $encoded = 0;
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturnCallback(function () use (&$encoded): string {
+                $encoded++;
+
+                return $this->bytes(65536);
+            });
+        $encodedAtWrite = [];
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function () use (&$encoded, &$encodedAtWrite) {
+                $encodedAtWrite[$encoded] = true;
+
+                return $this->mockSocket;
+            });
+
+        $this->subject->sendMessages($this->batchOfThree());
+
+        self::assertSame(
+            [1, 2, 3],
+            array_keys($encodedAtWrite),
+        );
+    }
+
+    public function test_only_whole_messages_are_written_of_a_batch_that_fails_after_the_first_write(): void
+    {
+        $encoded = 0;
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturnCallback(function () use (&$encoded): string {
+                if (++$encoded === 2) {
+                    throw new EncoderException('The value cannot be encoded.');
+                }
+
+                return $this->bytes(70_000);
+            });
+        $written = 0;
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function (string $bytes) use (&$written) {
+                $written += strlen($bytes);
+
+                return $this->mockSocket;
+            });
+
+        try {
+            $this->subject->sendMessages($this->batchOfThree());
+            self::fail('The failure to encode was not thrown.');
+        } catch (ProtocolException) {
+        }
+
+        self::assertSame(
+            70_000,
+            $written,
+        );
+    }
+
+    public function test_nothing_is_written_of_a_batch_that_cannot_be_encoded(): void
+    {
+        $encoded = 0;
+        $this->mockEncoder
+            ->method('encode')
+            ->willReturnCallback(function () use (&$encoded): string {
+                if (++$encoded === 3) {
+                    throw new EncoderException('The value cannot be encoded.');
+                }
+
+                return $this->bytes(5000);
+            });
+        $this->mockSocket
+            ->expects(self::never())
+            ->method('write');
+
+        $this->expectException(ProtocolException::class);
+
+        $this->subject->sendMessages($this->batchOfThree());
     }
 
     public function test_it_records_bytes_sent_for_each_outgoing_message(): void
@@ -1552,7 +1725,11 @@ final class ServerQueueTest extends TestCase
         self::assertTrue($message->controls()->has('1.2.3.4'));
     }
 
-    public function test_it_applies_interceptors_to_each_streamed_message(): void
+    /**
+     * @param Closure(list<LdapMessageResponse>): iterable<LdapMessageResponse> $handOver
+     */
+    #[DataProvider('handedOverProvider')]
+    public function test_it_applies_interceptors_to_each_message(Closure $handOver): void
     {
         $this->mockEncoder
             ->method('encode')
@@ -1570,11 +1747,53 @@ final class ServerQueueTest extends TestCase
             new LdapMessageResponse(1, new DeleteResponse(0)),
             new LdapMessageResponse(2, new DeleteResponse(0)),
         ];
-        $queue->sendMessages($messages);
+        $queue->sendMessages($handOver($messages));
 
         foreach ($messages as $message) {
             self::assertTrue($message->controls()->has('1.2.3.4'));
         }
+    }
+
+    /**
+     * @return array<string, array{Closure(list<LdapMessageResponse>): iterable<LdapMessageResponse>}>
+     */
+    public static function handedOverProvider(): array
+    {
+        return [
+            'as a batch' => [static fn(array $messages): array => $messages],
+            'as a stream' => [static function (array $messages): Generator {
+                yield from $messages;
+            }],
+        ];
+    }
+
+    /**
+     * @param Closure(list<LdapMessageResponse>): iterable<LdapMessageResponse> $handOver
+     */
+    #[DataProvider('handedOverProvider')]
+    public function test_large_messages_are_written_whole_and_in_order(Closure $handOver): void
+    {
+        $written = '';
+        $this->mockSocket
+            ->method('write')
+            ->willReturnCallback(function (string $bytes) use (&$written) {
+                $written .= $bytes;
+
+                return $this->mockSocket;
+            });
+        $messages = $this->batchOfThree(diagnostic: $this->bytes(40_000));
+        $encoder = new LdapEncoder();
+        $expected = '';
+        foreach ($messages as $message) {
+            $expected .= $encoder->encode($message->toAsn1());
+        }
+
+        $this->queueFor($this->mockSocket)->sendMessages($handOver($messages));
+
+        self::assertSame(
+            $expected,
+            $written,
+        );
     }
 
     public function test_it_runs_interceptors_in_order(): void
@@ -1661,6 +1880,31 @@ final class ServerQueueTest extends TestCase
         self::assertSame(
             (new LdapEncoder())->encode($message->toAsn1()),
             $this->captureSentBytes($message),
+        );
+    }
+
+    /**
+     * @return list<LdapMessageResponse>
+     */
+    private function batchOfThree(string $diagnostic = ''): array
+    {
+        return array_map(
+            static fn(int $id): LdapMessageResponse => new LdapMessageResponse(
+                $id,
+                new DeleteResponse(
+                    0,
+                    diagnosticMessage: $diagnostic,
+                ),
+            ),
+            [1, 2, 3],
+        );
+    }
+
+    private function bytes(int $length): string
+    {
+        return str_repeat(
+            'f',
+            $length,
         );
     }
 

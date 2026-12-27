@@ -40,6 +40,8 @@ use FreeDSx\Socket\Queue\Message;
 use FreeDSx\Socket\SocketInterface;
 use Generator;
 
+use function array_shift;
+use function is_array;
 use function strlen;
 
 /**
@@ -49,6 +51,11 @@ use function strlen;
  */
 class ServerQueue extends LdapQueue implements ConnectionControl
 {
+    /**
+     * Encoding ahead stops once this many bytes are ready to be written.
+     */
+    private const MAX_ENCODED_AHEAD = 65536;
+
     /**
      * The bytes of the message decoded last.
      */
@@ -295,7 +302,11 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         $this->isSending = true;
 
         try {
-            $this->sendLdapMessage($this->interceptLazily($responses));
+            if (is_array($responses)) {
+                $this->sendBatch($responses);
+            } else {
+                $this->sendLdapMessage($this->interceptLazily($responses));
+            }
         } finally {
             $this->isSending = false;
         }
@@ -437,6 +448,50 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         $this->lastOperationTag = (int) $type->getChild(1)?->getTagNumber();
 
         return $request;
+    }
+
+    /**
+     * Encodes ahead of the writes to free the responses before a slow client has read them.
+     *
+     * @param array<LdapMessageResponse> $responses Each one is taken off as it is encoded.
+     * @throws ProtocolException
+     * @throws ConnectionException
+     */
+    private function sendBatch(array &$responses): void
+    {
+        while ($responses !== [] && !$this->isCloseDeferred) {
+            $this->sendEncoded($this->untilClosed($this->encodeAhead($responses)));
+        }
+    }
+
+    /**
+     * @param array<LdapMessageResponse> $responses Left with those that are not encoded yet.
+     * @return list<string>
+     * @throws ProtocolException
+     */
+    private function encodeAhead(array &$responses): array
+    {
+        $encoded = [];
+        $bytes = 0;
+
+        while ($bytes < self::MAX_ENCODED_AHEAD && ($response = array_shift($responses)) !== null) {
+            $message = $this->encodeMessage($this->applyInterceptors($response));
+            $encoded[] = $message;
+            $bytes += strlen($message);
+        }
+
+        return $encoded;
+    }
+
+    /**
+     * @param list<string> $messages
+     * @return Generator<string>
+     */
+    private function untilClosed(array $messages): Generator
+    {
+        while (!$this->isCloseDeferred && ($message = array_shift($messages)) !== null) {
+            yield $message;
+        }
     }
 
     /**
