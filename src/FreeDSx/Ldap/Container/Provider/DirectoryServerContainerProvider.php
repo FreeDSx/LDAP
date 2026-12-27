@@ -190,6 +190,7 @@ use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
+use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
@@ -202,6 +203,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
@@ -230,6 +232,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -365,6 +368,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ListEntryInterface::class),
                 $c->get(RowLockableInterface::class),
             ),
+            AdministratorEntryGuard::class => static fn(Container $c): AdministratorEntryGuard
+                => new AdministratorEntryGuard(
+                    $c->get(ReadEntryInterface::class),
+                    $c->get(AccessSection::class),
+                    $c->get(AttributeTypeSpelling::class),
+                    $c->get(WriterStanding::class),
+                ),
+            StoredSettingsGuard::class => static fn(Container $c): StoredSettingsGuard => new StoredSettingsGuard(
+                $c->get(SharedEntryRules::class),
+                $c->get(SharedPolicyGuard::class),
+                $c->get(AdministratorEntryGuard::class),
+            ),
             ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
                 => new ServerOwnedEntryRules(
                     $c->get(SeededEntries::class),
@@ -482,6 +497,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(NamingContextRegistry::class),
             ),
             StoredPasswordGuard::class => $this->makeStoredPasswordGuard(...),
+            WriterStanding::class => $this->makeWriterStanding(...),
             PasswordStorageEncoder::class => static fn(Container $c): PasswordStorageEncoder => new PasswordStorageEncoder(
                 $c->get(PasswordStorageServices::class),
                 $c->get(PasswordStorageSelector::class),
@@ -840,24 +856,30 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             operationalAttrs: $container->get(OperationalAttributeGenerator::class),
             rdnValues: $container->get(RdnAttributeValues::class),
             password: $container->get(StoredPassword::class),
-            sharedEntries: $container->get(SharedEntryRules::class),
+            settings: $container->get(StoredSettingsGuard::class),
         );
     }
 
     private function makeStoredPasswordGuard(Container $container): StoredPasswordGuard
     {
         $passwords = $container->get(ServedSettings::class)->passwords;
-        $accessControl = $container->get(ReloadableAccessControl::class);
-
-        // A group of administrators reads its members through the same backend access control does.
-        $accessControl->setBackend($container->get(ReadBackendInterface::class));
 
         return new StoredPasswordGuard(
             $container->get(PasswordStorageService::class),
             $passwords->getMaxPasswordValues(),
             $passwords->isAllowPreHashedPasswords(),
-            new InstalledAdministratorsSubjectMatcher($accessControl),
+            $container->get(WriterStanding::class),
         );
+    }
+
+    private function makeWriterStanding(Container $container): WriterStanding
+    {
+        $accessControl = $container->get(ReloadableAccessControl::class);
+
+        // A group of administrators reads its members through the same backend access control does.
+        $accessControl->setBackend($container->get(ReadBackendInterface::class));
+
+        return new WriterStanding(new InstalledAdministratorsSubjectMatcher($accessControl));
     }
 
     private function makeReloadableAccessControl(Container $container): ReloadableAccessControl
@@ -887,7 +909,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new DeleteEntryHandler(
             writes: $container->get(TransactionalEntryWrite::class),
             placement: $container->get(EntryPlacementGuard::class),
-            policies: $container->get(SharedPolicyGuard::class),
+            settings: $container->get(StoredSettingsGuard::class),
         );
     }
 
@@ -912,7 +934,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             locked: $container->get(LockedEntryAccess::class),
             subtree: $container->get(SubtreeEnumerator::class),
             storage: $container->get(WriteEntryInterface::class),
-            policies: $container->get(SharedPolicyGuard::class),
+            settings: $container->get(StoredSettingsGuard::class),
             changeRecorder: $this->changeRecorderFor($container),
         );
     }
@@ -946,6 +968,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             locked: $container->get(LockedEntryAccess::class),
             mutation: $container->get(EntryMutation::class),
             placement: $container->get(EntryPlacementGuard::class),
+            settings: $container->get(StoredSettingsGuard::class),
             linked: $container->get(LinkedAttributes::class),
             locator: $container->get(EntryLocator::class),
             moveRecorder: new SubtreeMoveRecorder(

@@ -17,15 +17,13 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
-use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeSecret;
-use FreeDSx\Ldap\Server\Token\PrivilegedTokenInterface;
 use SensitiveParameter;
 
 use function array_diff;
@@ -52,7 +50,7 @@ readonly class StoredPasswordGuard
         private PasswordStorageService $passwordStorage,
         private int $maxValues = 1,
         private bool $allowPreHashed = false,
-        private ?SubjectMatcherInterface $administrators = null,
+        private WriterStanding $writer = new WriterStanding(),
     ) {}
 
     /**
@@ -197,7 +195,7 @@ readonly class StoredPasswordGuard
         Dn $dn,
     ): bool {
         return $this->allowPreHashed
-            || $this->isAdministrator(
+            || $this->writer->isAdministrator(
                 $context,
                 $dn,
             );
@@ -258,29 +256,5 @@ readonly class StoredPasswordGuard
             ),
             ResultCode::CONSTRAINT_VIOLATION,
         );
-    }
-
-    /**
-     * The server's own writes, the manager, and the configured administrators.
-     */
-    private function isAdministrator(
-        WriteContext $context,
-        Dn $dn,
-    ): bool {
-        $token = $context->getToken();
-
-        if ($context->isSystem() || $token instanceof PrivilegedTokenInterface) {
-            return true;
-        }
-
-        try {
-            return $this->administrators?->matches(
-                $token,
-                $dn,
-            ) === true;
-        } catch (SubjectEvaluationException) {
-            // An administrators group that cannot be read grants nothing.
-            return false;
-        }
     }
 }

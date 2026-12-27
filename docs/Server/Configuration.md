@@ -1396,8 +1396,11 @@ freeDSxAccessAdministratorGroup: cn=admins,ou=groups,dc=example,dc=com
 | `freeDSxAccessAdministrator`      | The DN of an entry that is an administrator          |
 | `freeDSxAccessAdministratorGroup` | The DN of a group whose members are administrators   |
 
-Each takes any number of values. A DN within `cn=config` or `cn=shared` is refused with `constraintViolation`. A value
-does not follow a rename of the entry it names. A change applies to open connections too, from their next request.
+Each takes any number of values. A DN within `cn=config` or `cn=shared` is refused with `constraintViolation`. A change
+applies to open connections too, from their next request.
+
+An entry named here, or one above it, can't be deleted, renamed, or moved until the value is removed. Only an
+administrator or the manager can add, rename, or move an entry to a DN named here.
 
 **Note**: A replica that does not hold a group named here
 [refuses every account but the manager](Replication.md#credential-policy). Name only groups that every replica syncs.

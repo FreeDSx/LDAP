@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
@@ -61,7 +62,7 @@ final class StoredPasswordGuardTest extends TestCase
         );
         $this->subject = new StoredPasswordGuard(
             $this->passwordStorage,
-            administrators: Subject::dn(self::ADMIN_DN),
+            writer: new WriterStanding(Subject::dn(self::ADMIN_DN)),
         );
     }
 
@@ -368,7 +369,7 @@ final class StoredPasswordGuardTest extends TestCase
 
         (new StoredPasswordGuard(
             $this->passwordStorage,
-            administrators: Subject::group('cn=admins,dc=foo,dc=bar'),
+            writer: new WriterStanding(Subject::group('cn=admins,dc=foo,dc=bar')),
         ))->assertStorable(
             $this->userWith(self::PRE_HASHED),
             [],

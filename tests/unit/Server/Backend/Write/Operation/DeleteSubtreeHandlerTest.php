@@ -43,7 +43,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\EntryPlacementGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\LockedEntryAccess;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\SubtreeDelete\SubtreeChunkRemover;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -131,6 +132,48 @@ final class DeleteSubtreeHandlerTest extends TestCase
         }
 
         self::assertNotNull($this->find('dc=example,dc=com'));
+    }
+
+    public function test_it_removes_nothing_from_a_subtree_holding_an_administrator_the_settings_name(): void
+    {
+        $this->subtreeGraph(EntryFixture::inMemoryStorage(
+            Entry::fromArray(
+                'dc=example,dc=com',
+                ['dc' => ['example']],
+            ),
+            Entry::fromArray(
+                'ou=people,dc=example,dc=com',
+                ['ou' => ['people']],
+            ),
+            Entry::fromArray(
+                'cn=alice,ou=people,dc=example,dc=com',
+                ['cn' => ['alice']],
+            ),
+            Entry::fromArray(
+                'cn=bob,ou=people,dc=example,dc=com',
+                ['cn' => ['bob']],
+            ),
+            Entry::fromArray(
+                ConfigDn::Access->value,
+                [
+                    'cn' => ['access'],
+                    'freeDSxAccessAdministrator' => ['cn=bob,ou=people,dc=example,dc=com'],
+                ],
+            ),
+        ));
+
+        try {
+            $this->deleteSubtree('ou=people,dc=example,dc=com');
+            self::fail('A subtree holding an administrator should have been refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::UNWILLING_TO_PERFORM,
+                $e->getCode(),
+            );
+        }
+
+        self::assertNotNull($this->find('cn=alice,ou=people,dc=example,dc=com'));
+        self::assertNotNull($this->find('cn=bob,ou=people,dc=example,dc=com'));
     }
 
     public function test_it_removes_a_subtree_outside_every_naming_context(): void
@@ -587,7 +630,7 @@ final class DeleteSubtreeHandlerTest extends TestCase
                 $this->graph->get(LockedEntryAccess::class),
                 $subtree ?? $this->graph->get(SubtreeEnumerator::class),
                 $this->graph->get(WriteEntryInterface::class),
-                $this->graph->get(SharedPolicyGuard::class),
+                $this->graph->get(StoredSettingsGuard::class),
             ),
             eventLogger: $eventLogger,
             sleeper: $sleeper,

@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 
 /**
  * Creates an entry.
@@ -38,7 +38,7 @@ readonly class AddEntryHandler
         private OperationalAttributeGenerator $operationalAttrs,
         private RdnAttributeValues $rdnValues,
         private StoredPassword $password,
-        private SharedEntryRules $sharedEntries,
+        private StoredSettingsGuard $settings,
     ) {}
 
     /**
@@ -83,11 +83,14 @@ readonly class AddEntryHandler
             $entry,
             $context,
         );
-        $this->sharedEntries->assertValid($entry);
         $this->placement->assertAddPlacement(
             $entry,
             $entry->getDn()->normalize(),
             $context->isSystem(),
+        );
+        $this->settings->assertMayAdd(
+            $entry,
+            $context,
         );
 
         // A bulk load keeps the operational attributes its source supplied.

@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\UnrecordedChanges;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\LockedEntryAccess;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
-use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 
 use function array_filter;
 use function array_flip;
@@ -44,7 +44,7 @@ readonly class SubtreeChunkRemover
         private LockedEntryAccess $locked,
         private SubtreeEnumerator $subtree,
         private WriteEntryInterface $storage,
-        private SharedPolicyGuard $policies,
+        private StoredSettingsGuard $settings,
         private ChangeRecorderInterface $changeRecorder = new UnrecordedChanges(),
     ) {}
 
@@ -75,7 +75,10 @@ readonly class SubtreeChunkRemover
             $base,
             $context,
             function (Entry $entry, array $held) use ($base, $chunk, $context): ChunkOutcome {
-                $this->policies->assertDeletable($base);
+                $this->settings->assertMayDelete(
+                    $base,
+                    $context,
+                );
 
                 return $this->removeHeld(
                     $base,
@@ -88,7 +91,7 @@ readonly class SubtreeChunkRemover
             },
             EntryProjection::forRemoval($context->controlEvaluator()?->inspectsEntry() === true),
             [
-                ...$this->policies->locksToDelete($base),
+                ...$this->settings->locksToDelete($base),
                 ...array_map(
                     Dn::fromCanonical(...),
                     $chunk,

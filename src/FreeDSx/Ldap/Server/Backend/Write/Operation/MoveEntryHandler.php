@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Command\MoveCommand;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 
 /**
  * Renames an entry, carrying whatever sits beneath it along with it.
@@ -39,6 +40,7 @@ readonly class MoveEntryHandler
         private LockedEntryAccess $locked,
         private EntryMutation $mutation,
         private EntryPlacementGuard $placement,
+        private StoredSettingsGuard $settings,
         private LinkedAttributes $linked,
         private EntryLocator $locator,
         private ?SubtreeMoveRecorder $moveRecorder = null,
@@ -74,6 +76,11 @@ readonly class MoveEntryHandler
                     $newEntry,
                     $normOld,
                     $context->isSystem(),
+                );
+                $this->settings->assertMayMove(
+                    $command->dn,
+                    $newEntry->getDn(),
+                    $context,
                 );
 
                 $normNew = $newEntry->getDn()->normalize();
