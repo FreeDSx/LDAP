@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
 use Closure;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoTransactionDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
@@ -43,13 +42,6 @@ class PcntlStorageRuntime implements StorageRuntimeInterface
             $initial,
             $open,
         );
-    }
-
-    public function transactions(
-        PdoConfig $config,
-        PdoTransactionDialectInterface $dialect,
-    ): PdoTransactionDialectInterface {
-        return $dialect;
     }
 
     public function writerQueue(

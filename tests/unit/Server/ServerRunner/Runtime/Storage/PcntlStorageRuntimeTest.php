@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -39,19 +38,6 @@ final class PcntlStorageRuntimeTest extends TestCase
         self::assertEquals(
             new ConfigurationChecks([new ForkSafeStorageRequirement($options)]),
             $this->subject->checks($options),
-        );
-    }
-
-    public function test_a_transaction_waits_in_the_database(): void
-    {
-        $dialect = new SqliteDialect();
-
-        self::assertSame(
-            $dialect,
-            $this->subject->transactions(
-                PdoConfig::forSqlite('/var/lib/ldap.sqlite'),
-                $dialect,
-            ),
         );
     }
 

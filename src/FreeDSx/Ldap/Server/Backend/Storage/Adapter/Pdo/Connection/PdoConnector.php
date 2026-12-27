@@ -138,12 +138,16 @@ readonly class PdoConnector
      */
     private function connect(): PDO
     {
-        $pdo = new PDO(
+        $arguments = [
             $this->config->getDsn(),
             $this->config->getUsername(),
             $this->config->getPassword(),
             $this->config->getPdoOptions(),
-        );
+        ];
+        // PHP 8.5 deprecates what is special to a driver on any class but the driver's own.
+        $pdo = PHP_VERSION_ID < 80400
+            ? new PDO(...$arguments)
+            : PDO::connect(...$arguments);
 
         // The storage depends on both, so neither is left to the configurable driver options.
         $pdo->setAttribute(

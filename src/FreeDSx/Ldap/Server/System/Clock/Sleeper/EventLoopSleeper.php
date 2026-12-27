@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class EventLoopSleeper implements SleeperInterface
+class EventLoopSleeper implements YieldingSleeperInterface
 {
     public function __construct(
         private readonly EventLoop $loop,
@@ -44,5 +44,12 @@ class EventLoopSleeper implements SleeperInterface
         }
 
         $this->loop->sleep($seconds);
+    }
+
+    public function yield(): void
+    {
+        if ($this->tasks->isInTask()) {
+            $this->loop->sleep(0.0);
+        }
     }
 }

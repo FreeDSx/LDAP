@@ -272,10 +272,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
             RunnerMode::Swoole => new SwooleStorageRuntime(),
-            RunnerMode::Fiber => new FiberStorageRuntime(
-                $container->get(EventLoopTaskSpawner::class),
-                $container->get(SleeperInterface::class),
-            ),
+            RunnerMode::Fiber => new FiberStorageRuntime($container->get(EventLoopTaskSpawner::class)),
         };
     }
 

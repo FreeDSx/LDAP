@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
 use Closure;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoTransactionDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
@@ -42,14 +41,6 @@ interface StorageRuntimeInterface
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface;
-
-    /**
-     * How a write transaction waits for a lock that another process holds.
-     */
-    public function transactions(
-        PdoConfig $config,
-        PdoTransactionDialectInterface $dialect,
-    ): PdoTransactionDialectInterface;
 
     /**
      * @param Closure(Closure(): void): void $inOneTransaction Runs a batch of writes as one transaction.

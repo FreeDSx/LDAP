@@ -46,6 +46,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextK
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\PdoPauseFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
@@ -119,8 +121,17 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SubstringIndexInterface::class => $this->makeSubstringIndex(...),
             SubstringIndexRebuild::class => $this->makeSubstringIndexRebuild(...),
             SqlFilterDialectInterface::class => $this->makeFilterDialect(...),
+            PdoPauseFactory::class => fn(Container $container): PdoPauseFactory => new PdoPauseFactory(
+                $this->requirePdoConfig($container),
+                $container->get(PdoErrorFactory::class),
+                $container->get(SleeperInterface::class),
+            ),
+            StatementPauseInterface::class => static fn(Container $container): StatementPauseInterface => $container
+                ->get(PdoPauseFactory::class)
+                ->statements(),
             SidecarFilterSql::class => static fn(Container $container): SidecarFilterSql => new SidecarFilterSql(
                 $container->get(PdoDialectInterface::class)->readsSubqueriesWhole(),
+                pause: $container->get(StatementPauseInterface::class),
             ),
             AttributeTargetResolver::class => static fn(Container $container): AttributeTargetResolver
                 => new AttributeTargetResolver(
@@ -131,6 +142,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 => new LinkedFilterTranslator(
                     $container->get(LinkedAttributes::class),
                     $container->get(AttributeIndexForms::class),
+                    $container->get(StatementPauseInterface::class),
                 ),
             LeafFilterTranslator::class => $this->makeLeafFilterTranslator(...),
             SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
@@ -179,13 +191,13 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoDialectInterface::class),
                 $container->get(ListScopeConditions::class),
             ),
-            ListCountQueries::class => static fn(Container $container): ListCountQueries => new ListCountQueries(
+            ListCountQueries::class => fn(Container $container): ListCountQueries => new ListCountQueries(
                 $container->get(PdoDialectInterface::class),
-                $container->get(ScopedListQuery::class),
+                $this->pausingListQuery($container),
             ),
-            SortedListQuery::class => static fn(Container $container): SortedListQuery => new SortedListQuery(
+            SortedListQuery::class => fn(Container $container): SortedListQuery => new SortedListQuery(
                 $container->get(PdoDialectInterface::class),
-                $container->get(ScopedListQuery::class),
+                $this->pausingListQuery($container),
             ),
             EntryWalkQueries::class => static fn(Container $container): EntryWalkQueries => new EntryWalkQueries(
                 $container->get(PdoDialectInterface::class),
@@ -419,13 +431,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $provider,
                 $errors,
                 $connectionLoss,
+                pause: $container->get(StatementPauseInterface::class),
             ),
             new PdoTransactor(
                 $provider,
-                $container->get(StorageRuntimeInterface::class)->transactions(
-                    $this->requirePdoConfig($container),
-                    $container->get(PdoDialectInterface::class),
-                ),
+                $container->get(PdoPauseFactory::class)->transactions($container->get(PdoDialectInterface::class)),
                 $errors,
                 $connectionLoss,
                 $container->get(SleeperInterface::class),
@@ -604,6 +614,19 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PdoErrorFactory::class),
             $this->subtreeScope($container),
             $container->get(NamingContextKeys::class),
+        );
+    }
+
+    /**
+     * A sort or a count reads every match in one statement, unlike the batches of an unsorted read.
+     */
+    private function pausingListQuery(Container $container): ScopedListQuery
+    {
+        return new ScopedListQuery(
+            $container->get(PdoDialectInterface::class),
+            $container->get(ListScopeConditions::class),
+            $this->subtreeScope($container),
+            $container->get(StatementPauseInterface::class),
         );
     }
 
