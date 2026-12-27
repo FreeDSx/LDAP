@@ -19,17 +19,28 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 use Throwable;
+
+use function count;
 
 /**
  * A write transaction left open while other clients run would have the next write block the process it needs to end.
@@ -40,6 +51,8 @@ final class FiberWriteTransactionTest extends TestCase
      * Enough for a subtree delete to pause between two transactions.
      */
     private const CHILDREN = 1_100;
+
+    private const PAUSES_BETWEEN_RETRIES = 15;
 
     private const CHANGES = <<<LDIF
         version: 1
@@ -79,9 +92,7 @@ final class FiberWriteTransactionTest extends TestCase
     protected function setUp(): void
     {
         $this->database = ThrowawaySqliteDatabase::create();
-        $options = TestServerOptions::defaults()
-            ->setDatabaseConfig(TestServerOptions::database($this->database->config()))
-            ->setRunnerConfig(RunnerConfig::forFiber());
+        $options = $this->options($this->database->config());
         $this->container = Container::forServer($options);
         $this->server = new LdapServer(
             $options,
@@ -142,6 +153,78 @@ final class FiberWriteTransactionTest extends TestCase
         self::assertNull($this->container->get(ReadEntryInterface::class)->find(new Dn('ou=people,dc=foo,dc=bar')));
     }
 
+    public function test_other_tasks_read_while_a_write_waits_for_a_lock_of_another_process(): void
+    {
+        $tasks = $this->container->get(EventLoopTaskSpawner::class);
+        $log = new CallLog();
+
+        $tasks->runLoop(function () use ($tasks, $log): void {
+            $otherProcess = $this->database->connect();
+            $otherProcess->exec('BEGIN IMMEDIATE');
+            $tasks->spawn(function () use ($log): void {
+                $this->server->applyChanges(new StringLdifLoader(self::CHANGES));
+                $log->record('changes applied');
+            });
+
+            for ($turn = 0; $turn < 3; $turn++) {
+                $this->container->get(EventLoop::class)->sleep(0.0);
+                self::assertNotNull(
+                    $this->container->get(ReadEntryInterface::class)->find(new Dn('ou=people,dc=foo,dc=bar')),
+                );
+            }
+            $log->record('lock released');
+            $otherProcess->exec('COMMIT');
+        });
+
+        self::assertSame(
+            ['lock released', 'changes applied'],
+            $log->entries,
+        );
+        self::assertNull($this->container->get(ReadEntryInterface::class)->find(new Dn('ou=people,dc=foo,dc=bar')));
+    }
+
+    public function test_a_write_pauses_for_the_lock_rather_than_waiting_inside_the_database(): void
+    {
+        $sleeper = new RecordingSleeper();
+        $connection = Container::forServer(
+            $this->options($this->database->config()->setSqliteBusyTimeout(20)),
+            [SleeperInterface::class => $sleeper],
+        )->get(PdoConnection::class);
+        $otherProcess = $this->database->connect();
+        $otherProcess->exec('BEGIN IMMEDIATE');
+        $failure = null;
+
+        try {
+            $connection->atomic(static fn() => null);
+        } catch (StorageBusyException $e) {
+            $failure = $e;
+        }
+
+        self::assertNotNull($failure);
+        self::assertGreaterThan(
+            self::PAUSES_BETWEEN_RETRIES,
+            count($sleeper->durations),
+        );
+    }
+
+    public function test_another_task_runs_while_the_journal_is_pruned(): void
+    {
+        $tasks = $this->container->get(EventLoopTaskSpawner::class);
+        $journal = $this->container->get(ChangeJournalInterface::class);
+        $log = new CallLog();
+
+        $tasks->runLoop(static function () use ($tasks, $journal, $log): void {
+            $tasks->spawn(static fn() => $log->record('other task'));
+            $journal->prune(new RetentionPolicy(maxRecords: 1));
+            $log->record('journal pruned');
+        });
+
+        self::assertSame(
+            ['other task', 'journal pruned'],
+            $log->entries,
+        );
+    }
+
     public function test_another_task_runs_while_the_running_server_applies_changes_itself(): void
     {
         $tasks = $this->container->get(EventLoopTaskSpawner::class);
@@ -158,6 +241,14 @@ final class FiberWriteTransactionTest extends TestCase
             $log->entries,
         );
         self::assertNull($this->container->get(ReadEntryInterface::class)->find(new Dn('ou=people,dc=foo,dc=bar')));
+    }
+
+    private function options(PdoConfig $config): ServerOptions
+    {
+        return TestServerOptions::defaults()
+            ->setDatabaseConfig(TestServerOptions::database($config))
+            ->setRunnerConfig(RunnerConfig::forFiber())
+            ->setChangeJournalConfig(new ChangeJournalConfig());
     }
 
     private static function isLocked(PDO $other): bool

@@ -116,16 +116,6 @@ trait PdoJournalDialectTrait
         SQL;
     }
 
-    public function queryJournalKeepFloor(): string
-    {
-        return <<<SQL
-            SELECT seq
-            FROM ldap_change_journal
-            ORDER BY seq DESC
-            LIMIT 1 OFFSET ?
-        SQL;
-    }
-
     public function queryJournalDeleteBelow(): string
     {
         return <<<SQL

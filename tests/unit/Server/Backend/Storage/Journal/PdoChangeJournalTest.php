@@ -33,11 +33,17 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoJournalGeneration;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
+
+use function array_fill;
 
 final class PdoChangeJournalTest extends TestCase
 {
@@ -284,6 +290,119 @@ final class PdoChangeJournalTest extends TestCase
         self::assertSame(
             [4, 5],
             $seqs,
+        );
+    }
+
+    public function test_a_long_prune_pauses_between_transactions(): void
+    {
+        $sleeper = new RecordingSleeper();
+        $journal = $this->journalOn(
+            new PDO('sqlite::memory:'),
+            $sleeper,
+        );
+        $this->fill(
+            $journal,
+            4_501,
+        );
+
+        $removed = $journal->prune(new RetentionPolicy(maxRecords: 1));
+
+        self::assertSame(
+            4_500,
+            $removed,
+        );
+        self::assertCount(
+            3,
+            $sleeper->durations,
+        );
+        self::assertSame(
+            [4_501],
+            $this->seqsOf($journal->read()),
+        );
+    }
+
+    public function test_a_prune_that_stops_halfway_keeps_a_floor_that_matches_what_is_left(): void
+    {
+        $journal = $this->journalOn(
+            new PDO('sqlite::memory:'),
+            new CallbackSleeper(static fn() => throw new RuntimeException('stopped')),
+        );
+        $this->fill(
+            $journal,
+            2_000,
+        );
+        $newestRemoved = $journal->head();
+        $this->fill(
+            $journal,
+            1_000,
+        );
+
+        try {
+            $journal->prune(new RetentionPolicy(maxRecords: 1));
+            self::fail('The prune was not stopped.');
+        } catch (RuntimeException) {
+        }
+
+        self::assertTrue($journal->recognizes($newestRemoved));
+        self::assertTrue($journal->retainsSince($newestRemoved->seq));
+        self::assertFalse($journal->retainsSince($newestRemoved->seq - 1));
+    }
+
+    public function test_a_change_recorded_during_a_prune_is_kept(): void
+    {
+        $journal = null;
+        $journal = $this->journalOn(
+            new PDO('sqlite::memory:'),
+            new CallbackSleeper(function () use (&$journal): void {
+                $journal?->append($this->change('cn=meanwhile,dc=example,dc=com'));
+            }),
+        );
+        $this->fill(
+            $journal,
+            10,
+        );
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+
+        $removed = $journal->prune(new RetentionPolicy(maxAgeSeconds: 5));
+
+        self::assertSame(
+            10,
+            $removed,
+        );
+        self::assertSame(
+            [11],
+            $this->seqsOf($journal->read()),
+        );
+    }
+
+    public function test_the_stricter_of_both_limits_applies(): void
+    {
+        $this->fill(
+            $this->subject,
+            3,
+        );
+        $this->clock->setTo($this->clock->now()->modify('+10 seconds'));
+        $this->fill(
+            $this->subject,
+            3,
+        );
+
+        $this->subject->prune(new RetentionPolicy(
+            maxRecords: 5,
+            maxAgeSeconds: 5,
+        ));
+        self::assertSame(
+            [4, 5, 6],
+            $this->seqsOf($this->subject->read()),
+        );
+
+        $this->subject->prune(new RetentionPolicy(
+            maxRecords: 1,
+            maxAgeSeconds: 5,
+        ));
+        self::assertSame(
+            [6],
+            $this->seqsOf($this->subject->read()),
         );
     }
 
@@ -603,8 +722,21 @@ final class PdoChangeJournalTest extends TestCase
         );
     }
 
-    private function journalOn(PDO $pdo): PdoChangeJournal
-    {
+    private function fill(
+        PdoChangeJournal $journal,
+        int $records,
+    ): void {
+        $journal->appendAll(array_fill(
+            0,
+            $records,
+            $this->change('cn=a,dc=example,dc=com'),
+        ));
+    }
+
+    private function journalOn(
+        PDO $pdo,
+        SleeperInterface $sleeper = new RecordingSleeper(),
+    ): PdoChangeJournal {
         $dialect = new SqliteDialect();
         (new PdoSchema(
             $dialect,
@@ -624,6 +756,7 @@ final class PdoChangeJournalTest extends TestCase
             ),
             new ReplicaId('node-a'),
             $this->clock,
+            $sleeper,
         );
     }
 

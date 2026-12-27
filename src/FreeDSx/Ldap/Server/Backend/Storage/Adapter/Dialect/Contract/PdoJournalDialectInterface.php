@@ -69,11 +69,6 @@ interface PdoJournalDialectInterface
     public function queryJournalMinSeq(): string;
 
     /**
-     * The seq of the Nth-newest record (the smallest seq kept). Parameter bound int: [offset = keepCount - 1]
-     */
-    public function queryJournalKeepFloor(): string;
-
-    /**
      * `DELETE FROM ldap_change_journal WHERE seq < ?`. Parameters: [floorSeq]
      */
     public function queryJournalDeleteBelow(): string;
