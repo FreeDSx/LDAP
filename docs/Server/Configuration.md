@@ -32,8 +32,6 @@ LDAP Server Configuration
         * [NetworkConfig:setSslCaCert](#setsslcacert)
         * [NetworkConfig:setSslHandshakeTimeout](#setsslhandshaketimeout)
 * [Request Limits](#request-limits)
-* [Access Control](#access-control)
-    * [ServerOptions:setAclRules](#setaclrules)
 * [Storage](#storage)
     * [ServerOptions:setDatabaseConfig](#setdatabaseconfig)
     * [DatabaseConfig:setNamingContexts](#setnamingcontexts)
@@ -722,37 +720,6 @@ Fixed:
 * **Controls:** 100 per request.
 * **Requests waiting behind a search:** 128 or 64 KiB. More are refused with `BUSY` (except Abandon, Cancel or Unbind).
 
-## Access Control
-
-------------------
-#### setAclRules
-
-Configure the built-in rule engine with an `AclRules` bundle (operation, attribute, and control rules plus their
-default effects). The server builds a `RuleBasedAccessControl` from it automatically.
-
-```php
-use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\ServerOptions;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-
-$server = new LdapServer(
-    (new ServerOptions($databaseConfig))
-        ->setAclRules(
-            AclRules::fromEmpty()->replaceOperationRules(
-                OperationRule::allow(Subject::authenticated()),
-                OperationRule::deny(Subject::anyone()),
-            ),
-        )
-);
-```
-
-See [Access Control](Access-Control.md) for rule evaluation, subject/target matchers, attribute rules, and the
-control-rule grants for privileged controls (e.g. Relax Rules).
-
-**Default**: `AclRules::default()`. See [Access Control](Access-Control.md).
-
 ## Storage
 
 ------------------
@@ -1257,9 +1224,8 @@ $rules = new SearchLimitRules([
 $options->setSearchLimitRules($rules);
 ```
 
-> Subjects reuse the access-control matchers (`Subject::anonymous()`, `Subject::authenticated()`, `Subject::dn()`,
-> `Subject::group()`), so you can, for example, give anonymous binds a tight lookthrough while authenticated identities
-> get a larger one.
+A rule can also be for one entry with `Subject::dn()`, the entries of a subtree with `Subject::dnSubtree()`, or the
+members of a group with `Subject::group()`.
 
 **Default**: none (all identities use the global limits)
 
@@ -1469,7 +1435,7 @@ freeDSxAccessSubtree: ou=people,dc=example,dc=com
 | `freeDSxAccessSubtree`          | The DN of a subtree it covers, its base included                                              |
 | `freeDSxAccessEveryEntry`       | `TRUE` to cover every entry                                                                   |
 | `freeDSxAccessAttribute`        | An attribute it covers, or `*` for every one                                                  |
-| `freeDSxAccessControlOid`       | A control it covers: relax rules, content sync, subtree delete or proxied authorization       |
+| `freeDSxAccessControlOid`       | The OID of a [control](Access-Control.md#controls) it covers                                  |
 | `freeDSxAccessExtendedOid`      | An extended operation it covers: password policy state forwarding                             |
 
 See [Stored Rules](Access-Control.md#stored-rules) for the order rules are checked in, what each right needs, and what
