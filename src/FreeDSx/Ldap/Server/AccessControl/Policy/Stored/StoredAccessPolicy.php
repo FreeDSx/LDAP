@@ -15,13 +15,12 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy\Stored;
 
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicySourceInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 
 /**
- * Reads the access settings the directory stores now and builds the policy they make with the given rules.
+ * Reads the access settings the directory stores now and builds the policy they make.
  *
  * @internal
  *
@@ -30,7 +29,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 readonly class StoredAccessPolicy implements AccessPolicySourceInterface
 {
     public function __construct(
-        private AclRules $rules,
         private Schema $schema,
         private StoredAccessSettings $settings,
         private AccessPolicyFactory $policies,
@@ -43,7 +41,6 @@ readonly class StoredAccessPolicy implements AccessPolicySourceInterface
         return $settings === null
             ? null
             : $this->policies->make(
-                $this->rules,
                 $this->schema,
                 $settings,
             );

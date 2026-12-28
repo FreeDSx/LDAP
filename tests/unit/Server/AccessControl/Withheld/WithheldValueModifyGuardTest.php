@@ -116,7 +116,7 @@ final class WithheldValueModifyGuardTest extends TestCase
             'built-in:no-rule',
         ];
         yield 'a confidential attribute a rule denies' => [
-            AclRules::fromEmpty()->append(ConfidentialAccessRule::deny(
+            AclRules::fromEmpty()->prepend(ConfidentialAccessRule::deny(
                 Subject::anyone(),
                 'userPassword',
             )->named('no passwords')),
@@ -124,7 +124,7 @@ final class WithheldValueModifyGuardTest extends TestCase
             'no passwords',
         ];
         yield 'an attribute a rule keeps from filters' => [
-            AclRules::fromEmpty()->append(FilterAccessRule::deny(
+            AclRules::fromEmpty()->prepend(FilterAccessRule::deny(
                 Subject::anyone(),
                 'description',
             )->named('no guessing')),

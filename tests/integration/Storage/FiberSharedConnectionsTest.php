@@ -34,15 +34,16 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
@@ -247,11 +248,20 @@ final class FiberSharedConnectionsTest extends TestCase
             ->setReplicationConfig(TestServerOptions::providerRole())
             ->setPasswordConfig(new PasswordConfig(storage: TestServerOptions::cheapHashing()));
 
-        return $options->setAclRules($options->getAclRules()->append(ControlRule::allow(
-            Subject::dn(self::USER),
-            Target::any(),
-            Control::OID_SYNC_REQUEST,
-        )));
+        $rule = AccessRule::allow(
+            'sync',
+            10,
+            [AccessRight::Control],
+        );
+        TestServerOptions::addRules(
+            $options,
+            $rule
+                ->to(AccessSubject::user(self::USER))
+                ->on(AccessTarget::everyEntry())
+                ->forOids(Control::OID_SYNC_REQUEST),
+        );
+
+        return $options;
     }
 
     private function connectionLentNext(): PDO

@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Server\Config\Stored\Access;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 
 use function array_map;
 use function array_merge;
@@ -103,7 +102,7 @@ readonly class PresetScope
                 $this->modifying(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME),
                 ...self::seeing([PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME]),
             ],
-            AccessPreset::PasswordPolicyStateAccess => self::seeing(RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES),
+            AccessPreset::PasswordPolicyStateAccess => self::seeing(PasswordPolicyOid::STATE_ATTRIBUTES),
         };
     }
 

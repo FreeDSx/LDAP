@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * An empty $attributes list matches all attributes.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -82,8 +82,6 @@ final readonly class AttributeRule implements AclRuleInterface
     }
 
     /**
-     * @internal
-     *
      * @return list<string>
      */
     public function getExceptAttributes(): array

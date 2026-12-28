@@ -258,5 +258,24 @@ final class PasswordPolicyOid
      */
     public const PERMANENT_LOCK_SENTINEL = '000001010000Z';
 
+    /**
+     * The confidential attributes that hold the password policy state of an account.
+     *
+     * @var list<string>
+     */
+    public const STATE_ATTRIBUTES = [
+        self::NAME_PWD_CHANGED_TIME,
+        self::NAME_PWD_ACCOUNT_LOCKED_TIME,
+        self::NAME_PWD_ACCOUNT_UNLOCKED_TIME,
+        self::NAME_PWD_FAILURE_TIME,
+        self::NAME_PWD_GRACE_USE_TIME,
+        self::NAME_PWD_START_TIME,
+        self::NAME_PWD_END_TIME,
+        self::NAME_PWD_LAST_SUCCESS,
+        self::NAME_PWD_RESET,
+        self::NAME_PWD_POLICY_SUBENTRY,
+        self::NAME_FREEDSX_PASSWORD_POLICY,
+    ];
+
     private function __construct() {}
 }

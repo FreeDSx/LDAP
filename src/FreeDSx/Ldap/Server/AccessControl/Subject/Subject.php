@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Subject;
 
-use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
@@ -130,16 +129,6 @@ final class Subject
             $memberAttribute,
             $cacheTtl,
         );
-    }
-
-    /**
-     * Delegates subject matching to a user-supplied closure.
-     *
-     * @param Closure(mixed, mixed): bool $callback
-     */
-    public static function callback(Closure $callback): SubjectMatcherInterface
-    {
-        return new CallbackSubjectMatcher($callback);
     }
 
     /**

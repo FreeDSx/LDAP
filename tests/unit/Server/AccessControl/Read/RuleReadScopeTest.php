@@ -28,7 +28,7 @@ use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Server\AccessControl\UndecidableSubjectMatcher;
 
 final class RuleReadScopeTest extends TestCase
 {
@@ -227,7 +227,7 @@ final class RuleReadScopeTest extends TestCase
     public function test_a_subject_that_cannot_be_decided_on_a_deny_withholds_the_attribute(): void
     {
         $scope = $this->policy(AttributeRule::deny(
-            Subject::callback(static fn(): bool => throw new RuntimeException('undecidable')),
+            new UndecidableSubjectMatcher(),
             Target::any(),
             'mail',
         )->forRead())->readScope($this->user);

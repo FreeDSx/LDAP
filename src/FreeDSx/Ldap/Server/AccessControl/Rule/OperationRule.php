@@ -28,7 +28,7 @@ use function in_array;
  *
  * An empty $operations list matches all operation types.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -71,8 +71,6 @@ final readonly class OperationRule implements OperationRuleInterface
     }
 
     /**
-     * @internal
-     *
      * @return list<string>
      */
     public function getExceptAttributes(): array

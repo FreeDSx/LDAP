@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -227,7 +228,7 @@ final class ServerSubschemaHandlerTest extends TestCase
     private function responder(): GeneratedEntryResponder
     {
         return new GeneratedEntryResponder(
-            new RuleBasedAccessControl(),
+            new RuleBasedAccessControl(BuiltInRules::all()),
             $this->fromContainer(
                 FilterEvaluatorInterface::class,
                 options: $this->options,

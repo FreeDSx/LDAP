@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\EventLoop\EventLoop;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
@@ -26,6 +27,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\AccessControl\SlowlyHidingPolicyFactory;
 use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\FailingBindSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\FaultFileTask;
@@ -33,7 +35,7 @@ use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
 use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
 /**
- * Forks, accepts, binds, background tasks and writes that fail or stall on cue, swapped into the server's container.
+ * Forks, accepts, binds, tasks, writes and searches that fail or stall on cue, swapped into the server's container.
  */
 final class FaultOptionGroup implements OptionGroupInterface
 {
@@ -83,6 +85,13 @@ final class FaultOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Hold each storage write before it runs while this file exists',
                 '',
+            )
+            ->addOption(
+                'slow-hidden-entries',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Withhold the generated entries from searches, taking this many milliseconds over each one',
+                '0',
             );
     }
 
@@ -174,6 +183,14 @@ final class FaultOptionGroup implements OptionGroupInterface
                 $holdWritesWhile,
                 $sleeper,
             );
+        }
+
+        $hidingDelay = $this->getCountOption(
+            $input,
+            'slow-hidden-entries',
+        );
+        if ($hidingDelay > 0) {
+            $instances[AccessPolicyFactory::class] = new SlowlyHidingPolicyFactory($hidingDelay);
         }
 
         return $instances;

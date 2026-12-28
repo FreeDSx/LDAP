@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
@@ -157,7 +157,7 @@ final class AclRuleNamesTest extends TestCase
 
     public function test_a_rule_spelled_another_way_keeps_its_own_name(): void
     {
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->append(
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->prepend(
             AttributeRule::deny(
                 Subject::dn('commonName=user,dc=foo,dc=bar'),
                 new AnyTargetMatcher(),
@@ -306,7 +306,10 @@ final class AclRuleNamesTest extends TestCase
     public function test_a_subject_named_by_several_rules_is_spelled_to_one_shared_matcher(): void
     {
         $admins = Subject::group('commonName=admins,dc=foo,dc=bar');
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(RulePresets::fullAccess($admins)));
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty(
+            operations: [OperationRule::allow($admins)],
+            relocations: [RelocationRule::allow($admins)],
+        ));
 
         self::assertSame(
             $rules->getOperationRules()[0]->getSubject(),
@@ -369,7 +372,7 @@ final class AclRuleNamesTest extends TestCase
     {
         $denied = Subject::dn('cn=other,dc=foo,dc=bar');
         $rules = $this->names(new AccessSettings(['cn=admin,dc=foo,dc=bar']))->canonicalize(
-            AclRules::default()->prepend(ExtendedOperationRule::deny($denied)),
+            BuiltInRules::all()->prepend(ExtendedOperationRule::deny($denied)),
         );
 
         self::assertEquals(
@@ -383,8 +386,9 @@ final class AclRuleNamesTest extends TestCase
 
     public function test_rules_for_the_administrators_are_dropped_while_none_are_stored(): void
     {
-        $rules = $this->subject->canonicalize(AclRules::fromEmpty()->with(
-            RulePresets::fullAccess(Subject::administrators()),
+        $rules = $this->subject->canonicalize(AclRules::fromEmpty(
+            operations: [OperationRule::allow(Subject::administrators())],
+            relocations: [RelocationRule::allow(Subject::administrators())],
         ));
 
         self::assertSame(

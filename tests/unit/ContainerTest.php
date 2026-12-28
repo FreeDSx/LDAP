@@ -45,7 +45,6 @@ use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
@@ -846,12 +845,9 @@ class ContainerTest extends TestCase
         $allowedBefore = self::allowsTheExtendedOperation($accessControl);
 
         $generation = $container->get(ContainerReloadFactory::class)->rebuild(
-            (clone $options)->setAclRules(AclRules::fromEmpty(
-                extendedOps: [ExtendedOperationRule::allow(
-                    Subject::anyone(),
-                    self::EXTENDED_OPERATION_OID,
-                )],
-            )),
+            (clone $options)->setInitialSettings(
+                (new InitialSettings())->setAccess(new AccessSettings(['cn=user,dc=foo,dc=bar'])),
+            ),
             $container->get(ListenerContributorInterface::class)->reloadInstances(),
         );
         $generation->get(ListenerContributorInterface::class)->adopt();

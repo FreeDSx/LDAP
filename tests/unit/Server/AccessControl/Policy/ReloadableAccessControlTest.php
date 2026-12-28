@@ -99,7 +99,7 @@ final class ReloadableAccessControlTest extends TestCase
 
     public function test_the_rule_behind_a_right_comes_from_the_policy_installed_now(): void
     {
-        $this->subject->replace(new RuleBasedAccessControl(AclRules::fromEmpty()->append(
+        $this->subject->replace(new RuleBasedAccessControl(AclRules::fromEmpty()->prepend(
             FilterAccessRule::deny(
                 Subject::anyone(),
                 'mail',

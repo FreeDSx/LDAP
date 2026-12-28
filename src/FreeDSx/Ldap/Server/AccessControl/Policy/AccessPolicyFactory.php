@@ -15,12 +15,11 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\AccessRuleCompiler;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 
 /**
- * Builds the access policy of the stored access settings and the configured rules after them.
+ * Builds the access policy of the stored access settings and the built-in rules after them.
  *
  * @internal
  *
@@ -29,10 +28,9 @@ use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 readonly class AccessPolicyFactory
 {
     /**
-     * @param Schema $schema The schema configured along with the rules, whose names they may use.
+     * @param Schema $schema The schema whose names the rules may use.
      */
     public function make(
-        AclRules $rules,
         Schema $schema,
         AccessSettings $access,
     ): RuleBasedAccessControl {
@@ -44,6 +42,6 @@ readonly class AccessPolicyFactory
 
         $stored = (new AccessRuleCompiler($schema))->compile($access->getRules());
 
-        return new RuleBasedAccessControl($names->canonicalize($rules->prepend(...$stored)));
+        return new RuleBasedAccessControl($names->canonicalize(BuiltInRules::all()->prepend(...$stored)));
     }
 }

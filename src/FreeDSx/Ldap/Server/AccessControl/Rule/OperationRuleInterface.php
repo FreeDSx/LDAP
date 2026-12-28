@@ -19,9 +19,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 /**
  * A rule in the ordered operation-rule list, deciding an operation on an entry, or a Modify of some of its attributes.
  *
- * Implemented by OperationRule and AttributeModifyRule only, as the rule sets accept no other kind of rule.
- *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

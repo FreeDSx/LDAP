@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
@@ -66,22 +65,6 @@ final class AclRuleNameTest extends TestCase
                 $rule->forRead()->getName(),
                 $rule->forWrite()->getName(),
             ],
-        );
-    }
-
-    public function test_a_built_in_rule_names_each_of_the_rules_it_is_made_of(): void
-    {
-        $rules = BuiltInRule::Replicas->naming(
-            OperationRule::allow(Subject::anyone()),
-            RelocationRule::allow(Subject::anyone()),
-        );
-
-        self::assertSame(
-            ['built-in:replicas', 'built-in:replicas'],
-            array_map(
-                static fn(AclRuleInterface $rule): ?string => $rule->getName(),
-                $rules,
-            ),
         );
     }
 

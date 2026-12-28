@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -177,7 +177,7 @@ final class CredentialMemberSetsTest extends TestCase
             'uniqueMember',
         );
         $container->get(ReloadableAccessControl::class)->replace(new RuleBasedAccessControl(
-            AclRules::default()->replaceAdministrators($administrators),
+            BuiltInRules::all()->replaceAdministrators($administrators),
         ));
 
         return $container;

@@ -38,7 +38,6 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\BackendAwareInterface;
 use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
-use FreeDSx\Ldap\Server\AccessControl\Subject\CallbackSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SelfSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
@@ -50,6 +49,7 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\AccessControl\UndecidableSubjectMatcher;
 
 final class RuleBasedAccessControlTest extends TestCase
 {
@@ -649,7 +649,7 @@ final class RuleBasedAccessControlTest extends TestCase
             operations: [OperationRule::allow(new AnySubjectMatcher())],
             attributes: [
                 AttributeRule::deny(
-                    new CallbackSubjectMatcher(static fn(): bool => throw new OperationException('unavailable')),
+                    new UndecidableSubjectMatcher(),
                     new AnyTargetMatcher(),
                     'cn',
                 )->forRead(),
@@ -1178,7 +1178,7 @@ final class RuleBasedAccessControlTest extends TestCase
         $subject = new RuleBasedAccessControl(AclRules::fromEmpty(
             operations: [
                 OperationRule::deny(
-                    new CallbackSubjectMatcher(static fn(): bool => throw new OperationException('unavailable')),
+                    new UndecidableSubjectMatcher(),
                     new AnyTargetMatcher(),
                     OperationType::Search,
                 ),
@@ -1205,7 +1205,7 @@ final class RuleBasedAccessControlTest extends TestCase
         $subject = new RuleBasedAccessControl(AclRules::fromEmpty(
             operations: [
                 OperationRule::allow(
-                    new CallbackSubjectMatcher(static fn(): bool => throw new OperationException('unavailable')),
+                    new UndecidableSubjectMatcher(),
                     new AnyTargetMatcher(),
                     OperationType::Search,
                 ),
@@ -1404,6 +1404,96 @@ final class RuleBasedAccessControlTest extends TestCase
     }
 
     /**
+     * @param list<string> $changed
+     */
+    #[DataProvider('modifyProvider')]
+    public function test_the_first_rule_covering_an_attribute_a_modify_changes_decides_it(
+        AttributeModifyRule $first,
+        OperationRule $second,
+        array $changed,
+        bool $isAllowed,
+    ): void {
+        $subject = new RuleBasedAccessControl(AclRules::fromEmpty(operations: [$first, $second]));
+
+        self::assertSame(
+            $isAllowed,
+            $this->mayModify(
+                $subject,
+                $changed,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{AttributeModifyRule, OperationRule, list<string>, bool}>
+     */
+    public static function modifyProvider(): iterable
+    {
+        $denyTitle = AttributeModifyRule::deny(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            'title',
+        );
+        $undecidable = AttributeModifyRule::deny(
+            new UndecidableSubjectMatcher(),
+            new AnyTargetMatcher(),
+            'title',
+        );
+        $allowTitle = AttributeModifyRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            'title',
+        );
+        $allowModify = OperationRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Modify,
+        );
+        $denyModify = OperationRule::deny(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            OperationType::Modify,
+        );
+
+        yield 'an attribute denied ahead of an allow of the operation' => [
+            $denyTitle,
+            $allowModify,
+            ['description', 'title'],
+            false,
+        ];
+        yield 'an attribute the deny does not name' => [
+            $denyTitle,
+            $allowModify,
+            ['description'],
+            true,
+        ];
+        yield 'an attribute allowed ahead of a deny of the operation' => [
+            $allowTitle,
+            $denyModify,
+            ['title'],
+            true,
+        ];
+        yield 'an attribute the allow leaves to the deny' => [
+            $allowTitle,
+            $denyModify,
+            ['title', 'sn'],
+            false,
+        ];
+        yield 'an attribute denied to a subject that cannot be decided' => [
+            $undecidable,
+            $allowModify,
+            ['title'],
+            false,
+        ];
+        yield 'an attribute a deny for such a subject does not name' => [
+            $undecidable,
+            $allowModify,
+            ['description'],
+            true,
+        ];
+    }
+
+    /**
      * @param Closure(RuleBasedAccessControl, TokenInterface, Dn): void $request
      */
     #[DataProvider('refusedRequestProvider')]
@@ -1414,7 +1504,7 @@ final class RuleBasedAccessControlTest extends TestCase
         self::assertSame(
             'the deny',
             $this->ruleRefusing(
-                AclRules::fromEmpty()->append(
+                AclRules::fromEmpty()->prepend(
                     $deny->named('the deny'),
                     OperationRule::allow(new AnySubjectMatcher())->named('a later rule'),
                 ),
@@ -1432,7 +1522,7 @@ final class RuleBasedAccessControlTest extends TestCase
         Closure $request,
     ): void {
         self::assertNull($this->ruleRefusing(
-            AclRules::fromEmpty()->append($deny),
+            AclRules::fromEmpty()->prepend($deny),
             $request,
         ));
     }
@@ -1511,7 +1601,7 @@ final class RuleBasedAccessControlTest extends TestCase
         EntrylessRight $right,
         string $name,
     ): void {
-        $named = new RuleBasedAccessControl(AclRules::fromEmpty()->append($deny->named('the deny')));
+        $named = new RuleBasedAccessControl(AclRules::fromEmpty()->prepend($deny->named('the deny')));
         $none = new RuleBasedAccessControl(AclRules::fromEmpty());
 
         self::assertSame(
@@ -1703,6 +1793,26 @@ final class RuleBasedAccessControlTest extends TestCase
         }
 
         self::fail('The request should have been refused.');
+    }
+
+    /**
+     * @param list<string> $changed
+     */
+    private function mayModify(
+        RuleBasedAccessControl $subject,
+        array $changed,
+    ): bool {
+        try {
+            $subject->authorizeModify(
+                $this->bindToken,
+                $this->dn,
+                $changed,
+            );
+        } catch (AccessDeniedException) {
+            return false;
+        }
+
+        return true;
     }
 
     private static function readableOrNull(

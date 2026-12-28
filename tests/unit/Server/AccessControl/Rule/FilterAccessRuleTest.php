@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
-use FreeDSx\Ldap\Server\AccessControl\Subject\CallbackSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SelfSubjectMatcher;
 use PHPUnit\Framework\TestCase;
 
@@ -29,16 +28,6 @@ final class FilterAccessRuleTest extends TestCase
 
         FilterAccessRule::deny(
             new SelfSubjectMatcher(),
-            'telephoneNumber',
-        );
-    }
-
-    public function test_a_callback_subject_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        FilterAccessRule::allow(
-            new CallbackSubjectMatcher(static fn(): bool => true),
             'telephoneNumber',
         );
     }

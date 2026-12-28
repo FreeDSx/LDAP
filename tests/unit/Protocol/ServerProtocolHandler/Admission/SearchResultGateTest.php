@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -269,14 +270,13 @@ final class SearchResultGateTest extends TestCase
 
     public function test_an_attribute_neither_returned_nor_read_by_the_filter_is_never_put_to_the_rules(): void
     {
-        $consulted = 0;
+        $subject = $this->createMock(SubjectMatcherInterface::class);
+        $subject
+            ->expects(self::never())
+            ->method('matches');
         $gate = $this->gate(
             $this->allowing(AttributeRule::deny(
-                Subject::callback(static function () use (&$consulted): bool {
-                    $consulted++;
-
-                    return false;
-                }),
+                $subject,
                 Target::any(),
                 'mail',
             )->forRead()),
@@ -285,11 +285,6 @@ final class SearchResultGateTest extends TestCase
 
         $gate->admit($this->person('cn=a,dc=foo,dc=bar'));
         $gate->admit($this->person('cn=b,dc=foo,dc=bar'));
-
-        self::assertSame(
-            0,
-            $consulted,
-        );
     }
 
     public function test_a_decision_only_the_entry_can_make_is_made_for_each_entry(): void

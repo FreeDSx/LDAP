@@ -27,7 +27,6 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -225,7 +224,7 @@ trait DefaultAclTestsTrait
      */
     public static function passwordPolicyStateAttributeProvider(): iterable
     {
-        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+        foreach (PasswordPolicyOid::STATE_ATTRIBUTES as $attribute) {
             yield $attribute => [$attribute];
         }
     }
@@ -235,7 +234,7 @@ trait DefaultAclTestsTrait
      */
     public static function storedPasswordPolicyStateAttributeProvider(): iterable
     {
-        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+        foreach (PasswordPolicyOid::STATE_ATTRIBUTES as $attribute) {
             if ($attribute !== PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY) {
                 yield $attribute => [$attribute];
             }

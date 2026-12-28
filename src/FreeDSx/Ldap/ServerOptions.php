@@ -21,9 +21,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
@@ -53,8 +50,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     private ?BindNameResolverInterface $identityResolver = null;
 
     private ?ExternalCredentialMapperInterface $externalCredentialMapper = null;
-
-    private ?AclRules $aclRules = null;
 
     private ?SearchLimitRules $searchLimitRules = null;
 
@@ -209,19 +204,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function getSchemaValidationMode(): SchemaValidationMode
     {
         return $this->schemaConfig->getValidationMode();
-    }
-
-    public function setAclRules(AclRules $aclRules): self
-    {
-        $this->aclRules = $aclRules;
-
-        return $this;
-    }
-
-    public function getAclRules(): AclRules
-    {
-        return $this->aclRules ??= AclRules::default()
-            ->with(RulePresets::subschemaAccess(Subject::authenticated()));
     }
 
     public function getPasswordConfig(): PasswordConfig
