@@ -83,8 +83,7 @@ rates. A restart starts them over.
 ## Access Control
 
 By default only the [administrators](Access-Control.md#administrators) and the manager can read `cn=monitor`.
-Open it to others with `RulePresets::monitorAccess()`, as shown in
-[Server-Generated Entries](Access-Control.md#server-generated-entries).
+Open it to others with a [stored rule](Access-Control.md#monitoring-and-the-schema).
 
 ## Runner Differences
 

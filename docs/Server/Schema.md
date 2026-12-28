@@ -165,9 +165,8 @@ $server = new LdapServer(new ServerOptions(
 ```
 
 Beyond the server-wide mode, an authorized client can relax validation for a single Add, Modify or ModifyDN with the
-Relax Rules control (logged with `validation_mode: relaxed`). It is ACL-gated. See
-[Control Rules](Access-Control.md#control-rules). The control waives only the rules the draft RFC names for an
-existing entry.
+Relax Rules control (logged with `validation_mode: relaxed`). An [access rule](Access-Control.md#controls) has to allow
+it. The control waives only the rules the draft RFC names for an existing entry.
 
 | Rule                                                                                                                                         | Relax Rules control | `Lenient` |
 |----------------------------------------------------------------------------------------------------------------------------------------------|---------------------|-----------|
@@ -441,8 +440,8 @@ for the member. A sync consumer that filters on or selects a back-link should de
 or run a full refresh.
 
 **Values are not filtered individually.** An identity that cannot see a group entry can still read that group's DN
-from a member's back-link. Withhold the attribute itself where that matters, with an attribute rule or a
-[Filter Rule](Access-Control.md#filter-rules).
+from a member's back-link. [Withhold the attribute](Access-Control.md#withholding-an-attribute) itself where that
+matters.
 
 ## How Many Values an Attribute May Hold
 

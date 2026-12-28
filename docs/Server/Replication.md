@@ -31,17 +31,16 @@ Sync is off by default.
     * [Restoring the Provider](#restoring-the-provider)
     * [Monitoring a Replica](#monitoring-a-replica)
     * [Writes Are Refused](#writes-are-refused)
-    * [Security: Two Gates](#security-two-gates)
+    * [Hiding Entries from a Replica](#hiding-entries-from-a-replica)
     * [Password Policy](#password-policy)
 
 ## Quick Start
 
-Sync needs three things: a provider role, a storage that supports it, and the sync control granted in access control. The
-sync control is privileged, so it is the one access-control addition sync requires. Your normal operation and attribute
-rules are unchanged, and they still have to permit the search over the base being synced.
+Sync needs three things: a provider role, a storage that supports it, and an [access rule](Access-Control.md#controls)
+that allows the sync control.
 
-A FreeDSx [replica](#read-only-replica) bound as its registered node already has the grant under the default rules. The
-grant below is for other consumers.
+A FreeDSx [replica](#read-only-replica) bound as its registered node needs no rule. The one below is for other
+consumers.
 
 A consumer must connect over TLS, StartTLS or a unix socket, or its sync and its bind as a node are refused with
 `confidentialityRequired`. See
@@ -50,23 +49,29 @@ A consumer must connect over TLS, StartTLS or a unix socket, or its sync and its
 ```php
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\ServerOptions;
 
-// The one sync-specific grant: the privileged sync control, for the consumer's account over the base to sync.
-$syncGrant = ControlRule::allow(
-    Subject::dn('cn=consumer,dc=example,dc=com'),
-    Target::subtree('dc=example,dc=com'),
-    Control::OID_SYNC_REQUEST,
-);
+// Lets the consumer's account sync the base.
+$syncRule = AccessRule::allow(
+    'consumer sync',
+    order: 100,
+    rights: [AccessRight::Control],
+)
+    ->to(AccessSubject::user('cn=consumer,dc=example,dc=com'))
+    ->on(AccessTarget::subtree('dc=example,dc=com'))
+    ->forOids(Control::OID_SYNC_REQUEST);
 
-// Add that grant to your directory's AclRules (see the Access Control page for the rest).
-$aclRules = $myAclRules->append($syncGrant);
+$initialSettings = (new InitialSettings())
+    ->setAccess(new AccessSettings(rules: [$syncRule]));
 
 // A database whose storage is visible across connections (see Storage and Runner Requirements below).
 $databaseConfig = DatabaseConfig::forSqlite(
@@ -74,16 +79,17 @@ $databaseConfig = DatabaseConfig::forSqlite(
     ['dc=example,dc=com'],
 );
 
-$options = (new ServerOptions(
+$options = new ServerOptions(
     databaseConfig: $databaseConfig,
     replicationConfig: ReplicationConfig::forProvider(new NodeId('dc1')),
-))
-    ->setAclRules($aclRules);
+    initialSettings: $initialSettings,
+);
 
 $server = new LdapServer($options);
 ```
 
-A consumer can now run a sync against the server.
+A consumer can now run a sync against the server. On a directory that already has rules, add this one as
+[an entry](Configuration.md#stored-access-rules) instead.
 
 ## How It Works
 
@@ -130,9 +136,8 @@ storage is shared across processes.
 
 ## Access Control
 
-The content-sync control (OID `1.3.6.1.4.1.4203.1.9.1.1`) is privileged, so it is denied unless a
-[control rule](Access-Control.md#control-rules) grants it, as shown in the [Quick Start](#quick-start). The identity
-must also be allowed to search the base being synced.
+The content sync control is denied unless an [access rule](Access-Control.md#controls) allows it, as shown in the
+[Quick Start](#quick-start). The identity must also be allowed to search the base being synced.
 
 ### What Is Sent
 
@@ -403,29 +408,21 @@ replica's own [entries in `cn=config`](Configuration.md#directory-stored-configu
 process, `seed()` fails and `applyChanges()` refuses all but those changes, as the next refresh would sweep away
 anything written locally.
 
-### Security: Two Gates
+### Hiding Entries from a Replica
 
-Access control is enforced on each side. [Stored access rules](Configuration.md#stored-access-rules) replicate, and
-rules set in PHP do not:
+A replica holds its clients to the provider's [access rules](Access-Control.md#stored-rules). An entry hidden from
+`anyone` is still copied to it. Only a rule that names nodes applies to a node. To keep part of the directory off a
+replica, deny its node the search before its first sync:
 
-* On the provider, what the node may search bounds what reaches the replica. An entry moved out of it is removed there.
-  Only a rule that names nodes applies to a node. An entry hidden from `Subject::anyone()` still reaches the replica.
-* On the replica, its own rules bound what its clients see. A looser policy there can expose what the provider
-  would not.
-
-Configure and review both. To keep part of the directory from one replica, deny that node the search on the provider:
-
-```php
-use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-
-$aclRules = $myAclRules->prepend(OperationRule::deny(
-    Subject::node('edge1'),
-    Target::subtree('ou=finance,dc=example,dc=com'),
-    OperationType::Search,
-));
+```ldif
+dn: cn=no finance on edge1,cn=access,cn=shared
+objectClass: freeDSxAccessRule
+cn: no finance on edge1
+freeDSxRuleOrder: 100
+freeDSxRuleEffect: deny
+freeDSxSubjectNode: edge1
+freeDSxAccessRight: search
+freeDSxAccessSubtree: ou=finance,dc=example,dc=com
 ```
 
 ### Password Policy
@@ -434,6 +431,4 @@ A replica takes its [default policy](Password-Policy.md#the-default-policy) from
 own initial settings. It applies the provider's lockout, expiry and grace state, and its bind failures and grace logins
 count across the whole cluster. A brute-force attempt spread over several replicas is caught the same as one against a single server.
 
-The default rules grant registered nodes what this and their sync need. Access rules built with `AclRules::fromEmpty()`
-must add it with `RulePresets::replicaGrants()`, after `RulePresets::credentialProtection()`. Keep replicas behind
-connection rate limiting, as cluster-wide lockout is not instantaneous.
+Cluster-wide lockout is not instantaneous. Keep replicas behind connection rate limiting.

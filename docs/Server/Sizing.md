@@ -94,7 +94,7 @@ starts only as many workers as can have 128M each, or more when
 The limit does not count what connections hold outside of PHP's own memory. Leave room for the full amount in the
 [table above](#memory-for-each-connection).
 
-Each connection runs on a 256 KiB stack. Your own code, such as an access rule, can run out if it nests hundreds of
+Each connection runs on a 256 KiB stack. Your own code, such as an authenticator, can run out if it nests hundreds of
 calls through functions like `array_map`. The request is then denied or fails, and the log does not say why. If that
 happens, set a larger size before starting the server:
 

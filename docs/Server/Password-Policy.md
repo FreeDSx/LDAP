@@ -204,8 +204,8 @@ To assign a policy to one user, set `freeDSxPasswordPolicy` on the user entry to
 the policy entry removes the assignment too. A user assigned an entry that is not a policy cannot bind until that is
 corrected. The manager and registered nodes keep policies of their own.
 
-Under the default rules only the administrator can assign a policy, and an identity granted every attribute still
-cannot. To let another identity do it, put an [attribute rule](Access-Control.md#attribute-rules) for it first.
+Only administrators can assign a policy by default. To let others do it, allow them `modify` of `freeDSxPasswordPolicy`
+with a [stored rule](Access-Control.md#stored-rules).
 
 A policy the manager keeps beneath `cn=password policies,cn=shared` is assigned the same way, and the administrator can
 do so without being able to read it. It cannot be deleted while a user is assigned it. To move its users to another
@@ -397,28 +397,8 @@ Setting `pwdAccountLockedTime` to `000001010000Z` disables the account until an 
 change, whether by the user or an administrator, ends a lockout from failed binds but leaves a disabled account
 disabled. Any other time is refused with `constraintViolation`, as only failed binds record one.
 
-Under the default rules only the administrator can write `pwdAccountLockedTime`, and a grant of every attribute such
-as `RulePresets::fullAccess()` does not include it. `pwdFailureTime` stays managed by the server. An
-[idle lockout](#idle-lockout) follows the last successful bind, and an unlock does not lift it.
-
-`RulePresets::accountUnlock()` lets another identity, such as a help desk, lock and unlock the accounts in a target:
-
-```php
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-
-AclRules::default()
-    ->with(RulePresets::accountUnlock(
-        Subject::group('cn=helpdesk,ou=groups,dc=example,dc=com'),
-        Target::subtree('ou=people,dc=example,dc=com'),
-    ));
-```
-
-It also lets that identity read `pwdAccountLockedTime` on any entry, as a grant to read a confidential attribute takes
-no target. A delete needs that read: the server refuses a value-level change to an attribute the identity cannot read
-(see [Value Modification of an Unreadable Attribute](Conformance.md#value-modification-of-an-unreadable-attribute)).
+Only administrators can do this by default. The `accountStatus` [preset](Access-Control.md#presets) lets others, such as
+a help desk, do it too. An unlock does not lift an [idle lockout](#idle-lockout).
 
 ### Failed Bind Delay
 
