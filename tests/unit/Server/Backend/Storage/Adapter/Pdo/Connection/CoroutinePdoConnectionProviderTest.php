@@ -38,33 +38,33 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
 
     public function test_it_notifies_listeners_when_the_coroutine_ends(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
 
         $opened = null;
-        run(function () use (&$opened, &$released): void {
+        run(function () use (&$opened, &$closed): void {
             $opened = $this->subject->get();
 
             self::assertSame(
                 [],
-                $released,
+                $closed,
                 'The connection is still in use while the coroutine runs.',
             );
         });
 
         self::assertSame(
             [$opened],
-            $released,
+            $closed,
         );
     }
 
     public function test_a_discarded_connection_is_replaced_on_its_next_use_in_the_coroutine(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
 
         $first = null;
@@ -81,7 +81,7 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
         );
         self::assertSame(
             [$first, $next],
-            $released,
+            $closed,
         );
     }
 
@@ -122,15 +122,15 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
         );
     }
 
-    public function test_a_read_apart_uses_a_connection_released_after_it(): void
+    public function test_a_read_apart_uses_a_connection_closed_after_it(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
         $result = [];
 
-        run(function () use (&$result, &$released): void {
+        run(function () use (&$result, &$closed): void {
             $held = $this->subject->get();
             $this->subject->txState()->depth = 1;
             [$apart, $depth] = $this->subject->apart(fn(): array => [
@@ -140,7 +140,7 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
             $result = [
                 $apart === $held,
                 $depth,
-                $released === [$apart],
+                $closed === [$apart],
                 $this->subject->get() === $held,
                 $this->subject->txState()->depth,
             ];
@@ -155,16 +155,16 @@ final class CoroutinePdoConnectionProviderTest extends TestCase
 
     public function test_it_notifies_nothing_when_no_connection_was_opened(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
 
         run(static fn() => null);
 
         self::assertSame(
             [],
-            $released,
+            $closed,
         );
     }
 }

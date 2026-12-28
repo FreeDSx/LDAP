@@ -43,7 +43,7 @@ final class WatchedStreamLimitAdvisoryTest extends TestCase
                     ConcurrencyLimitReason::WatchedStreamLimit,
                     [
                         'watched_stream_limit' => 1_024,
-                        'max_connections' => 320,
+                        'max_connections' => 960,
                     ],
                 ),
             ],
@@ -55,7 +55,7 @@ final class WatchedStreamLimitAdvisoryTest extends TestCase
     {
         self::assertSame(
             [],
-            $this->advisoryFor(320)->warnings(),
+            $this->advisoryFor(960)->warnings(),
         );
     }
 
@@ -74,10 +74,7 @@ final class WatchedStreamLimitAdvisoryTest extends TestCase
     {
         return new WatchedStreamLimitAdvisory(
             (new NetworkConfig())->setMaxConnections($maxConnections),
-            new ConnectionCeiling(
-                1_024,
-                3,
-            ),
+            new ConnectionCeiling(1_024),
         );
     }
 }

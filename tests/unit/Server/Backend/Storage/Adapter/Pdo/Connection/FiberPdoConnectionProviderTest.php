@@ -16,9 +16,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use Fiber;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\FiberPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionPool;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 
 final class FiberPdoConnectionProviderTest extends TestCase
 {
@@ -31,7 +34,7 @@ final class FiberPdoConnectionProviderTest extends TestCase
     /**
      * @var list<PDO>
      */
-    private array $released = [];
+    private array $closed = [];
 
     private FiberPdoConnectionProvider $subject;
 
@@ -41,12 +44,15 @@ final class FiberPdoConnectionProviderTest extends TestCase
         $this->tasks = new EventLoopTaskSpawner($this->loop);
         $this->initial = new PDO('sqlite::memory:');
         $this->subject = new FiberPdoConnectionProvider(
-            $this->initial,
-            static fn(): PDO => new PDO('sqlite::memory:'),
+            new SharedPdoConnectionProvider($this->initial),
+            new PdoConnectionPool(
+                static fn(): PDO => new PDO('sqlite::memory:'),
+                FrozenClock::fromString('2026-01-01 00:00:00'),
+            ),
             $this->tasks,
         );
-        $this->subject->onConnectionReleased(function (PDO $pdo): void {
-            $this->released[] = $pdo;
+        $this->subject->onConnectionClosed(function (PDO $pdo): void {
+            $this->closed[] = $pdo;
         });
     }
 
@@ -102,50 +108,98 @@ final class FiberPdoConnectionProviderTest extends TestCase
         );
     }
 
-    public function test_a_connection_is_released_once_its_task_ends(): void
+    public function test_a_released_connection_serves_the_next_task_that_asks(): void
     {
-        $opened = null;
-        $releasedBefore = null;
+        $connections = [];
 
-        $this->tasks->runLoop(function () use (&$opened, &$releasedBefore): void {
-            $opened = $this->subject->get();
-            $releasedBefore = $this->released;
-        });
-
-        self::assertSame(
-            [[], [$opened]],
-            [$releasedBefore, $this->released],
-        );
-    }
-
-    public function test_a_task_using_no_connection_releases_none(): void
-    {
-        $this->tasks->runLoop(static function (): void {});
-
-        self::assertSame(
-            [],
-            $this->released,
-        );
-    }
-
-    public function test_a_listener_added_later_hears_of_the_connections_already_open(): void
-    {
-        $heard = [];
-
-        $this->tasks->runLoop(function () use (&$heard): void {
-            $this->subject->get();
-            $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$heard): void {
-                $heard[] = $pdo;
+        $this->tasks->runLoop(function () use (&$connections): void {
+            $this->tasks->spawn(function () use (&$connections): void {
+                $connections[] = $this->subject->get();
+                $this->subject->release();
+                $this->loop->sleep(0.001);
+            });
+            $this->tasks->spawn(function () use (&$connections): void {
+                $connections[] = $this->subject->get();
             });
         });
 
-        self::assertSame(
-            $this->released,
-            $heard,
-        );
         self::assertCount(
-            1,
-            $heard,
+            2,
+            $connections,
+        );
+        self::assertSame(
+            $connections[0],
+            $connections[1],
+        );
+    }
+
+    public function test_a_task_that_released_its_connection_does_not_share_the_next_one(): void
+    {
+        $connections = [];
+
+        $this->tasks->runLoop(function () use (&$connections): void {
+            $this->subject->get();
+            $this->subject->release();
+            $this->subject->release();
+            $connections[] = $this->subject->get();
+            $this->tasks->spawn(function () use (&$connections): void {
+                $connections[] = $this->subject->get();
+            });
+            $this->loop->sleep(0.0);
+        });
+
+        self::assertCount(
+            2,
+            $connections,
+        );
+        self::assertNotSame(
+            $connections[0],
+            $connections[1],
+        );
+    }
+
+    public function test_the_connection_of_a_task_that_ended_serves_the_next(): void
+    {
+        $connections = [];
+        $use = function () use (&$connections): void {
+            $connections[] = $this->subject->get();
+        };
+
+        $this->tasks->runLoop($use);
+        $this->tasks->runLoop($use);
+
+        self::assertSame(
+            $connections[0],
+            $connections[1],
+        );
+        self::assertSame(
+            [],
+            $this->closed,
+        );
+    }
+
+    public function test_a_transaction_open_as_its_task_ends_closes_the_connection(): void
+    {
+        $opened = null;
+
+        $this->tasks->runLoop(function () use (&$opened): void {
+            $opened = $this->subject->get();
+            $this->subject->txState()->depth = 1;
+        });
+
+        self::assertSame(
+            [$opened],
+            $this->closed,
+        );
+    }
+
+    public function test_a_release_outside_of_a_task_keeps_the_initial_connection(): void
+    {
+        $this->subject->release();
+
+        self::assertSame(
+            $this->initial,
+            $this->subject->get(),
         );
     }
 
@@ -165,8 +219,8 @@ final class FiberPdoConnectionProviderTest extends TestCase
             $next,
         );
         self::assertSame(
-            [$first, $next],
-            $this->released,
+            [$first],
+            $this->closed,
         );
     }
 

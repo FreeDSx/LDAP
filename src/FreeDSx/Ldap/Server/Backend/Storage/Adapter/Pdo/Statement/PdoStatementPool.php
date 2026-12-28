@@ -49,7 +49,7 @@ final class PdoStatementPool
         private readonly StatementPauseInterface $pause = new NoStatementPause(),
     ) {
         // Make sure we clean-up cached statements when the provider closes the connection.
-        $provider->onConnectionReleased($this->forget(...));
+        $provider->onConnectionClosed($this->forget(...));
     }
 
     /**

@@ -166,6 +166,18 @@ final class RoutingPdoConnectionProviderTest extends TestCase
         );
     }
 
+    public function test_a_caller_outside_the_writer_releases_the_reads_connection(): void
+    {
+        $this->reads
+            ->expects(self::once())
+            ->method('release');
+        $this->writes
+            ->expects(self::never())
+            ->method('release');
+
+        $this->subject->release();
+    }
+
     public function test_reset_resets_both_connections(): void
     {
         $this->reads
@@ -184,13 +196,13 @@ final class RoutingPdoConnectionProviderTest extends TestCase
 
         $this->reads
             ->expects(self::once())
-            ->method('onConnectionReleased')
+            ->method('onConnectionClosed')
             ->with($listener);
         $this->writes
             ->expects(self::once())
-            ->method('onConnectionReleased')
+            ->method('onConnectionClosed')
             ->with($listener);
 
-        $this->subject->onConnectionReleased($listener);
+        $this->subject->onConnectionClosed($listener);
     }
 }

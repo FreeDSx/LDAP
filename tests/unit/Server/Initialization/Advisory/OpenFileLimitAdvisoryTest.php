@@ -80,11 +80,8 @@ final class OpenFileLimitAdvisoryTest extends TestCase
         self::assertSame(
             [],
             $this->advisoryFor(
-                new OpenFileLimit(1_024),
-                new ConnectionCeiling(
-                    1_024,
-                    2,
-                ),
+                new OpenFileLimit(1_984),
+                new ConnectionCeiling(1_024),
             )->warnings(),
         );
     }

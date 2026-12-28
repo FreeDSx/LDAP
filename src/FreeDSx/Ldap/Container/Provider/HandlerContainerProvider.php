@@ -55,6 +55,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionReleasingSleeper;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkReach\LinkReachInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\AliasResolver;
@@ -77,7 +78,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -432,7 +432,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 changes: $changes,
                 checkpoints: $checkpoints,
                 poll: new PollInterval(
-                    $container->get(SleeperInterface::class),
+                    $container->get(ConnectionReleasingSleeper::class),
                     $settings->replication->getPollInterval(),
                 ),
                 bases: $container->get(SyncBaseLocator::class),

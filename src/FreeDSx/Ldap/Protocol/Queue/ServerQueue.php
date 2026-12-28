@@ -29,6 +29,8 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\LdapQueue;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseInterceptor;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\NoConnectionLease;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\TrafficObservation;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
@@ -109,6 +111,7 @@ class ServerQueue extends LdapQueue implements ConnectionControl
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
         private readonly ReadAheadBuffer $readAhead = new ReadAheadBuffer(),
         private readonly DecodeAllocation $decodeAllocation = new DecodeAllocation(),
+        private readonly ConnectionLeaseInterface $storageConnection = new NoConnectionLease(),
     ) {
         parent::__construct(
             $socket,
@@ -128,7 +131,13 @@ class ServerQueue extends LdapQueue implements ConnectionControl
             ? $this->readAhead->take()
             : null;
 
-        return $pending ?? $this->readRequest($id);
+        if ($pending !== null) {
+            return $pending;
+        }
+        // Release the storage connection for now as the client may just sit idle.
+        $this->storageConnection->release();
+
+        return $this->readRequest($id);
     }
 
     /**
@@ -260,6 +269,8 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     {
         $this->arrival->arrived();
         $this->readAhead->clear();
+        // The handshake waits for the client too.
+        $this->storageConnection->release();
         parent::encrypt();
 
         return $this;

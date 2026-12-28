@@ -59,6 +59,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
@@ -1378,6 +1379,58 @@ final class ServerQueueTest extends TestCase
         $queue->getMessage();
     }
 
+    public function test_the_storage_connection_is_released_before_waiting_for_a_request(): void
+    {
+        $log = new CallLog();
+        $queue = $this->queueLogging(
+            $log,
+            [self::encodedDelete(5)],
+        );
+
+        $queue->getMessage();
+
+        self::assertSame(
+            ['release', 'read'],
+            $log->entries,
+        );
+    }
+
+    public function test_the_storage_connection_is_kept_when_a_request_already_waits(): void
+    {
+        $log = new CallLog();
+        $queue = $this->queueLogging(
+            $log,
+            [],
+        );
+        $queue->requeue(new LdapMessageRequest(
+            6,
+            new UnbindRequest(),
+        ));
+
+        $queue->getMessage();
+
+        self::assertSame(
+            [],
+            $log->entries,
+        );
+    }
+
+    public function test_the_storage_connection_is_released_before_the_tls_handshake(): void
+    {
+        $log = new CallLog();
+        $queue = $this->queueLogging(
+            $log,
+            [],
+        );
+
+        $queue->encrypt();
+
+        self::assertSame(
+            ['release', 'handshake'],
+            $log->entries,
+        );
+    }
+
     public function test_a_request_read_ahead_and_discarded_by_the_upgrade_releases_what_it_held(): void
     {
         $queue = $this->queueReading(
@@ -1983,6 +2036,42 @@ final class ServerQueueTest extends TestCase
             ),
             new LdapEncoder(),
             decodeAllocation: new DecodeAllocation($heap),
+        );
+    }
+
+    /**
+     * @param list<string> $chunks
+     */
+    private function queueLogging(
+        CallLog $log,
+        array $chunks,
+    ): ServerQueue {
+        $socket = $this->createMock(Socket::class);
+        $socket
+            ->method('read')
+            ->willReturnCallback(static function () use ($log, &$chunks): string|false {
+                $log->record('read');
+
+                return array_shift($chunks) ?? false;
+            });
+        $socket
+            ->method('encrypt')
+            ->willReturnCallback(static function () use ($log, $socket): Socket {
+                $log->record('handshake');
+
+                return $socket;
+            });
+        $storageConnection = $this->createMock(ConnectionLeaseInterface::class);
+        $storageConnection
+            ->method('release')
+            ->willReturnCallback(static fn() => $log->record('release'));
+
+        return new ServerQueue(
+            $socket,
+            $this->messageDecoder,
+            $this->arrival(),
+            new LdapEncoder(),
+            storageConnection: $storageConnection,
         );
     }
 

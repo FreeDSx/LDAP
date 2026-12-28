@@ -145,7 +145,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ConnectionCeiling::class => static fn(Container $c): ConnectionCeiling => new ConnectionCeiling(
                 $c->get(SocketRuntimeInterface::class)->watchableStreams(),
-                $c->get(ListenerContributorInterface::class)->descriptorsPerClient(),
             ),
             RuntimeInterface::class => $this->makeRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
@@ -272,7 +271,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
             RunnerMode::Swoole => new SwooleStorageRuntime(),
-            RunnerMode::Fiber => new FiberStorageRuntime($container->get(EventLoopTaskSpawner::class)),
+            RunnerMode::Fiber => new FiberStorageRuntime(
+                $container->get(EventLoopTaskSpawner::class),
+                $container->get(ClockInterface::class),
+            ),
         };
     }
 

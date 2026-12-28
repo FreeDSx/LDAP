@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -37,6 +38,7 @@ readonly class PdoConnection implements
     TransactionalWriteInterface,
     TransactionListenersInterface,
     CommittedReadsInterface,
+    ConnectionLeaseInterface,
     ResettableInterface
 {
     /**
@@ -123,6 +125,11 @@ readonly class PdoConnection implements
     public function committed(Closure $read): mixed
     {
         return $this->provider->apart($read);
+    }
+
+    public function release(): void
+    {
+        $this->provider->release();
     }
 
     /**

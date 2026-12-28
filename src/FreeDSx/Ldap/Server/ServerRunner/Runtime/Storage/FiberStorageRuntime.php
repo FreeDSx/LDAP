@@ -15,13 +15,16 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
 use Closure;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\FiberPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
@@ -35,15 +38,24 @@ use PDO;
  */
 class FiberStorageRuntime implements StorageRuntimeInterface
 {
-    public function __construct(private readonly EventLoopTaskSpawner $tasks) {}
+    public function __construct(
+        private readonly EventLoopTaskSpawner $tasks,
+        private readonly ClockInterface $clock,
+    ) {}
 
     public function readConnections(
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface {
         return new FiberPdoConnectionProvider(
-            $initial,
-            $open,
+            new SharedPdoConnectionProvider(
+                $initial,
+                $open,
+            ),
+            new PdoConnectionPool(
+                $open,
+                $this->clock,
+            ),
             $this->tasks,
         );
     }
@@ -61,6 +73,6 @@ class FiberStorageRuntime implements StorageRuntimeInterface
 
     public function checks(ServerOptions $options): ConfigurationChecks
     {
-        return new ConfigurationChecks([new ConnectionPerClientStorageRequirement($options)]);
+        return new ConfigurationChecks([new SeveralConnectionsStorageRequirement($options)]);
     }
 }

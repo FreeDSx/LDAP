@@ -75,11 +75,11 @@ final class SharedPdoConnectionProviderTest extends TestCase
         );
     }
 
-    public function test_replacing_a_discarded_connection_releases_it_and_starts_a_fresh_transaction_state(): void
+    public function test_replacing_a_discarded_connection_closes_it_and_starts_a_fresh_transaction_state(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
 
         $this->subject->discard();
@@ -87,16 +87,16 @@ final class SharedPdoConnectionProviderTest extends TestCase
 
         self::assertSame(
             [$this->first],
-            $released,
+            $closed,
         );
         self::assertFalse($this->subject->txState()->lost);
     }
 
-    public function test_a_read_apart_uses_a_connection_and_transaction_state_released_after_it(): void
+    public function test_a_read_apart_uses_a_connection_and_transaction_state_closed_after_it(): void
     {
-        $released = [];
-        $this->subject->onConnectionReleased(static function (PDO $pdo) use (&$released): void {
-            $released[] = $pdo;
+        $closed = [];
+        $this->subject->onConnectionClosed(static function (PDO $pdo) use (&$closed): void {
+            $closed[] = $pdo;
         });
         $this->subject->txState()->depth = 1;
 
@@ -114,7 +114,7 @@ final class SharedPdoConnectionProviderTest extends TestCase
             ],
             [
                 $during,
-                $released,
+                $closed,
                 $this->subject->get(),
                 $this->subject->txState()->depth,
             ],

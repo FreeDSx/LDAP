@@ -18,8 +18,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\FiberStorageRuntime;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -30,15 +31,18 @@ final class FiberStorageRuntimeTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new FiberStorageRuntime(new EventLoopTaskSpawner(EventLoop::create()));
+        $this->subject = new FiberStorageRuntime(
+            new EventLoopTaskSpawner(EventLoop::create()),
+            new SystemClock(),
+        );
     }
 
-    public function test_it_requires_storage_each_client_can_open(): void
+    public function test_it_requires_storage_that_several_connections_can_open(): void
     {
         $options = TestServerOptions::defaults();
 
         self::assertEquals(
-            new ConfigurationChecks([new ConnectionPerClientStorageRequirement($options)]),
+            new ConfigurationChecks([new SeveralConnectionsStorageRequirement($options)]),
             $this->subject->checks($options),
         );
     }

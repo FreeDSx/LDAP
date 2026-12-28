@@ -21,13 +21,13 @@ use FreeDSx\Ldap\ServerOptions;
 use function sprintf;
 
 /**
- * An in-memory SQLite database belongs to one connection, and a runner whose clients share a process opens one for each.
+ * An in-memory SQLite database belongs to one connection, and a runner whose clients share a process opens several.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ConnectionPerClientStorageRequirement implements RequirementInterface
+readonly class SeveralConnectionsStorageRequirement implements RequirementInterface
 {
     public function __construct(private ServerOptions $options) {}
 
@@ -40,7 +40,7 @@ readonly class ConnectionPerClientStorageRequirement implements RequirementInter
         }
 
         throw new RuntimeException(sprintf(
-            'The %s runner opens a connection for each client, so an in-memory SQLite database is not supported.',
+            'The %s runner opens several database connections, so an in-memory SQLite database is not supported.',
             $this->options->getRunnerConfig()->getMode()->name,
         ));
     }

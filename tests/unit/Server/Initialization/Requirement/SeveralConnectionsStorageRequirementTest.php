@@ -17,22 +17,22 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
-final class ConnectionPerClientStorageRequirementTest extends TestCase
+final class SeveralConnectionsStorageRequirementTest extends TestCase
 {
     private ServerOptions $options;
 
-    private ConnectionPerClientStorageRequirement $subject;
+    private SeveralConnectionsStorageRequirement $subject;
 
     protected function setUp(): void
     {
         $this->options = TestServerOptions::sqlite();
-        $this->subject = new ConnectionPerClientStorageRequirement($this->options);
+        $this->subject = new SeveralConnectionsStorageRequirement($this->options);
     }
 
     /**
@@ -41,8 +41,8 @@ final class ConnectionPerClientStorageRequirementTest extends TestCase
     public static function runnerProvider(): array
     {
         return [
-            'swoole' => [RunnerConfig::forSwoole(1), 'The Swoole runner opens a connection for each client'],
-            'fiber' => [RunnerConfig::forFiber(), 'The Fiber runner opens a connection for each client'],
+            'swoole' => [RunnerConfig::forSwoole(1), 'The Swoole runner opens several database connections'],
+            'fiber' => [RunnerConfig::forFiber(), 'The Fiber runner opens several database connections'],
         ];
     }
 

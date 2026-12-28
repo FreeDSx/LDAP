@@ -28,11 +28,11 @@ interface PdoConnectionProviderInterface
     public function txState(): PdoTxState;
 
     /**
-     * Registers a listener notified as a connection leaves scope.
+     * Registers a listener notified as a connection is closed.
      *
      * @param Closure(PDO): void $listener
      */
-    public function onConnectionReleased(Closure $listener): void;
+    public function onConnectionClosed(Closure $listener): void;
 
     /**
      * Discard any cached connection and transaction state a new connection can replace.
@@ -52,4 +52,9 @@ interface PdoConnectionProviderInterface
      * @return TResult
      */
     public function apart(Closure $read): mixed;
+
+    /**
+     * Leaves the connection to other callers until this one next asks for one.
+     */
+    public function release(): void;
 }
