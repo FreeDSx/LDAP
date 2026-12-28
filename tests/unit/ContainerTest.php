@@ -1118,10 +1118,10 @@ class ContainerTest extends TestCase
 
     public function test_the_first_configuration_served_warns_of_a_confidentiality_requirement_it_cannot_satisfy(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $logger = new RecordingLogger();
-        $options = TestServerOptions::defaults()->setLogger($logger);
+        $options = TestServerOptions::defaults()
+            ->setLogger($logger)
+            ->setRunnerConfig(RunnerConfig::forFiber());
         $options->getInitialSettings()->setAuth(new AuthSettings(
             requireConfidentiality: ConfidentialityRequirement::CredentialBind,
         ));
@@ -1195,49 +1195,37 @@ class ContainerTest extends TestCase
 
     public function test_a_manager_password_under_an_unsalted_scheme_is_refused(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
-        $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())
-                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('{SHA}aGFzaA==')),
-        );
-
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage(
             'The manager password must be an {ARGON2} argon2id, {BCRYPT} or {CRYPT} hash at the minimum hash cost',
         );
 
-        $container->get(ServerInitialization::class)->start();
+        $this->startOnFiber(
+            TestServerOptions::forStorage($this->sharedStorage())
+                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('{SHA}aGFzaA==')),
+        );
     }
 
     public function test_a_cleartext_manager_password_is_refused(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
-        $container = $this->containerFor(
-            TestServerOptions::forStorage($this->sharedStorage())
-                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('a-cleartext-secret')),
-        );
-
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The manager password must be given hashed, under a one-way {SCHEME} prefix.');
 
-        $container->get(ServerInitialization::class)->start();
+        $this->startOnFiber(
+            TestServerOptions::forStorage($this->sharedStorage())
+                ->setInitialSettings(TestServerOptions::withoutPolicy()->setManagerPassword('a-cleartext-secret')),
+        );
     }
 
     public function test_a_naming_context_spelling_a_reserved_name_with_a_type_alias_is_refused_at_startup(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
-        $container = $this->containerFor(new ServerOptions(new DatabaseConfig(
-            $this->sharedStorage(),
-            ['commonName=config'],
-        )));
-
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The naming context "commonName=config" overlaps the server\'s own "cn=config".');
 
-        $container->get(ServerInitialization::class)->start();
+        $this->startOnFiber(new ServerOptions(new DatabaseConfig(
+            $this->sharedStorage(),
+            ['commonName=config'],
+        )));
     }
 
     public function test_a_replica_syncing_part_of_a_declared_naming_context_is_refused_at_startup(): void
@@ -1273,13 +1261,11 @@ class ContainerTest extends TestCase
 
     public function test_starting_with_cleartext_password_storage_warns(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $logger = new RecordingLogger();
         $options = TestServerOptions::forStorage($this->sharedStorage())->setLogger($logger);
         $options->getPasswordConfig()->setStorage(PasswordStorage::clear());
 
-        $this->containerFor($options)->get(ServerInitialization::class)->start();
+        $this->startOnFiber($options);
 
         self::assertContains(
             ServerEvent::CleartextPasswordStorage->value,
@@ -1289,13 +1275,11 @@ class ContainerTest extends TestCase
 
     public function test_starting_with_a_scheme_below_the_credential_minimum_warns(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $logger = new RecordingLogger();
         $options = TestServerOptions::forStorage($this->sharedStorage())->setLogger($logger);
         $options->getPasswordConfig()->setStorage(PasswordStorage::bcrypt(4));
 
-        $this->containerFor($options)->get(ServerInitialization::class)->start();
+        $this->startOnFiber($options);
 
         self::assertContains(
             ConfigRefusesCredentialsReason::HashBelowFloor->value,
@@ -1308,16 +1292,12 @@ class ContainerTest extends TestCase
 
     public function test_a_manager_password_under_a_supported_scheme_is_accepted(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
-        $container = $this->containerFor(
+        $container = $this->startOnFiber(
             TestServerOptions::forStorage($this->sharedStorage())
                 ->setInitialSettings(
                     TestServerOptions::withoutPolicy()->setManagerPassword(AuthOptionGroup::managerPassword()),
                 ),
         );
-
-        $container->get(ServerInitialization::class)->start();
 
         self::assertInstanceOf(
             ServerProtocolFactory::class,
@@ -1327,15 +1307,14 @@ class ContainerTest extends TestCase
 
     public function test_starting_builds_the_servers_own_configuration_tree(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $database = ThrowawaySqliteDatabase::create();
-        $container = $this->containerFor(TestServerOptions::forStorage($database->config()));
 
         try {
-            $container->get(ServerInitialization::class)->start();
-
-            self::assertTrue($container->get(ReadEntryInterface::class)->exists(ConfigDn::Root->dn()));
+            self::assertTrue(
+                $this->startOnFiber(TestServerOptions::forStorage($database->config()))
+                    ->get(ReadEntryInterface::class)
+                    ->exists(ConfigDn::Root->dn()),
+            );
         } finally {
             $database->drop();
         }
@@ -1343,8 +1322,6 @@ class ContainerTest extends TestCase
 
     public function test_starting_with_entries_under_a_context_no_longer_declared_is_refused(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $database = ThrowawaySqliteDatabase::create();
         KeyedNamingContexts::in(Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
             $database->path,
@@ -1359,10 +1336,6 @@ class ContainerTest extends TestCase
                 'x',
             ),
         )));
-        $narrowed = Container::forServer(new ServerOptions(DatabaseConfig::forSqlite(
-            $database->path,
-            ['dc=example,dc=com'],
-        )));
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage(
@@ -1370,7 +1343,10 @@ class ContainerTest extends TestCase
         );
 
         try {
-            $narrowed->get(ServerInitialization::class)->start();
+            $this->startOnFiber(new ServerOptions(DatabaseConfig::forSqlite(
+                $database->path,
+                ['dc=example,dc=com'],
+            )));
         } finally {
             $database->drop();
         }
@@ -2566,6 +2542,17 @@ class ContainerTest extends TestCase
                 ),
             ],
         );
+    }
+
+    /**
+     * Starts on the one runner every platform has.
+     */
+    private function startOnFiber(ServerOptions $options): Container
+    {
+        $container = $this->containerFor($options->setRunnerConfig(RunnerConfig::forFiber()));
+        $container->get(ServerInitialization::class)->start();
+
+        return $container;
     }
 
     private function openConnectionScope(Container $container): Container

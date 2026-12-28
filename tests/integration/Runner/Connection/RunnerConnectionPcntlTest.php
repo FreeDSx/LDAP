@@ -13,4 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Connection;
 
-final class RunnerConnectionPcntlTest extends RunnerConnectionTestCase {}
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+
+final class RunnerConnectionPcntlTest extends RunnerConnectionTestCase
+{
+    use PcntlRunnerTrait;
+}

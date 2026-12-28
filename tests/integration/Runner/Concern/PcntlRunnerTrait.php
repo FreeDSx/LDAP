@@ -13,13 +13,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use function extension_loaded;
+
 /**
- * For a suite whose runner needs neither an extension nor a certain operating system.
+ * For a suite whose server needs process control.
  */
-trait AnyPlatformRunnerTrait
+trait PcntlRunnerTrait
 {
     protected static function isRunnerAvailable(): bool
     {
-        return true;
+        return extension_loaded('pcntl')
+            && extension_loaded('posix');
     }
 }

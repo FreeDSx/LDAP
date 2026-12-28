@@ -22,15 +22,12 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
-use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function is_string;
 
 final class EntryUuidRdnTest extends TestCase
 {
-    use RequiresOperatingSystemTrait;
-
     private const NAMED_DN = 'cn=named,dc=foo,dc=bar';
 
     private ThrowawaySqliteDatabase $database;
@@ -43,8 +40,6 @@ final class EntryUuidRdnTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->requireUnix('Windows cannot delete the SQLite files the in-process server still holds open.');
-
         $this->database = ThrowawaySqliteDatabase::create();
 
         $options = TestServerOptions::defaults()
@@ -71,10 +66,12 @@ final class EntryUuidRdnTest extends TestCase
 
     protected function tearDown(): void
     {
-        // Teardown still runs when setUp skipped before making a database.
-        if (isset($this->database)) {
-            $this->database->drop();
-        }
+        // Windows cannot delete a database that is still open.
+        unset(
+            $this->server,
+            $this->container,
+        );
+        $this->database->drop();
     }
 
     public function test_renaming_away_from_an_entry_uuid_rdn_while_deleting_the_old_rdn_is_refused(): void

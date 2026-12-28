@@ -14,13 +14,10 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use PHPUnit\Framework\Attributes\Group;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\AnyPlatformRunnerTrait;
 
 #[Group('runner-twin-fiber')]
 final class AuthSettingsFiberTest extends AuthSettingsTestCase
 {
-    use AnyPlatformRunnerTrait;
-
     protected function serverArgs(): array
     {
         return [

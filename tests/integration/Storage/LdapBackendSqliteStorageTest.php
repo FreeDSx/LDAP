@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 
 /**
@@ -31,15 +32,12 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 final class LdapBackendSqliteStorageTest extends LdapBackendStorageTestCase
 {
     use LinkedReferenceTestsTrait;
+    use PcntlRunnerTrait;
 
     public static function setUpBeforeClass(): void
     {
         // Intentionally skip LdapBackendStorageTestCase::setUpBeforeClass() to
         // avoid starting the InMemory server. Start the SQLite-storage server.
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-backend-storage',
             'tcp',

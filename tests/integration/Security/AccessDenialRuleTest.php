@@ -37,10 +37,6 @@ final class AccessDenialRuleTest extends ServerTestCase
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-backend-storage',
             'tcp',

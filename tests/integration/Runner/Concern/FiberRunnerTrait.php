@@ -18,8 +18,6 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
  */
 trait FiberRunnerTrait
 {
-    use AnyPlatformRunnerTrait;
-
     protected static function runnerArgs(): array
     {
         return ['--runner=fiber'];

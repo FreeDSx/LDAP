@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 #[Group('runner-twin-pcntl')]
 final class DirectorySettingsPcntlTest extends DirectorySettingsTestCase
 {
+    use PcntlRunnerTrait;
+
     protected function serverArgs(): array
     {
         return [

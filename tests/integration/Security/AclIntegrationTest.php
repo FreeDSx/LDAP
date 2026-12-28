@@ -49,10 +49,6 @@ final class AclIntegrationTest extends ServerTestCase
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-acl',
             'tcp',

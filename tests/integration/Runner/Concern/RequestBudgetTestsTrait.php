@@ -137,6 +137,8 @@ trait RequestBudgetTestsTrait
         $this->assertStartIsRefused(
             'Set zend.exception_ignore_args to On in php.ini.',
             phpArgs: [
+                // Code another server cached can crash PHP 8.3 when it calls a disabled function.
+                '-dopcache.enable_cli=0',
                 '-ddisable_functions=ini_set',
                 '-dzend.exception_ignore_args=0',
             ],

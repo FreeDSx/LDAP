@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
@@ -36,6 +37,7 @@ use function str_repeat;
  */
 final class ServerRunnerPcntlTest extends ServerRunnerLimitsTestCase
 {
+    use PcntlRunnerTrait;
     use RawClientQueueTrait;
     use StraySignalTestsTrait;
 

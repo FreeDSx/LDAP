@@ -14,13 +14,10 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
 use PHPUnit\Framework\Attributes\Group;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\AnyPlatformRunnerTrait;
 
 #[Group('runner-twin-fiber')]
 final class ManagerFiberTest extends ManagerTestCase
 {
-    use AnyPlatformRunnerTrait;
-
     protected function serverArgs(): array
     {
         return ['--runner=fiber'];

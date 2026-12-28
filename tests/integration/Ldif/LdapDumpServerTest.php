@@ -38,10 +38,6 @@ final class LdapDumpServerTest extends ServerTestCase
 
         self::$dumpPath = TestWorker::path('dump-integration.ldif');
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         if (file_exists(self::$dumpPath)) {
             unlink(self::$dumpPath);
         }

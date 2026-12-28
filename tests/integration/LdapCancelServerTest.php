@@ -34,10 +34,6 @@ final class LdapCancelServerTest extends ServerTestCase
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-server',
             'tcp',
