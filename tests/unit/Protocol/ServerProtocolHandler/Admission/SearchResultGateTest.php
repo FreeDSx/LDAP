@@ -27,16 +27,20 @@ use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -458,18 +462,24 @@ final class SearchResultGateTest extends TestCase
 
     public function test_a_dn_only_request_keeps_a_confidential_type_readable_through_a_group(): void
     {
-        $this->serverOptions()->setAclRules(AclRules::fromEmpty(
-            operations: [OperationRule::allow(Subject::anyone())],
-            confidential: [
-                ConfidentialAccessRule::allow(
-                    Subject::group(
-                        self::STAFF,
-                        cacheTtl: 0,
-                    ),
-                    'userPassword',
-                ),
-            ],
-        ));
+        TestServerOptions::addRules(
+            $this->serverOptions(),
+            AccessRule::allow(
+                'readable passwords',
+                10,
+                [AccessRight::Read],
+            )
+                ->to(AccessSubject::authenticated())
+                ->on(AccessTarget::everyEntry())
+                ->forAttributes('userPassword'),
+            AccessRule::allow(
+                'confidential passwords for the staff',
+                10,
+                [AccessRight::ReadConfidential],
+            )
+                ->to(AccessSubject::group(self::STAFF))
+                ->forAttributes('userPassword'),
+        );
         $gate = $this->fromContainer(
             SearchResultGateFactory::class,
             [InMemoryStorage::class => $this->fromContainer(InMemoryStorage::class)],

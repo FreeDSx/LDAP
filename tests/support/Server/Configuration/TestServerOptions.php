@@ -29,8 +29,13 @@ use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\ServerOptions;
+
+use function array_map;
+use function array_values;
 
 /**
  * Configuration presets for tests, so the container is the only thing assembling services.
@@ -156,6 +161,25 @@ final class TestServerOptions
     public static function provider(): ServerOptions
     {
         return self::defaults()->setReplicationConfig(self::providerRole());
+    }
+
+    /**
+     * Adds access rules to the ones the options already store on the first start.
+     */
+    public static function addRules(
+        ServerOptions $options,
+        AccessRule ...$rules,
+    ): void {
+        $settings = $options->getInitialSettings();
+        $access = $settings->getAccess();
+
+        $settings->setAccess($access->withRules(
+            ...$access->getRules(),
+            ...array_map(
+                static fn(AccessRule $rule): StoredAccessRule => $rule->toStored(),
+                array_values($rules),
+            ),
+        ));
     }
 
     public static function providerRole(): ReplicationConfig

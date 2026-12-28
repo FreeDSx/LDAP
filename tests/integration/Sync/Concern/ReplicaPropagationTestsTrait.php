@@ -286,7 +286,9 @@ trait ReplicaPropagationTestsTrait
             0,
             $onProvider,
         );
-        self::assertNotNull($this->waitForReplica($dn));
+        self::assertTrue($this->pollUntil(fn(): bool => $this->asManager(
+            static fn(LdapClient $manager): bool => $manager->read($dn) !== null,
+        )));
     }
 
     public function test_an_entry_deleted_and_readded_at_one_dn_in_one_window_replicates_as_the_new_entry(): void

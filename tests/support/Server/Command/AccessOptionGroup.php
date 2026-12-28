@@ -8,16 +8,18 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 /**
  * The controls and entries the access rules open or close for a test.
@@ -28,6 +30,10 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
      * The identity cn=user may not act as.
      */
     public const UNPROXIED_DN = 'cn=unproxied,ou=people,dc=foo,dc=bar';
+
+    private const USER_DN = 'cn=user,dc=foo,dc=bar';
+
+    private const SUBSCHEMA_DN = 'cn=Subschema';
 
     public function define(Command $command): void
     {
@@ -54,7 +60,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 'hide-rootdse-vendor',
                 null,
                 InputOption::VALUE_NONE,
-                'Deny reads of the Root DSE vendorName attribute, to exercise per-attribute policy on it',
+                'Deny reads of the vendorName attribute the Root DSE holds, to exercise per-attribute policy on it',
             )
             ->addOption(
                 'admin-only-subschema',
@@ -75,18 +81,20 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $rules = $this->grantControls(
-            $input,
-            $options->getAclRules(),
-        );
-        $rules = $this->adjustEntryAccess(
-            $input,
-            $rules,
-        );
+        foreach (self::rulesByOption() as $option => $rules) {
+            if ($input->getOption($option) !== true) {
+                continue;
+            }
+
+            TestServerOptions::addRules(
+                $options,
+                ...$rules,
+            );
+        }
 
         $options->setAclRules($this->withholdSlowly(
             $input,
-            $rules,
+            $options->getAclRules(),
         ));
     }
 
@@ -138,56 +146,101 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
         return true;
     }
 
-    private function grantControls(
-        InputInterface $input,
-        AclRules $rules,
-    ): AclRules {
-        if ($input->getOption('allow-relax') === true) {
-            $rules = $rules->append(ControlRule::allow(
-                Subject::authenticated(),
-                Target::any(),
-                Control::OID_RELAX_RULES,
-            ));
-        }
-        if ($input->getOption('allow-proxy') !== true) {
-            return $rules;
-        }
-
-        return $rules
-            ->append(ControlRule::deny(
-                Subject::dn('cn=user,dc=foo,dc=bar'),
-                Target::dn(self::UNPROXIED_DN),
-                Control::OID_PROXY_AUTHORIZATION,
-            ))
-            ->append(ControlRule::allow(
-                Subject::dn('cn=user,dc=foo,dc=bar'),
-                Target::subtree('ou=people,dc=foo,dc=bar'),
-                Control::OID_PROXY_AUTHORIZATION,
-            ));
+    /**
+     * @return array<string, list<AccessRule>>
+     */
+    private static function rulesByOption(): array
+    {
+        return [
+            'allow-relax' => [self::relaxedWrites()],
+            'allow-proxy' => self::proxiedPeople(),
+            'open-monitor' => [self::openMonitor()],
+            'hide-rootdse-vendor' => [self::hiddenVendor()],
+            'admin-only-subschema' => self::administratorsSubschema(),
+        ];
     }
 
-    private function adjustEntryAccess(
-        InputInterface $input,
-        AclRules $rules,
-    ): AclRules {
-        if ($input->getOption('admin-only-subschema') === true) {
-            $rules = $rules->with(RulePresets::subschemaAccess(Subject::administrators()));
-        }
-        if ($input->getOption('open-monitor') === true) {
-            $rules = $rules->with(RulePresets::monitorAccess(Subject::authenticated()));
-        }
-        if ($input->getOption('hide-rootdse-vendor') !== true) {
-            return $rules;
-        }
+    private static function relaxedWrites(): AccessRule
+    {
+        return AccessRule::allow(
+            'relaxed writes',
+            10,
+            [AccessRight::Control],
+        )
+            ->to(AccessSubject::authenticated())
+            ->on(AccessTarget::everyEntry())
+            ->forOids(Control::OID_RELAX_RULES);
+    }
 
-        // Prepended rather than appended, since a deny only takes effect if it is matched first.
-        return $rules->replaceAttributeRules(
-            AttributeRule::deny(
-                Subject::anyone(),
-                Target::dn(''),
-                'vendorName',
-            )->forRead(),
-            ...$rules->getAttributeRules(),
-        );
+    /**
+     * @return list<AccessRule>
+     */
+    private static function proxiedPeople(): array
+    {
+        return [
+            AccessRule::deny(
+                'no acting as the unproxied person',
+                10,
+                [AccessRight::Control],
+            )
+                ->to(AccessSubject::user(self::USER_DN))
+                ->on(AccessTarget::entry(self::UNPROXIED_DN))
+                ->forOids(Control::OID_PROXY_AUTHORIZATION),
+            AccessRule::allow(
+                'acting as people',
+                20,
+                [AccessRight::Control],
+            )
+                ->to(AccessSubject::user(self::USER_DN))
+                ->on(AccessTarget::subtree('ou=people,dc=foo,dc=bar'))
+                ->forOids(Control::OID_PROXY_AUTHORIZATION),
+        ];
+    }
+
+    private static function openMonitor(): AccessRule
+    {
+        return AccessRule::allow(
+            'monitor for everyone bound',
+            10,
+            [AccessRight::Search],
+        )
+            ->to(AccessSubject::authenticated())
+            ->on(AccessTarget::entry('cn=monitor'));
+    }
+
+    private static function hiddenVendor(): AccessRule
+    {
+        // A rule cannot name the Root DSE.
+        return AccessRule::deny(
+            'hidden vendor name',
+            10,
+            [AccessRight::Read],
+        )
+            ->to(AccessSubject::anyone())
+            ->on(AccessTarget::everyEntry())
+            ->forAttributes('vendorName');
+    }
+
+    /**
+     * @return list<AccessRule>
+     */
+    private static function administratorsSubschema(): array
+    {
+        return [
+            AccessRule::allow(
+                'subschema for administrators',
+                10,
+                [AccessRight::Search],
+            )
+                ->to(AccessSubject::administrators())
+                ->on(AccessTarget::entry(self::SUBSCHEMA_DN)),
+            AccessRule::deny(
+                'subschema for no one else',
+                20,
+                [AccessRight::Search],
+            )
+                ->to(AccessSubject::anyone())
+                ->on(AccessTarget::entry(self::SUBSCHEMA_DN)),
+        ];
     }
 }

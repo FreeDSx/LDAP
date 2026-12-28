@@ -5,15 +5,10 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Seed;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
-use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 
 /**
  * The backend storage seed's naming context and the standing grants its rename and delete tests rely on.
@@ -66,99 +61,118 @@ final class BackendSeedGrants
      */
     public const ADDER_DN = 'cn=adder,dc=foo,dc=bar';
 
-    public static function grant(AclRules $rules): AclRules
+    /**
+     * @return list<AccessRule>
+     */
+    public static function rules(): array
     {
-        return self::grantAdds(self::grantSubtreeDeletes(self::grantSubtreeMoves($rules)));
+        return [
+            self::adding(),
+            ...self::moving(),
+            ...self::deleting(),
+        ];
     }
 
-    private static function grantAdds(AclRules $rules): AclRules
+    private static function adding(): AccessRule
     {
-        $adder = Subject::dn(self::ADDER_DN);
-
-        return $rules
-            ->append(OperationRule::allow(
-                $adder,
-                Target::subtree(self::NAMING_CONTEXT),
-                OperationType::Add,
-            ))
-            ->append(AttributeRule::allow(
-                $adder,
-                Target::subtree(self::NAMING_CONTEXT),
+        return AccessRule::allow(
+            'adding people',
+            100,
+            [AccessRight::Add],
+        )
+            ->to(AccessSubject::user(self::ADDER_DN))
+            ->on(AccessTarget::subtree(self::NAMING_CONTEXT))
+            ->forAttributes(
                 'objectClass',
                 'cn',
                 'sn',
-            )->forWrite());
+            );
     }
 
     /**
-     * Lets cn=mover rename entries without administrator rights, while pinning one container shut.
+     * @return list<AccessRule>
      */
-    private static function grantSubtreeMoves(AclRules $rules): AclRules
+    private static function moving(): array
     {
-        $mover = Subject::dn(self::MOVER_DN);
+        $mover = AccessSubject::user(self::MOVER_DN);
 
-        return $rules
-            ->append(
-                OperationRule::allow(
-                    $mover,
-                    Target::subtree(self::NAMING_CONTEXT),
-                    OperationType::ModifyDn,
-                ),
+        return [
+            AccessRule::allow(
+                'renaming',
+                100,
+                [AccessRight::Rename],
             )
-            ->append(
-                AttributeRule::allow(
-                    $mover,
-                    Target::subtree(self::NAMING_CONTEXT),
+                ->to($mover)
+                ->on(AccessTarget::subtree(self::NAMING_CONTEXT)),
+            // A rename writes the RDN attribute.
+            AccessRule::allow(
+                'names',
+                100,
+                [AccessRight::Modify],
+            )
+                ->to($mover)
+                ->on(AccessTarget::subtree(self::NAMING_CONTEXT))
+                ->forAttributes(
                     'cn',
                     'ou',
-                )->forWrite(),
+                ),
+            AccessRule::deny(
+                'pinned container',
+                100,
+                [AccessRight::MoveOut],
             )
-            // Denies first, since the first match wins.
-            ->append(
-                RelocationRule::deny(
-                    $mover,
-                    Target::subtree(self::PINNED_CONTAINER_DN),
-                    RelocationAccess::Out,
-                ),
-                RelocationRule::deny(
-                    $mover,
-                    Target::subtree(self::SEALED_CONTAINER_DN),
-                    RelocationAccess::In,
-                ),
-                RelocationRule::allow(
-                    Subject::group(self::MOVERS_GROUP_DN),
-                    Target::subtree(self::NAMING_CONTEXT),
-                ),
-            );
+                ->to($mover)
+                ->on(AccessTarget::subtree(self::PINNED_CONTAINER_DN)),
+            AccessRule::deny(
+                'sealed container',
+                100,
+                [AccessRight::MoveIn],
+            )
+                ->to($mover)
+                ->on(AccessTarget::subtree(self::SEALED_CONTAINER_DN)),
+            AccessRule::allow(
+                'moving',
+                110,
+                [
+                    AccessRight::MoveIn,
+                    AccessRight::MoveOut,
+                ],
+            )
+                ->to(AccessSubject::group(self::MOVERS_GROUP_DN))
+                ->on(AccessTarget::subtree(self::NAMING_CONTEXT)),
+        ];
     }
 
     /**
-     * Lets cn=pruner delete anywhere, but delete a subtree only beneath the prunable container.
+     * @return list<AccessRule>
      */
-    private static function grantSubtreeDeletes(AclRules $rules): AclRules
+    private static function deleting(): array
     {
-        $pruner = Subject::dn(self::PRUNER_DN);
+        $pruner = AccessSubject::user(self::PRUNER_DN);
 
-        return $rules
-            // Denies first, since the first match wins.
-            ->append(
-                OperationRule::deny(
-                    $pruner,
-                    Target::dn(self::PRUNE_GUARDED_DN),
-                    OperationType::Delete,
-                ),
-                OperationRule::allow(
-                    $pruner,
-                    Target::subtree(self::NAMING_CONTEXT),
-                    OperationType::Delete,
-                ),
+        return [
+            AccessRule::deny(
+                'guarded entry',
+                100,
+                [AccessRight::Delete],
             )
-            ->append(
-                ControlRule::allow(
-                    $pruner,
-                    Target::subtree(self::PRUNABLE_CONTAINER_DN),
-                    Control::OID_SUBTREE_DELETE,
-                ),
-            );
+                ->to($pruner)
+                ->on(AccessTarget::entry(self::PRUNE_GUARDED_DN)),
+            AccessRule::allow(
+                'deleting',
+                110,
+                [AccessRight::Delete],
+            )
+                ->to($pruner)
+                ->on(AccessTarget::subtree(self::NAMING_CONTEXT)),
+            AccessRule::allow(
+                'deleting a subtree',
+                110,
+                [AccessRight::Control],
+            )
+                ->to($pruner)
+                ->on(AccessTarget::subtree(self::PRUNABLE_CONTAINER_DN))
+                ->forOids(Control::OID_SUBTREE_DELETE),
+        ];
     }
 }

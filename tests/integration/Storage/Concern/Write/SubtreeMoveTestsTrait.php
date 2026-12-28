@@ -21,6 +21,9 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use Tests\Support\FreeDSx\Ldap\Seed\BackendSeedGrants;
 
+use function microtime;
+use function usleep;
+
 /**
  * Renaming and moving an entry that has subordinates, which travel with it (RFC 4511 §4.9).
  */
@@ -279,7 +282,10 @@ trait SubtreeMoveTestsTrait
         });
 
         $this->authenticateMover();
-        $this->ldapClient()->move('ou=loosecontainer,dc=foo,dc=bar', 'ou=elsewhere,dc=foo,dc=bar');
+        $this->moveOnceGranted(
+            'ou=loosecontainer,dc=foo,dc=bar',
+            'ou=elsewhere,dc=foo,dc=bar',
+        );
 
         $this->authenticateUser();
         self::assertNotNull($this->ldapClient()->read('ou=loosecontainer,ou=elsewhere,dc=foo,dc=bar'));
@@ -371,6 +377,31 @@ trait SubtreeMoveTestsTrait
             BackendSeedGrants::MOVER_DN,
             BackendSeedGrants::MOVER_PASSWORD,
         );
+    }
+
+    private function moveOnceGranted(
+        string $dn,
+        string $newParent,
+    ): void {
+        // The server may remember for a few seconds that the group did not exist.
+        $deadline = microtime(true) + 15.0;
+
+        while (true) {
+            try {
+                $this->ldapClient()->move(
+                    $dn,
+                    $newParent,
+                );
+
+                return;
+            } catch (OperationException $e) {
+                if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS || microtime(true) >= $deadline) {
+                    throw $e;
+                }
+            }
+
+            usleep(200_000);
+        }
     }
 
     /**

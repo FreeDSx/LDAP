@@ -7,18 +7,14 @@ namespace Tests\Support\FreeDSx\Ldap;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
-use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
@@ -186,7 +182,10 @@ final class LdapPasswordPolicyCommand extends Command
             ),
             networkConfig: $network,
             initialSettings: TestServerOptions::withoutPolicy()
-                ->setAccess(new AccessSettings([self::ADMIN_DN])),
+                ->setAccess(new AccessSettings(
+                    [self::ADMIN_DN],
+                    rules: self::standingRules(),
+                )),
         ))
             ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
@@ -202,30 +201,12 @@ final class LdapPasswordPolicyCommand extends Command
                 reportAccountLock: $input->getOption('report-account-lock') === true,
             ));
         $options->getPasswordConfig()->setStorage(TestServerOptions::cheapHashing());
-        $options->setAclRules($options->getAclRules()
-            ->append(ControlRule::allow(
-                Subject::dn(self::RESET_PROXY_DN),
-                Target::any(),
-                Control::OID_PROXY_AUTHORIZATION,
-            ))
-            ->with(
-                RulePresets::fullAccess(Subject::dn(self::WRITER_DN)),
-                // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
-                RulePresets::selfServiceWrites(),
-                RulePresets::accountUnlock(
-                    Subject::dn(self::HELPDESK_DN),
-                    Target::dn(self::USER_DN),
-                ),
-            )
-            // Reaches an entry only where an operation rule grants its Modify, which the self and unlock grants do not.
-            ->append(AttributeRule::allow(
-                Subject::authenticated(),
-                Target::any(),
-                'title',
-            )->forWrite()));
 
         if ($input->getOption('password-rules') === true) {
-            $options->setAclRules(self::withPasswordRules($options->getAclRules()));
+            TestServerOptions::addRules(
+                $options,
+                ...self::passwordRules(),
+            );
         }
 
         // The subentry run has no default, so any enforcement observed can only come from the subentry.
@@ -257,43 +238,91 @@ final class LdapPasswordPolicyCommand extends Command
         return Command::SUCCESS;
     }
 
-    private static function withPasswordRules(AclRules $rules): AclRules
+    /**
+     * @return list<AccessRule>
+     */
+    private static function standingRules(): array
     {
-        $helpdesk = Subject::dn(self::HELPDESK_DN);
+        return [
+            AccessRule::allow(
+                'acting as anyone',
+                100,
+                [AccessRight::Control],
+            )
+                ->to(AccessSubject::user(self::RESET_PROXY_DN))
+                ->on(AccessTarget::everyEntry())
+                ->forOids(Control::OID_PROXY_AUTHORIZATION),
+            AccessRule::preset(
+                'managing every entry',
+                100,
+                [AccessPreset::ManageEntries],
+            )
+                ->to(AccessSubject::user(self::WRITER_DN))
+                ->on(AccessTarget::everyEntry()),
+            // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
+            AccessRule::allow(
+                'own personal details',
+                100,
+                [AccessRight::Modify],
+            )
+                ->to(AccessSubject::self())
+                ->on(AccessTarget::everyEntry())
+                ->forAttributes(
+                    'description',
+                    'displayName',
+                ),
+            AccessRule::preset(
+                'unlocking the user',
+                100,
+                [AccessPreset::AccountStatus],
+            )
+                ->to(AccessSubject::user(self::HELPDESK_DN))
+                ->on(AccessTarget::entry(self::USER_DN)),
+        ];
+    }
 
-        return $rules->prepend(
-            AttributeModifyRule::deny(
-                Subject::anyone(),
-                Target::dn(self::FROZEN_DN),
-                'userPassword',
-            ),
-            AttributeModifyRule::allow(
-                $helpdesk,
-                Target::any(),
-                'userPassword',
-            ),
-            AttributeRule::allow(
-                $helpdesk,
-                Target::any(),
-                'userPassword',
-            )->forWrite(),
+    /**
+     * @return list<AccessRule>
+     */
+    private static function passwordRules(): array
+    {
+        return [
+            AccessRule::deny(
+                'frozen password',
+                10,
+                [AccessRight::Modify],
+            )
+                ->to(AccessSubject::anyone())
+                ->on(AccessTarget::entry(self::FROZEN_DN))
+                ->forAttributes('userPassword'),
+            AccessRule::preset(
+                'resetting passwords',
+                20,
+                [AccessPreset::PasswordReset],
+            )
+                ->to(AccessSubject::user(self::HELPDESK_DN))
+                ->on(AccessTarget::everyEntry()),
             // Of the two accounts that must change their password, only the first may.
-            AttributeModifyRule::allow(
-                Subject::self(),
-                Target::dn(self::RESET_PROXY_DN),
-                'userPassword',
-            ),
-            OperationRule::deny(
-                Subject::dn(self::RESET_PROXY_DN),
-                Target::any(),
-                OperationType::Modify,
-            ),
-            OperationRule::deny(
-                Subject::dn(self::RESET_USER_DN),
-                Target::any(),
-                OperationType::Modify,
-            ),
-        );
+            AccessRule::allow(
+                'own password',
+                20,
+                [AccessRight::Modify],
+            )
+                ->to(AccessSubject::self())
+                ->on(AccessTarget::entry(self::RESET_PROXY_DN))
+                ->forAttributes('userPassword'),
+            AccessRule::deny(
+                'no changes',
+                30,
+                [AccessRight::Modify],
+            )
+                ->to(
+                    AccessSubject::user(self::RESET_PROXY_DN),
+                    AccessSubject::user(self::RESET_USER_DN),
+                )
+                ->on(AccessTarget::everyEntry())
+                ->forAttributes('*'),
+        ];
     }
 
     private function sqliteConfig(

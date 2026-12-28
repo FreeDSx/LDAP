@@ -14,20 +14,28 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
+use function array_filter;
+use function count;
+use function microtime;
+use function usleep;
+
 trait ReloadTestsTrait
 {
-    public function testAReloadedAccessPolicyReachesASessionAlreadyOpen(): void
+    public function testAReloadKeepsTheStoredAccessRulesOnASessionAlreadyOpen(): void
     {
         $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path],
+            ['--log', '--manager', '--reload-flag-file=' . $flagFile->path],
         );
         $session = $this->buildClient('tcp');
         $session->bind(
@@ -36,25 +44,35 @@ trait ReloadTestsTrait
         );
 
         try {
-            $before = $session->read('cn=user,dc=foo,dc=bar');
-            $flagFile->write('deny-sn');
+            $before = $this->seesItsSn($session);
+            $this->denySn();
+            $denied = $this->becomesTrue(fn(): bool => !$this->seesItsSn($session));
+            $flagFile->write('reloaded');
             $this->reloadServer();
-            $after = $session->read('cn=user,dc=foo,dc=bar');
+            // The rule change reloads the server too, and the output of both is the same.
+            $reloaded = $this->becomesTrue(
+                fn(): bool => $this->advertisedAltServer() === FileFlagConfigReloader::ALT_SERVER,
+            );
 
-            self::assertTrue($before?->has('sn'));
-            self::assertFalse($after?->has('sn'));
+            self::assertSame(
+                [true, true, true, false],
+                [
+                    $before,
+                    $denied,
+                    $reloaded,
+                    $this->seesItsSn($session),
+                ],
+            );
         } finally {
             $flagFile->remove();
         }
     }
 
-    public function testAPagedSearchContinuesUnderTheReloadedAccessPolicy(): void
+    public function testAPagedSearchContinuesUnderAChangedAccessPolicy(): void
     {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path, '--entries=10'],
+            ['--manager', '--entries=10'],
         );
         $session = $this->buildClient('tcp');
         $session->bind(
@@ -66,23 +84,19 @@ trait ReloadTestsTrait
             5,
         );
 
-        try {
-            $before = $paging->getEntries()->toArray();
-            $flagFile->write('deny-sn');
-            $this->reloadServer();
-            $after = $paging->getEntries()->toArray();
+        $before = $paging->getEntries()->toArray();
+        $this->denySn();
+        self::assertTrue($this->becomesTrue(fn(): bool => !$this->seesItsSn($session)));
+        $after = $paging->getEntries()->toArray();
 
-            self::assertSame(
-                [5, 5],
-                [count($before), count($this->withSn($before))],
-            );
-            self::assertSame(
-                [5, 0],
-                [count($after), count($this->withSn($after))],
-            );
-        } finally {
-            $flagFile->remove();
-        }
+        self::assertSame(
+            [5, 5],
+            [count($before), count($this->withSn($before))],
+        );
+        self::assertSame(
+            [5, 0],
+            [count($after), count($this->withSn($after))],
+        );
     }
 
     public function testAnAttributeTypeAReloadAddsIsStoredAndFoundBySearch(): void
@@ -130,6 +144,40 @@ trait ReloadTestsTrait
         } finally {
             $flagFile->remove();
         }
+    }
+
+    private function denySn(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(AccessRuleFixture::deny(
+            'no surnames',
+            [
+                AccessRuleEntry::RIGHT => ['read'],
+                AccessRuleEntry::ATTRIBUTE => ['sn'],
+            ],
+        )));
+    }
+
+    private function seesItsSn(LdapClient $session): bool
+    {
+        return $session->readOrFail('cn=user,dc=foo,dc=bar')->has('sn');
+    }
+
+    /**
+     * @param callable(): bool $condition
+     */
+    private function becomesTrue(callable $condition): bool
+    {
+        $deadline = microtime(true) + 15.0;
+
+        while (!$condition()) {
+            if (microtime(true) >= $deadline) {
+                return false;
+            }
+
+            usleep(100_000);
+        }
+
+        return true;
     }
 
     /**

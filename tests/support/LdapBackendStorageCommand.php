@@ -58,16 +58,17 @@ final class LdapBackendStorageCommand extends Command
 
     private function makeServerOptions(): ServerOptions
     {
-        $options = new ServerOptions(
+        return new ServerOptions(
             new DatabaseConfig(
                 new InMemoryStorageConfig(),
                 [BackendSeedGrants::NAMING_CONTEXT],
             ),
             initialSettings: TestServerOptions::withoutPolicy()
-                ->setAccess(new AccessSettings(administratorGroups: [self::ADMINISTRATORS_DN])),
+                ->setAccess(new AccessSettings(
+                    administratorGroups: [self::ADMINISTRATORS_DN],
+                    rules: BackendSeedGrants::rules(),
+                )),
         );
-
-        return $options->setAclRules(BackendSeedGrants::grant($options->getAclRules()));
     }
 
     private function launcher(): ServerLauncher

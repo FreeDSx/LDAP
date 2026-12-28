@@ -16,9 +16,6 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -75,7 +72,7 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
                 : 'reloaded';
         }
 
-        if ($flag === 'invalid' || ($flag === 'deny-sn-parent-only' && getmypid() !== $this->ownerPid)) {
+        if ($flag === 'invalid' || ($flag === 'reloaded-parent-only' && getmypid() !== $this->ownerPid)) {
             throw new RuntimeException('The configuration flag file is invalid.');
         }
 
@@ -126,16 +123,6 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
             ));
         }
 
-        if ($flag !== 'deny-sn' && $flag !== 'deny-sn-parent-only') {
-            return $reloaded;
-        }
-
-        return $reloaded->setAclRules($current->getAclRules()->prepend(
-            AttributeRule::deny(
-                Subject::anyone(),
-                new AnyTargetMatcher(),
-                'sn',
-            )->forRead(),
-        ));
+        return $reloaded;
     }
 }

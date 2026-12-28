@@ -1134,7 +1134,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    public function testAnUnlockGrantLendsNoModifyToAnotherAttributeABroaderAllowCovers(): void
+    public function testAnUnlockGrantDoesNotReachAnotherAttribute(): void
     {
         self::assertSame(
             ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
@@ -1150,7 +1150,7 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
-    public function testTheSelfGrantsLendNoModifyToAnotherAttributeABroaderAllowCovers(): void
+    public function testTheSelfGrantsDoNotReachAnotherAttribute(): void
     {
         $client = $this->ldapClient();
         $client->bind(
