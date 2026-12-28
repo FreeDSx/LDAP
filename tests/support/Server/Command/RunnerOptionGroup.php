@@ -59,7 +59,7 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'Server runner (pcntl, swoole, fiber)',
-                'pcntl',
+                extension_loaded('pcntl') ? 'pcntl' : 'fiber',
             )
             ->addOption(
                 'workers',

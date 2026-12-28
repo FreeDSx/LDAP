@@ -65,10 +65,6 @@ final class LdapServerTest extends ServerTestCase
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer('ldap-server', 'tcp');
     }
 
@@ -1243,6 +1239,7 @@ final class LdapServerTest extends ServerTestCase
 
     public function testItCanRunOverUnixSocket(): void
     {
+        $this->requireUnix('Cannot construct unix based socket on Windows.');
         $this->stopServer();
         $this->createServerProcess('unix');
 
@@ -1252,6 +1249,7 @@ final class LdapServerTest extends ServerTestCase
 
     public function testAUnixSocketSatisfiesTheConfidentialityRequirement(): void
     {
+        $this->requireUnix('Cannot construct unix based socket on Windows.');
         $this->stopServer();
         $this->createServerProcess('unix', ['--require-confidentiality=bind']);
 
@@ -2098,14 +2096,13 @@ final class LdapServerTest extends ServerTestCase
 
     public function testSighupWithNoReloaderConfiguredRereadsTheDirectorySettingsAndIsCounted(): void
     {
-        $this->requirePosix();
         $this->createServerProcess(
             'tcp',
             ['--monitor', '--log'],
         );
         $this->authenticateAdmin();
 
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
 
         // Waiting for the server to say it handled the signal beats sleeping and hoping that it did.
         $this->waitForServerOutput('Server configuration reloaded');
@@ -2122,7 +2119,6 @@ final class LdapServerTest extends ServerTestCase
 
     public function testAReloadThatIsActuallyPerformedIsCounted(): void
     {
-        $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
@@ -2131,7 +2127,7 @@ final class LdapServerTest extends ServerTestCase
         $this->authenticateAdmin();
 
         try {
-            $this->sendServerSignal(SIGHUP);
+            $this->requestServerReload();
             $this->waitForServerOutput('Server configuration reloaded');
 
             $this->assertSame(
@@ -2172,15 +2168,13 @@ final class LdapServerTest extends ServerTestCase
 
     public function testSighupDoesNotShutdownTheServer(): void
     {
-        $this->requirePosix();
-
         $this->authenticateUser();
         $this->assertSame(
             'dn:cn=user,dc=foo,dc=bar',
             $this->ldapClient()->whoami(),
         );
 
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
 
         // Give the async signal handler a moment to run before checking state.
         usleep(250_000);

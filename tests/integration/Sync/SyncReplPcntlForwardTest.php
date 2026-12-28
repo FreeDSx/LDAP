@@ -25,10 +25,6 @@ final class SyncReplPcntlForwardTest extends SyncReplForwardTestCase
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-replica',
             'tcp',

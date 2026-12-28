@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -34,7 +35,6 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -43,8 +43,6 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
  */
 final class PasswordHashLimitsTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     use ServerContainerTrait;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -112,8 +110,6 @@ final class PasswordHashLimitsTest extends TestCase
 
     public function test_a_manager_password_hash_over_the_limits_is_refused_at_startup(): void
     {
-        $this->requirePcntl();
-        $this->requirePosix();
         $container = $this->containerFor(
             EntryFixture::inMemoryStorage(),
             TestServerOptions::withManagerPassword(
@@ -121,7 +117,7 @@ final class PasswordHashLimitsTest extends TestCase
                     'a',
                     86,
                 ),
-            ),
+            )->setRunnerConfig(RunnerConfig::forFiber()),
         );
 
         $this->expectException(RuntimeException::class);

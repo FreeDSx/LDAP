@@ -122,8 +122,8 @@ class ServerTestCase extends LdapTestCase
      */
     protected static function isRunnerAvailable(): bool
     {
-        return extension_loaded('pcntl')
-            && extension_loaded('posix');
+        return PHP_OS_FAMILY !== 'Windows'
+            || extension_loaded('sockets');
     }
 
     /**
@@ -136,6 +136,10 @@ class ServerTestCase extends LdapTestCase
         string $transport,
         array $extraArgs = [],
     ): void {
+        if (!static::isRunnerAvailable()) {
+            return;
+        }
+
         self::$sharedMode = $mode;
         self::$sharedTransport = $transport;
         self::$sharedExtraArgs = $extraArgs;

@@ -34,6 +34,7 @@ final class ReplicationUnixSocketTest extends ServerTestCase
 
         parent::setUp();
 
+        $this->requireUnix('Cannot construct unix based socket on Windows.');
         $this->createServerProcess(
             'unix',
             [

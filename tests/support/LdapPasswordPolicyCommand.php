@@ -26,8 +26,8 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class LdapPasswordPolicyCommand extends Command
@@ -114,12 +114,6 @@ final class LdapPasswordPolicyCommand extends Command
                 'Seed the cn=manager,cn=config password for tests that change the settings stored in cn=config',
             )
             ->addOption(
-                'log',
-                null,
-                InputOption::VALUE_NONE,
-                'Write server log messages to stdout for a test to wait on instead of sleeping',
-            )
-            ->addOption(
                 'password-rules',
                 null,
                 InputOption::VALUE_NONE,
@@ -132,6 +126,7 @@ final class LdapPasswordPolicyCommand extends Command
                 'Milliseconds a write waits on a held SQLite lock before it retries; the driver default when omitted',
                 '',
             );
+        (new RunnerOptionGroup())->define($this);
     }
 
     protected function execute(
@@ -187,8 +182,11 @@ final class LdapPasswordPolicyCommand extends Command
                     rules: self::standingRules(),
                 )),
         ))
-            ->setLogger($input->getOption('log') === true ? new StdoutLogger() : null)
             ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
+        (new RunnerOptionGroup())->apply(
+            $input,
+            $options,
+        );
 
         if ($input->getOption('manager') === true) {
             $options->getInitialSettings()

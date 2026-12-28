@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
@@ -33,6 +34,7 @@ use const SIGHUP;
  */
 abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
+    use PcntlRunnerTrait;
     use ReplicaMonitorTrait;
     use ReplicaServingTrait;
 

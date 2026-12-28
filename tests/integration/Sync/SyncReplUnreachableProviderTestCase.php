@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
@@ -32,6 +33,7 @@ use const SIGTERM;
  */
 abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
 {
+    use PcntlRunnerTrait;
     use ReplicaMonitorTrait;
 
     public function setUp(): void

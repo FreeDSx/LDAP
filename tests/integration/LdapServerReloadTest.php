@@ -50,7 +50,7 @@ final class LdapServerReloadTest extends ServerTestCase
     {
         $this->reloadFlagFile->write('reloaded');
 
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
         $this->waitForServerOutput('configuration reloaded...');
 
         self::assertSame(
@@ -63,7 +63,7 @@ final class LdapServerReloadTest extends ServerTestCase
     {
         $this->reloadFlagFile->write('unstartable');
 
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
         $this->waitForServerOutput('configuration reloaded...');
 
         self::assertNull($this->advertisedAltServer());

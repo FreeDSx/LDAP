@@ -22,6 +22,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Support\FreeDSx\Ldap\Seed\AclSeedRules;
+use Tests\Support\FreeDSx\Ldap\Server\Command\RunnerOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 class LdapAclCommand extends Command
@@ -156,6 +157,7 @@ class LdapAclCommand extends Command
                 'Transport type (tcp, unix)',
                 'tcp',
             );
+        (new RunnerOptionGroup())->define($this);
     }
 
     protected function execute(
@@ -201,6 +203,10 @@ class LdapAclCommand extends Command
                 ),
             ));
 
+        (new RunnerOptionGroup())->apply(
+            $input,
+            $serverOptions,
+        );
         $container = Container::forServer($serverOptions);
         $server = new LdapServer(
             $serverOptions,

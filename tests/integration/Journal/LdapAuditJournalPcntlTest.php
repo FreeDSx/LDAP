@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Journal;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 #[Group('runner-twin-pcntl')]
 final class LdapAuditJournalPcntlTest extends LdapAuditJournalTestCase
 {
+    use PcntlRunnerTrait;
+
     protected static function serverArgs(): array
     {
         return [

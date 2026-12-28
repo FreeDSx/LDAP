@@ -40,9 +40,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
 
     public static function setUpBeforeClass(): void
     {
-        if (!static::isRunnerAvailable()) {
-            return;
-        }
         parent::setUpBeforeClass();
 
         static::initSharedServer(

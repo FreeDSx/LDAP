@@ -29,20 +29,18 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 final class LdapProxyTest extends ServerTestCase
 {
+    use PcntlRunnerTrait;
     use RawClientQueueTrait;
 
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
-
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
 
         static::initSharedServer(
             'ldap-proxy',

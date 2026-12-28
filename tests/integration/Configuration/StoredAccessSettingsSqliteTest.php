@@ -61,6 +61,11 @@ final class StoredAccessSettingsSqliteTest extends TestCase
 
     protected function tearDown(): void
     {
+        // Windows cannot delete a database that is still open.
+        unset(
+            $this->subject,
+            $this->container,
+        );
         $this->database->drop();
     }
 

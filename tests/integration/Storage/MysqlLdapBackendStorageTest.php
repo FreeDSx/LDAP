@@ -28,7 +28,7 @@ final class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
 
     public static function setUpBeforeClass(): void
     {
-        if (!extension_loaded('pcntl') || !self::isMysqlAvailable()) {
+        if (!self::isMysqlAvailable()) {
             return;
         }
 

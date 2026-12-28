@@ -17,7 +17,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\WideFilterTestsTrait;
 
 /**
- * Wide filters against SQLite on pcntl.
+ * Wide filters against SQLite on the platform's default runner.
  */
 final class LdapWideFilterSqliteTest extends ServerTestCase
 {
@@ -25,7 +25,6 @@ final class LdapWideFilterSqliteTest extends ServerTestCase
 
     public function setUp(): void
     {
-        $this->requirePcntl();
         $this->setServerMode('ldap-backend-storage');
 
         parent::setUp();
@@ -33,9 +32,6 @@ final class LdapWideFilterSqliteTest extends ServerTestCase
 
     protected static function storageExtraArgs(): array
     {
-        return [
-            '--storage=sqlite',
-            '--runner=pcntl',
-        ];
+        return ['--storage=sqlite'];
     }
 }

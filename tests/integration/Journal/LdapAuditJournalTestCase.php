@@ -33,10 +33,6 @@ abstract class LdapAuditJournalTestCase extends ServerTestCase
         self::$auditLog = TestWorker::path('audit.jsonl');
         self::removeAuditLog();
 
-        if (!static::isRunnerAvailable()) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-backend-storage',
             'tcp',

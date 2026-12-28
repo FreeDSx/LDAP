@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 /**
  * A sync refresh stopped while it is written under the PCNTL runner.
@@ -21,13 +22,11 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('runner-twin-pcntl')]
 final class SyncReplPcntlStreamingTest extends SyncReplStreamingTestCase
 {
+    use PcntlRunnerTrait;
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
-
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
 
         static::initSharedServer(
             'ldap-server',

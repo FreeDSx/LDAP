@@ -16,10 +16,13 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 #[Group('runner-twin-pcntl')]
 final class SharedPolicyAssignmentPcntlTest extends SharedPolicyAssignmentTestCase
 {
+    use PcntlRunnerTrait;
+
     public function test_a_shared_policy_that_is_not_stored_cannot_be_assigned(): void
     {
         self::assertSame(

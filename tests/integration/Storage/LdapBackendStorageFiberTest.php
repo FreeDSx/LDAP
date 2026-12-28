@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
 use PHPUnit\Framework\Attributes\Group;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\AnyPlatformRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedValueAsWrittenTestsTrait;
 
 /**
@@ -23,7 +22,6 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedValueAsWrittenTestsTrai
 #[Group('runner-twin-fiber')]
 final class LdapBackendStorageFiberTest extends LdapBackendStorageTestCase
 {
-    use AnyPlatformRunnerTrait;
     use LinkedValueAsWrittenTestsTrait;
 
     public static function setUpBeforeClass(): void

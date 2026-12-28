@@ -35,10 +35,6 @@ final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProv
     {
         parent::setUpBeforeClass();
 
-        if (!extension_loaded('pcntl')) {
-            return;
-        }
-
         static::initSharedServer(
             'ldap-replica',
             'tcp',

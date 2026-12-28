@@ -111,7 +111,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: pdo_sqlite, sockets
+          extensions: pdo_sqlite, sockets, gmp
           coverage: none
           tools: composer:2.9
 
@@ -143,6 +143,19 @@ jobs:
       - name: Run Unit Tests
         if: matrix.suite != 'integration-server'
         run: composer run-script test-unit
+
+      # Runs after the unit tests: some compare strings by identity, and cached code breaks that.
+      - name: Speed up test servers (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/opcache"
+          {
+            echo 'opcache.enable_cli=1'
+            echo "opcache.file_cache=$RUNNER_TEMP\\opcache"
+            echo 'opcache.file_cache_only=1'
+          } >> "$(php -r 'echo php_ini_loaded_file();')"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       # Waited on only here so the image pull and server startup overlap the steps before it.
       # MariaDB 11 images only ship the client under its own name.
