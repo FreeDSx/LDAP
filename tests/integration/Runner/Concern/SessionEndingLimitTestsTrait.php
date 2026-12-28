@@ -154,15 +154,27 @@ trait SessionEndingLimitTestsTrait
 
         $this->ldapClient()->sendAndReceive(
             Operations::whoami(),
-            new Control(
-                '1.3.6.1.4.1.99999.1',
-                false,
-                str_repeat(
-                    'x',
-                    6_000_000,
-                ),
-            ),
+            self::controlPastTheSizeLimit(),
         );
+    }
+
+    public function testAClientCanFinishSendingARequestPastTheSizeLimitBeforeItIsToldWhyTheSessionEnded(): void
+    {
+        $queue = $this->boundRawQueue();
+        $queue->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::whoami(),
+            self::controlPastTheSizeLimit(),
+        ));
+
+        $this->expectException(UnsolicitedNotificationException::class);
+        $this->expectExceptionCode(ResultCode::PROTOCOL_ERROR);
+
+        try {
+            $queue->getMessage();
+        } finally {
+            $queue->close();
+        }
     }
 
     private function assertASearchPastTheAnonymousSizeEndsTheSession(
@@ -185,6 +197,18 @@ trait SessionEndingLimitTestsTrait
         } finally {
             $queue->close();
         }
+    }
+
+    private static function controlPastTheSizeLimit(): Control
+    {
+        return new Control(
+            '1.3.6.1.4.1.99999.1',
+            false,
+            str_repeat(
+                'x',
+                6_000_000,
+            ),
+        );
     }
 
     /**

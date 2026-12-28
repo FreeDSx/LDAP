@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Protocol\Session;
 
 /**
- * Holds back an end of the session that arrives while a request is processed, until that request has been answered.
+ * Tracks how the session is ending, holding back an end that arrives while a request is processed.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -24,6 +24,8 @@ class SessionEnding
     private bool $isProcessing = false;
 
     private ?SessionEnd $heldEnd = null;
+
+    private bool $isNotified = false;
 
     /**
      * Marks a request as being processed.
@@ -56,5 +58,21 @@ class SessionEnding
         $this->heldEnd = null;
 
         return $end;
+    }
+
+    /**
+     * Marks the client as told why its session failed.
+     */
+    public function notified(): void
+    {
+        $this->isNotified = true;
+    }
+
+    /**
+     * Whether the client was told why its session failed.
+     */
+    public function isNotified(): bool
+    {
+        return $this->isNotified;
     }
 }

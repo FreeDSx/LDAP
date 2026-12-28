@@ -412,6 +412,22 @@ final class ServerProtocolHandlerTest extends TestCase
         );
     }
 
+    public function test_the_session_is_torn_down_when_closing_the_client_connection_fails(): void
+    {
+        $this->mockQueue
+            ->method('close')
+            ->willThrowException(new RuntimeException('The connection could not be closed.'));
+        $this->queueReturns([]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The connection could not be closed.');
+
+        $this->handlerWith(
+            new StubMiddlewareHandler(OperationOutcomeResult::succeeded()),
+            teardown: $this->expectTeardown(),
+        )->handle();
+    }
+
     public function test_a_write_timeout_is_recorded_and_closes_without_a_notice_of_disconnect(): void
     {
         $recordingLogger = new RecordingLogger();
@@ -724,6 +740,30 @@ final class ServerProtocolHandlerTest extends TestCase
                 $isReleased = $refused->get() === null;
 
                 throw new ConnectionException();
+            });
+
+        $this->handlerWith(new StubMiddlewareHandler(OperationOutcomeResult::succeeded()))
+            ->handle();
+
+        self::assertTrue($isReleased);
+    }
+
+    public function test_a_failure_is_released_before_the_wait_for_the_client_to_close(): void
+    {
+        $failed = null;
+        $isReleased = null;
+        $this->mockQueue
+            ->method('getMessage')
+            ->willReturnCallback(static function () use (&$failed): never {
+                $failure = new ProtocolException('The PDU is malformed.');
+                $failed = WeakReference::create($failure);
+
+                throw $failure;
+            });
+        $this->mockQueue
+            ->method('discardInput')
+            ->willReturnCallback(static function () use (&$failed, &$isReleased): void {
+                $isReleased = $failed?->get() === null;
             });
 
         $this->handlerWith(new StubMiddlewareHandler(OperationOutcomeResult::succeeded()))

@@ -13,11 +13,15 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Resources;
 
+use function filter_var;
 use function function_exists;
 use function gc_collect_cycles;
+use function ini_get;
 use function ini_set;
 use function memory_get_usage;
 use function opcache_get_status;
+
+use const FILTER_VALIDATE_BOOL;
 
 /**
  * The resources this process may use.
@@ -81,6 +85,30 @@ class SystemResources
             );
         }
         $this->memoryLimit = MemoryLimit::ofThisProcess();
+    }
+
+    /**
+     * Stops exception traces from holding the arguments of calls, such as a request that failed.
+     */
+    public function omitTraceArguments(): void
+    {
+        if (function_exists('ini_set')) {
+            ini_set(
+                'zend.exception_ignore_args',
+                '1',
+            );
+        }
+    }
+
+    /**
+     * Whether exception traces hold the arguments of calls.
+     */
+    public function hasTraceArguments(): bool
+    {
+        return !filter_var(
+            ini_get('zend.exception_ignore_args'),
+            FILTER_VALIDATE_BOOL,
+        );
     }
 
     /**

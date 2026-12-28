@@ -34,6 +34,7 @@ final class ServerMemoryTest extends TestCase
     protected function tearDown(): void
     {
         ini_restore('memory_limit');
+        ini_restore('zend.exception_ignore_args');
     }
 
     public function test_it_holds_the_process_to_an_even_share(): void
@@ -59,6 +60,30 @@ final class ServerMemoryTest extends TestCase
             bytes: 2_000,
             processes: 2,
         )->limitProcess();
+    }
+
+    public function test_it_leaves_the_arguments_of_calls_out_of_exception_traces(): void
+    {
+        ini_set(
+            'zend.exception_ignore_args',
+            '0',
+        );
+        $this->subjectWith()->omitTraceArguments();
+
+        self::assertFalse($this->resources->hasTraceArguments());
+    }
+
+    public function test_it_refuses_a_process_whose_exception_traces_still_hold_the_arguments_of_calls(): void
+    {
+        $resources = $this->createMock(SystemResources::class);
+        $resources
+            ->method('hasTraceArguments')
+            ->willReturn(true);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Set zend.exception_ignore_args to On in php.ini.');
+
+        (new ServerMemory($resources))->omitTraceArguments();
     }
 
     public function test_it_leaves_the_memory_limit_alone_when_none_is_set_for_the_server(): void

@@ -126,10 +126,53 @@ trait RequestBudgetTestsTrait
         array $args,
         string $reason,
     ): void {
+        $this->assertStartIsRefused(
+            $reason,
+            args: $args,
+        );
+    }
+
+    public function testAServerThatCannotKeepRequestsOutOfExceptionTracesRefusesToStart(): void
+    {
+        $this->assertStartIsRefused(
+            'Set zend.exception_ignore_args to On in php.ini.',
+            phpArgs: [
+                '-ddisable_functions=ini_set',
+                '-dzend.exception_ignore_args=0',
+            ],
+        );
+    }
+
+    public function testAServerBelowTheRecommendedMemoryLimitStartsWithAWarning(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--memory-limit=96M',
+            ],
+        );
+
+        self::assertStringContainsString(
+            "reason='" . ConcurrencyLimitReason::MemoryBelowMinimum->value . "'",
+            $output,
+        );
+    }
+
+    /**
+     * @param list<string> $args
+     * @param list<string> $phpArgs
+     */
+    private function assertStartIsRefused(
+        string $reason,
+        array $args = [],
+        array $phpArgs = [],
+    ): void {
         $this->stopServer();
         $process = new Process([
             'php',
             '-dpcov.enabled=0',
+            ...$phpArgs,
             $this->serverScript(),
             '--transport=tcp',
             '--log',
@@ -152,22 +195,6 @@ trait RequestBudgetTestsTrait
                     $reason,
                 ),
             ],
-        );
-    }
-
-    public function testAServerBelowTheRecommendedMemoryLimitStartsWithAWarning(): void
-    {
-        $output = $this->createServerProcess(
-            'tcp',
-            [
-                '--log',
-                '--memory-limit=96M',
-            ],
-        );
-
-        self::assertStringContainsString(
-            "reason='" . ConcurrencyLimitReason::MemoryBelowMinimum->value . "'",
-            $output,
         );
     }
 }

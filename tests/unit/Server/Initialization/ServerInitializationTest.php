@@ -247,6 +247,30 @@ final class ServerInitializationTest extends TestCase
         );
     }
 
+    public function test_starting_leaves_the_arguments_of_calls_out_of_exception_traces(): void
+    {
+        $this->memory
+            ->expects(self::once())
+            ->method('omitTraceArguments');
+
+        $this->subject->start();
+    }
+
+    public function test_exception_traces_that_hold_requests_refuse_the_start_before_the_directory_is_prepared(): void
+    {
+        $this->memory
+            ->method('omitTraceArguments')
+            ->willThrowException(new RuntimeException('The trace setting is refused.'));
+        $this->directory
+            ->expects(self::never())
+            ->method('prepareToServe');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The trace setting is refused.');
+
+        $this->subject->start();
+    }
+
     public function test_a_memory_limit_already_exceeded_refuses_the_start_before_the_directory_is_prepared(): void
     {
         $this->memory

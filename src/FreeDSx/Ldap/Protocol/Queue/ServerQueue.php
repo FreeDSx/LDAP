@@ -44,6 +44,7 @@ use Generator;
 
 use function array_shift;
 use function is_array;
+use function microtime;
 use function strlen;
 
 /**
@@ -280,6 +281,27 @@ class ServerQueue extends LdapQueue implements ConnectionControl
     {
         return parent::hasBufferedInput()
             || !$this->readAhead->isEmpty();
+    }
+
+    /**
+     * Drops what the client sends until it closes the connection or the seconds have passed.
+     */
+    public function discardInput(float $seconds): void
+    {
+        $this->storageConnection->release();
+        $this->arrival->close();
+        $this->readAhead->clear();
+        $this->buffer = '';
+        $this->toConsume = '';
+        $deadline = microtime(true) + $seconds;
+
+        try {
+            do {
+                $left = $deadline - microtime(true);
+            } while ($left > 0 && $this->socket->read($left) !== false);
+        } catch (ConnectionException) {
+            // The time has passed or the connection is gone.
+        }
     }
 
     /**

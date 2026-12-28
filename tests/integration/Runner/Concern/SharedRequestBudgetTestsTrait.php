@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner\Concern;
 
+use Closure;
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -22,9 +24,11 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\FreeDSx\Ldap\Protocol\ValuelessAttributesRequest;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\RequestBudgetClientTrait;
 
+use function array_fill;
 use function array_map;
 use function fclose;
 use function fwrite;
@@ -41,6 +45,8 @@ trait SharedRequestBudgetTestsTrait
 {
     use RawClientQueueTrait;
     use RequestBudgetClientTrait;
+
+    private const MANY_CLIENTS = 20;
 
     public function testARequestIsAnsweredBusyWhileOtherConnectionsHoldWhatTheProcessMayHold(): void
     {
@@ -198,6 +204,39 @@ trait SharedRequestBudgetTestsTrait
         }
     }
 
+    public function testRequestsThatEndTheirSessionsAreNotHeldWhileTheClientsAreYetToClose(): void
+    {
+        self::assertSame(
+            array_fill(
+                0,
+                self::MANY_CLIENTS,
+                ResultCode::PROTOCOL_ERROR,
+            ),
+            $this->resultsOfManyClientsSending(
+                new ValuelessAttributesRequest(operationTag: 4),
+                self::disconnectionCode(...),
+            ),
+        );
+    }
+
+    public function testRequestsThatAreRefusedAreNotHeldWhileTheyAreAnswered(): void
+    {
+        self::assertSame(
+            array_fill(
+                0,
+                self::MANY_CLIENTS,
+                [1 => ResultCode::PROTOCOL_ERROR],
+            ),
+            $this->resultsOfManyClientsSending(
+                new ValuelessAttributesRequest(operationTag: 8),
+                fn(ClientQueue $queue): array => $this->resultCodesFor(
+                    $queue,
+                    1,
+                ),
+            ),
+        );
+    }
+
     public function testReadingARequestWaitsUntilOtherConnectionsReleaseWhatTheProcessMayHold(): void
     {
         $this->createServerProcess(
@@ -321,6 +360,60 @@ trait SharedRequestBudgetTestsTrait
      * @return list<string>
      */
     abstract protected static function untranslatedStorageArgs(): array;
+
+    /**
+     * Sends a request on each of many connections before reading what any of them was told.
+     *
+     * @template TResult
+     * @param Closure(ClientQueue): TResult $readResult
+     * @return list<TResult>
+     */
+    private function resultsOfManyClientsSending(
+        RequestInterface $request,
+        Closure $readResult,
+    ): array {
+        $this->createServerProcess(
+            'tcp',
+            ['--memory-limit=128M'],
+            phpArgs: ['-dzend.exception_ignore_args=0'],
+        );
+        $queues = [];
+
+        try {
+            for ($i = 0; $i < self::MANY_CLIENTS; $i++) {
+                $queues[] = $this->rawQueue();
+            }
+            foreach ($queues as $queue) {
+                $queue->sendMessage(new LdapMessageRequest(
+                    1,
+                    $request,
+                ));
+            }
+
+            return array_map(
+                $readResult,
+                $queues,
+            );
+        } finally {
+            foreach ($queues as $queue) {
+                $queue->close();
+            }
+        }
+    }
+
+    /**
+     * The result code of the notice that ends the session, or null when another message arrives instead.
+     */
+    private static function disconnectionCode(ClientQueue $queue): ?int
+    {
+        try {
+            $queue->getMessage();
+        } catch (UnsolicitedNotificationException $e) {
+            return $e->getCode();
+        }
+
+        return null;
+    }
 
     /**
      * Retries until the server notices the stalled connection closed and stops answering busy.
