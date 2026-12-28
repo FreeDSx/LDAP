@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
@@ -188,7 +187,6 @@ final class PasswordPolicyForwardEventsTest extends TestCase
     ): void {
         $options = TestServerOptions::provider()
             ->setLogger($this->logger)
-            ->setAclRules(AclRules::default())
             ->setInitialSettings((new InitialSettings())->setPasswordPolicy(new PasswordPolicy(
                 lockout: new PasswordLockoutRules(
                     enabled: true,

@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AttributeProjection;
@@ -26,17 +25,16 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -172,16 +170,21 @@ final class SyncResultProjectorTest extends TestCase
             $request,
             $this->searcher(
                 $request,
-                AclRules::fromEmpty(
-                    operations: [
-                        OperationRule::allow(
-                            Subject::authenticated(),
-                            new AnyTargetMatcher(),
-                            OperationType::Search,
-                        ),
-                    ],
-                    confidential: [ConfidentialAccessRule::allowAny(Subject::authenticated())],
-                ),
+                AccessRule::allow(
+                    'readable passwords',
+                    10,
+                    [AccessRight::Read],
+                )
+                    ->to(AccessSubject::authenticated())
+                    ->on(AccessTarget::everyEntry())
+                    ->forAttributes('userPassword'),
+                AccessRule::allow(
+                    'confidential passwords',
+                    10,
+                    [AccessRight::ReadConfidential],
+                )
+                    ->to(AccessSubject::authenticated())
+                    ->forAttributes('userPassword'),
             ),
         );
 
@@ -940,14 +943,14 @@ final class SyncResultProjectorTest extends TestCase
 
     private function searcher(
         SearchRequest $request,
-        ?AclRules $rules = null,
+        AccessRule ...$rules,
     ): SyncAudience {
         $token = BindToken::fromDn('cn=user,dc=example,dc=com');
         $options = TestServerOptions::defaults();
-
-        if ($rules !== null) {
-            $options->setAclRules($rules);
-        }
+        TestServerOptions::addRules(
+            $options,
+            ...$rules,
+        );
 
         return SyncAudience::searcher(
             $token,

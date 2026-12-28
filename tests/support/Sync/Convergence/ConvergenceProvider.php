@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\SyncRequest;
@@ -29,9 +28,6 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -47,6 +43,11 @@ use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -285,21 +286,26 @@ final class ConvergenceProvider
 
     private static function options(StorageConfigInterface $storage): ServerOptions
     {
-        $options = (new ServerOptions(
+        $hidden = AccessRule::deny(
+            'hidden from the sync',
+            10,
+            [
+                AccessRight::Search,
+                AccessRight::Compare,
+            ],
+        )
+            ->to(AccessSubject::user(self::SYNC_IDENTITY))
+            ->on(AccessTarget::subtree(self::HIDDEN));
+
+        return (new ServerOptions(
             new DatabaseConfig(
                 $storage,
                 [self::BASE],
             ),
-            initialSettings: TestServerOptions::withoutPolicy(),
+            initialSettings: TestServerOptions::withoutPolicy()
+                ->setAccess(new AccessSettings(rules: [$hidden])),
         ))
             ->setReplicationConfig(ReplicationConfig::forProvider(new NodeId('provider')));
-
-        return $options->setAclRules($options->getAclRules()->prepend(OperationRule::deny(
-            Subject::dn(self::SYNC_IDENTITY),
-            Target::subtree(self::HIDDEN),
-            OperationType::Search,
-            OperationType::Compare,
-        )));
     }
 
     /**

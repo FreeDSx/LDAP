@@ -58,11 +58,11 @@ final class ServerRunnerPcntlTest extends ServerRunnerLimitsTestCase
         $queue->getMessage(1);
 
         try {
-            $flagFile->write('deny-sn-parent-only');
+            $flagFile->write('reloaded-parent-only');
             $this->sendServerSignal(SIGHUP);
 
             $queue->getMessage();
-            self::fail('The session continued under the access policy the server moved on from.');
+            self::fail('The session continued under the configuration the server moved on from.');
         } catch (UnsolicitedNotificationException $e) {
             self::assertTrue($e->isNoticeOfDisconnection());
             self::assertSame(

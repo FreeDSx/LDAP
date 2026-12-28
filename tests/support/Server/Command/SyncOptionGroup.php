@@ -5,17 +5,13 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
-use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
@@ -23,6 +19,9 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+
+use function array_map;
 
 /**
  * Serving as a content synchronization provider, and what the sync identity cn=user may see.
@@ -53,7 +52,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 'allow-sync',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the (privileged) content-sync control over dc=foo,dc=bar, dc=other,dc=test and the root',
+                'Grant cn=user the (privileged) content-sync control over every entry',
             )
             ->addOption(
                 'allow-people-sync',
@@ -123,105 +122,145 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 requireConfidentiality: $input->getOption('require-sync-confidentiality') === true,
             );
         }
+        TestServerOptions::addRules(
+            $options,
+            ...$this->syncGrants($input),
+            ...$this->hiddenEntries($input),
+            ...$this->attributeDenials($input),
+        );
+    }
+
+    /**
+     * @return list<AccessRule>
+     */
+    private function syncGrants(InputInterface $input): array
+    {
+        $rules = [];
+
         if ($input->getOption('allow-sync') === true) {
-            $options->setAclRules($options->getAclRules()->append(
-                $this->syncControlRule(Target::subtree('dc=foo,dc=bar')),
-                $this->syncControlRule(Target::subtree('dc=other,dc=test')),
-                $this->syncControlRule(Target::dn('')),
-            ));
+            // A rule cannot name the root a sync may start from.
+            $rules[] = self::syncing(
+                'syncing everything',
+                AccessSubject::user(self::SYNC_IDENTITY),
+                AccessTarget::everyEntry(),
+            );
         }
         if ($input->getOption('allow-people-sync') === true) {
-            $options->setAclRules($options->getAclRules()->append(ControlRule::allow(
-                Subject::dnSubtree('ou=people,dc=foo,dc=bar'),
-                Target::subtree('dc=foo,dc=bar'),
-                Control::OID_SYNC_REQUEST,
-            )));
-        }
-        $this->denyReadToSync(
-            $input,
-            $options,
-        );
-
-        /** @var list<string> $allHiddenFromSync */
-        $allHiddenFromSync = $input->getOption('hide-from-sync');
-        foreach ($allHiddenFromSync as $hiddenFromSync) {
-            $options->setAclRules($options->getAclRules()->prepend(
-                $this->hiddenFrom(
-                    Subject::dn(self::SYNC_IDENTITY),
-                    $hiddenFromSync,
-                ),
-                $this->hiddenFrom(
-                    Subject::replicaNodes(),
-                    $hiddenFromSync,
-                ),
-            ));
+            $rules[] = self::syncing(
+                'people syncing',
+                AccessSubject::userSubtree('ou=people,dc=foo,dc=bar'),
+                AccessTarget::subtree('dc=foo,dc=bar'),
+            );
         }
 
+        return $rules;
+    }
+
+    /**
+     * @return list<AccessRule>
+     */
+    private function hiddenEntries(InputInterface $input): array
+    {
+        /** @var list<string> $hiddenFromSync */
+        $hiddenFromSync = $input->getOption('hide-from-sync');
         $hiddenFromAnyone = $this->getStringOption(
             $input,
             'hide-from-anyone',
         );
+        $rules = [];
+
+        if ($hiddenFromSync !== []) {
+            $rules[] = self::hiding('hidden from a sync')
+                ->to(
+                    AccessSubject::user(self::SYNC_IDENTITY),
+                    AccessSubject::replicas(),
+                )
+                ->on(...array_map(
+                    AccessTarget::subtree(...),
+                    $hiddenFromSync,
+                ));
+        }
         if ($hiddenFromAnyone !== '') {
-            $options->setAclRules($options->getAclRules()->prepend($this->hiddenFrom(
-                Subject::anyone(),
-                $hiddenFromAnyone,
-            )));
+            $rules[] = self::hiding('hidden from anyone')
+                ->to(AccessSubject::anyone())
+                ->on(AccessTarget::subtree($hiddenFromAnyone));
         }
 
-        $deniedForward = $this->getStringOption(
-            $input,
-            'deny-replica-forward',
-        );
-        if ($deniedForward !== '') {
-            $options->setAclRules($options->getAclRules()->prepend(AttributeRule::deny(
-                Subject::replicaNodes(),
-                Target::subtree($deniedForward),
-                PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
-                PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
-                PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
-                PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
-            )->forWrite()));
-        }
+        return $rules;
     }
 
-    private function denyReadToSync(
-        InputInterface $input,
-        ServerOptions $options,
-    ): void {
+    /**
+     * @return list<AccessRule>
+     */
+    private function attributeDenials(InputInterface $input): array
+    {
         $unreadable = $this->getStringOption(
             $input,
             'unreadable-to-sync',
         );
+        $deniedForward = $this->getStringOption(
+            $input,
+            'deny-replica-forward',
+        );
+        $rules = [];
 
-        if ($unreadable === '') {
-            return;
+        if ($unreadable !== '') {
+            // Covering every entry would deny filtering on it as well.
+            $rules[] = AccessRule::deny(
+                'unreadable to a sync',
+                10,
+                [AccessRight::Read],
+            )
+                ->to(AccessSubject::user(self::SYNC_IDENTITY))
+                ->on(
+                    AccessTarget::subtree('dc=foo,dc=bar'),
+                    AccessTarget::subtree('dc=other,dc=test'),
+                )
+                ->forAttributes($unreadable);
+        }
+        if ($deniedForward !== '') {
+            $rules[] = AccessRule::deny(
+                'no forwarded policy state',
+                10,
+                [AccessRight::Modify],
+            )
+                ->to(AccessSubject::replicas())
+                ->on(AccessTarget::subtree($deniedForward))
+                ->forAttributes(
+                    PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
+                    PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
+                    PasswordPolicyOid::NAME_PWD_LAST_SUCCESS,
+                    PasswordPolicyOid::NAME_PWD_GRACE_USE_TIME,
+                );
         }
 
-        $options->setAclRules($options->getAclRules()->prepend(AttributeRule::deny(
-            Subject::dn(self::SYNC_IDENTITY),
-            Target::any(),
-            $unreadable,
-        )));
+        return $rules;
     }
 
-    private function hiddenFrom(
-        SubjectMatcherInterface $subject,
-        string $subtree,
-    ): OperationRule {
-        return OperationRule::deny(
-            $subject,
-            Target::subtree($subtree),
-            OperationType::Search,
-            OperationType::Compare,
-        );
+    private static function syncing(
+        string $name,
+        AccessSubject $subject,
+        AccessTarget $target,
+    ): AccessRule {
+        return AccessRule::allow(
+            $name,
+            10,
+            [AccessRight::Control],
+        )
+            ->to($subject)
+            ->on($target)
+            ->forOids(Control::OID_SYNC_REQUEST);
     }
 
-    private function syncControlRule(TargetMatcherInterface $target): ControlRule
+    private static function hiding(string $name): AccessRule
     {
-        return ControlRule::allow(
-            Subject::dn(self::SYNC_IDENTITY),
-            $target,
-            Control::OID_SYNC_REQUEST,
+        return AccessRule::deny(
+            $name,
+            10,
+            [
+                AccessRight::Search,
+                AccessRight::Compare,
+            ],
         );
     }
 }

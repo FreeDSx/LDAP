@@ -20,8 +20,10 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\Access\OperationAuthorizationMiddleware;
@@ -133,9 +135,20 @@ final class PrivilegedControlEventsTest extends TestCase
 
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::defaults()
-            ->setLogger($this->logger)
-            ->setAclRules(AclRules::default()->with(RulePresets::selfServiceWrites()));
+        $options = TestServerOptions::defaults()->setLogger($this->logger);
+        TestServerOptions::addRules(
+            $options,
+            AccessRule::allow(
+                'own description',
+                10,
+                [AccessRight::Modify],
+            )
+                ->to(AccessSubject::self())
+                ->on(AccessTarget::everyEntry())
+                ->forAttributes('description'),
+        );
+
+        return $options;
     }
 
     private function authorizeOwnModify(Control $control): void

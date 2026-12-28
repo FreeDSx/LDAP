@@ -636,7 +636,7 @@ final class AclIntegrationTest extends ServerTestCase
         self::assertNull($results->first()?->get('userPassword'));
     }
 
-    public function testAConstructorBuiltDenyStripsTheAttributeRegardlessOfSpelling(): void
+    public function testARuleSpelledInAnotherCaseStripsTheAttribute(): void
     {
         $this->authenticateAdmin();
 

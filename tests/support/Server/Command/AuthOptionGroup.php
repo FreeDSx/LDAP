@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
@@ -19,6 +20,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\SingleCertificateMapper;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function is_string;
 
@@ -53,6 +55,8 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
      */
     private const MANAGER_PASSWORD_HASH = '{ARGON2}$argon2id$v=19$m=7168,t=5,p=1$SnBXVkNMVW1QblJNbDBmZA'
         . '$vfjCENdTeG1phHGcXorDOR6nWmTcQ8Glptu0nQBbW9M';
+
+    private const CONTENT_DN = 'dc=foo,dc=bar';
 
     private const EXTERNAL_CA_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-ca.crt';
 
@@ -118,7 +122,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 'allow-proxy-to-manager',
                 null,
                 InputOption::VALUE_NONE,
-                'Grant cn=user the Proxied Authorization control over the manager entry',
+                'Grant cn=user the Proxied Authorization control over every entry, which includes the manager',
             )
             ->addOption(
                 'grant-nodes',
@@ -166,7 +170,13 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             );
         }
         if ($input->getOption('allow-anonymous-writes') === true) {
-            $this->applyAnonymousWrites($options);
+            TestServerOptions::addRules(
+                $options,
+                self::managingContent(
+                    'anonymous managing the content',
+                    AccessSubject::anonymous(),
+                ),
+            );
         }
         if ($input->getOption('lockout-policy') === true) {
             $options->getInitialSettings()
@@ -177,11 +187,15 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 ->setManagerPassword(self::managerPassword());
         }
         if ($input->getOption('allow-proxy-to-manager') === true) {
-            $options->setAclRules($options->getAclRules()->append(ControlRule::allow(
-                Subject::dn('cn=user,dc=foo,dc=bar'),
-                Target::dn(self::MANAGER_DN),
-                Control::OID_PROXY_AUTHORIZATION,
-            )));
+            // A rule cannot name the manager.
+            TestServerOptions::addRules(
+                $options,
+                self::proxying(
+                    'the user acting as anyone',
+                    AccessSubject::user('cn=user,dc=foo,dc=bar'),
+                    AccessTarget::everyEntry(),
+                ),
+            );
         }
         if ($input->getOption('grant-nodes') === true) {
             $this->applyNodeGrants($options);
@@ -190,18 +204,46 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     private function applyNodeGrants(ServerOptions $options): void
     {
-        $content = Target::subtree('dc=foo,dc=bar');
+        TestServerOptions::addRules(
+            $options,
+            self::managingContent(
+                'nodes managing the content',
+                AccessSubject::replicas(),
+            ),
+            self::proxying(
+                'nodes acting as others',
+                AccessSubject::replicas(),
+                AccessTarget::subtree(self::CONTENT_DN),
+            ),
+        );
+    }
 
-        $options->setAclRules($options->getAclRules()
-            ->with(RulePresets::fullAccess(
-                Subject::replicaNodes(),
-                $content,
-            ))
-            ->append(ControlRule::allow(
-                Subject::replicaNodes(),
-                $content,
-                Control::OID_PROXY_AUTHORIZATION,
-            )));
+    private static function managingContent(
+        string $name,
+        AccessSubject $subject,
+    ): AccessRule {
+        return AccessRule::preset(
+            $name,
+            10,
+            [AccessPreset::ManageEntries],
+        )
+            ->to($subject)
+            ->on(AccessTarget::subtree(self::CONTENT_DN));
+    }
+
+    private static function proxying(
+        string $name,
+        AccessSubject $subject,
+        AccessTarget $target,
+    ): AccessRule {
+        return AccessRule::allow(
+            $name,
+            10,
+            [AccessRight::Control],
+        )
+            ->to($subject)
+            ->on($target)
+            ->forOids(Control::OID_PROXY_AUTHORIZATION);
     }
 
     private function confidentiality(InputInterface $input): ConfidentialityRequirement
@@ -216,14 +258,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             'all' => ConfidentialityRequirement::AllOperations,
             default => ConfidentialityRequirement::None,
         };
-    }
-
-    private function applyAnonymousWrites(ServerOptions $options): void
-    {
-        $options->setAclRules($options->getAclRules()->with(RulePresets::fullAccess(
-            Subject::anonymous(),
-            Target::subtree('dc=foo,dc=bar'),
-        )));
     }
 
     private function applyExternal(
@@ -245,12 +279,13 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $options->setAclRules(
-            $options->getAclRules()->append(ControlRule::allow(
-                Subject::dn(self::EXTERNAL_USER_DN),
-                Target::subtree('dc=foo,dc=bar'),
-                Control::OID_PROXY_AUTHORIZATION,
-            )),
+        TestServerOptions::addRules(
+            $options,
+            self::proxying(
+                'the certificate user acting as others',
+                AccessSubject::user(self::EXTERNAL_USER_DN),
+                AccessTarget::subtree(self::CONTENT_DN),
+            ),
         );
     }
 }
