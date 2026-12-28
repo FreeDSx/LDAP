@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerMonitorHandler;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
@@ -664,7 +665,7 @@ final class ServerMonitorHandlerTest extends TestCase
     private function responder(): GeneratedEntryResponder
     {
         return new GeneratedEntryResponder(
-            new RuleBasedAccessControl(),
+            new RuleBasedAccessControl(BuiltInRules::all()),
             $this->fromContainer(FilterEvaluatorInterface::class),
             $this->serverOptions()->getSchema(),
         );

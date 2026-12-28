@@ -49,11 +49,11 @@ use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\AccessControl\Read\ReadScopeInterface;
 use FreeDSx\Ldap\Server\AccessControl\Read\UnrestrictedReadScope;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
@@ -706,10 +706,11 @@ class ServerPagingHandlerTest extends TestCase
         $this->drive(
             $this->makeHandler(new RuleBasedAccessControl(AclRules::fromEmpty(
                 operations: [OperationRule::allow(Subject::anyone())],
-            )->with(RulePresets::withheldAttributes(
-                Subject::anyone(),
-                'sn',
-            )))),
+                filters: [FilterAccessRule::deny(
+                    Subject::anyone(),
+                    'sn',
+                )],
+            ))),
             new LdapMessageRequest(
                 2,
                 $this->makeSearchRequest(),

@@ -16,11 +16,11 @@ namespace FreeDSx\Ldap\Server\AccessControl\Target;
 /**
  * Factory for common target matchers.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final class Target
+class Target
 {
     private function __construct() {}
 

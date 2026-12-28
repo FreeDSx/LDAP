@@ -56,7 +56,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
 
     /**
      * @param AccessSettings|null $settings The stored settings the policy was built from, or null while unknown.
-     * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
+     * @param AccessPolicySourceInterface|null $source Where the policy is read again.
      */
     public function __construct(
         private AccessControlInterface $current,
@@ -68,7 +68,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
      * Every later decision uses the new policy, including those of an operation already in progress (RFC 4513 §6.1).
      *
      * @param AccessSettings|null $settings The stored settings the policy was built from, or null while unknown.
-     * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
+     * @param AccessPolicySourceInterface|null $source Where the policy is read again.
      */
     public function replace(
         AccessControlInterface $policy,
@@ -93,7 +93,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
      *
      * @internal
      *
-     * @param AccessPolicySourceInterface|null $source Where the same rules are read again with the settings stored then.
+     * @param AccessPolicySourceInterface|null $source Where the policy is read again.
      */
     public function refuse(
         AccessControlInterface $policy,
@@ -125,7 +125,7 @@ final class ReloadableAccessControl implements AccessControlInterface, BackendAw
     }
 
     /**
-     * Has the next decision read the settings the rules in force are combined with again.
+     * Has the next decision read the stored settings again.
      *
      * @internal
      */

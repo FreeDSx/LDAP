@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
  * Unlike the other rules this carries no target: confidentiality is answered before a search runs, when no
  * entry is in hand, so it can only depend on the subject.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

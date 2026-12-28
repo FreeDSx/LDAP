@@ -44,7 +44,6 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
     ): void {
         $this->accessControl->replace(
             $this->policies->make(
-                $options->getAclRules(),
                 $options->getSchema(),
                 $access,
             ),
@@ -60,7 +59,6 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
     {
         $this->accessControl->refuse(
             $this->policies->make(
-                $options->getAclRules(),
                 $options->getSchema(),
                 new AccessSettings(),
             ),
@@ -88,12 +86,11 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
     }
 
     /**
-     * Takes the rules out of the options now, since a reloader that fails later may have changed the options in place.
+     * Takes the schema out of the options now, since a reloader that fails later may have changed the options in place.
      */
     private function sourceOf(ServerOptions $options): StoredAccessPolicy
     {
         return new StoredAccessPolicy(
-            $options->getAclRules(),
             $options->getSchema(),
             $this->settings,
             $this->policies,

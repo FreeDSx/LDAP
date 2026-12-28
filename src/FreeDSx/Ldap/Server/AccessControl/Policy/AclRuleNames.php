@@ -81,36 +81,36 @@ readonly class AclRuleNames
 
     public function canonicalize(AclRules $rules): AclRules
     {
-        return $rules
-            ->replaceOperationRules(...$this->rules(
+        return AclRules::fromEmpty(
+            operations: $this->rules(
                 $rules->getOperationRules(),
                 $this->operationRule(...),
-            ))
-            ->replaceAttributeRules(...$this->rules(
+            ),
+            attributes: $this->rules(
                 $rules->getAttributeRules(),
                 $this->attributeRule(...),
-            ))
-            ->replaceControlRules(...$this->rules(
+            ),
+            controls: $this->rules(
                 $rules->getControlRules(),
                 $this->controlRule(...),
-            ))
-            ->replaceExtendedOperationRules(...$this->rules(
+            ),
+            extendedOps: $this->rules(
                 $rules->getExtendedOperationRules(),
                 $this->extendedOperationRule(...),
-            ))
-            ->replaceConfidentialAccess(...$this->rules(
+            ),
+            confidential: $this->rules(
                 $rules->getConfidentialAccessRules(),
                 $this->confidentialRule(...),
-            ))
-            ->replaceRelocationRules(...$this->rules(
+            ),
+            relocations: $this->rules(
                 $rules->getRelocationRules(),
                 $this->relocationRule(...),
-            ))
-            ->replaceFilterAccess(...$this->rules(
+            ),
+            filters: $this->rules(
                 $rules->getFilterAccessRules(),
                 $this->filterRule(...),
-            ))
-            ->replaceAdministrators(...$this->administrators);
+            ),
+        )->replaceAdministrators(...$this->administrators);
     }
 
     /**

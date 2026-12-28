@@ -18,9 +18,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 /**
  * An ordered access control rule, whose effect applies once its subject matches.
  *
- * Implemented by the library's rule classes only, as the rule sets accept no other kind of rule.
- *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -37,8 +35,6 @@ interface AclRuleInterface
 
     /**
      * The same rule under the given name.
-     *
-     * @internal
      */
     public function named(?string $name): static;
 }

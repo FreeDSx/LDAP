@@ -14,17 +14,20 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
@@ -39,7 +42,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 final class AccessControlReloaderTest extends TestCase
 {
-    private const OID = '1.2.3.4';
+    private const OID = ExtendedRequest::OID_PPOLICY_STATE_FORWARD;
 
     private const USER = 'cn=user,dc=foo,dc=bar';
 
@@ -76,8 +79,8 @@ final class AccessControlReloaderTest extends TestCase
         $allowedBefore = $this->allowsTheOperation();
 
         $this->subject->install(
-            $this->allowing('cn=user,dc=foo,dc=bar'),
-            new AccessSettings(),
+            $this->options,
+            $this->allowing(self::USER),
         );
 
         self::assertSame(
@@ -89,8 +92,8 @@ final class AccessControlReloaderTest extends TestCase
     public function test_an_installed_rule_naming_its_subject_by_an_alias_applies(): void
     {
         $this->subject->install(
+            $this->options,
             $this->allowing('commonName=user,dc=foo,dc=bar'),
-            new AccessSettings(),
         );
 
         self::assertTrue($this->allowsTheOperation());
@@ -98,13 +101,9 @@ final class AccessControlReloaderTest extends TestCase
 
     public function test_an_installed_rule_naming_its_subject_by_an_alias_the_reloaded_schema_adds_applies(): void
     {
-        $reloaded = $this->allowing('reloadedAlias=user,dc=foo,dc=bar');
-        $reloaded->getSchemaConfig()
-            ->addSource(new LdifSchemaSource(self::RELOADED_SCHEMA));
-
         $this->subject->install(
-            $reloaded,
-            new AccessSettings(),
+            $this->reloadedSchema(),
+            $this->allowing('reloadedAlias=user,dc=foo,dc=bar'),
         );
 
         self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
@@ -131,31 +130,19 @@ final class AccessControlReloaderTest extends TestCase
     public function test_followed_options_decide_with_the_administrators_stored_now(): void
     {
         $this->store(new AccessSettings([self::USER]));
-        $this->subject->follow((clone $this->options)->setAclRules(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(
-                Subject::administrators(),
-                self::OID,
-            )],
-        )));
+        $this->subject->follow($this->options);
 
         self::assertTrue($this->allowsTheOperation());
     }
 
-    public function test_a_reread_combines_the_installed_rules_with_the_administrators_stored_now(): void
+    public function test_a_reread_decides_with_the_administrators_stored_now(): void
     {
-        $options = (clone $this->options)->setAclRules(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(
-                Subject::administrators(),
-                self::OID,
-            )],
-        ));
         $this->subject->install(
-            $options,
+            $this->options,
             new AccessSettings([self::USER]),
         );
         $before = $this->allowsTheOperation();
         $this->store(new AccessSettings(['cn=other,dc=foo,dc=bar']));
-        $options->setAclRules(AclRules::fromEmpty());
 
         $this->subject->reread();
 
@@ -169,19 +156,34 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_a_refused_configuration_allows_nothing_until_one_is_installed(): void
+    public function test_a_reread_uses_the_schema_installed_and_not_one_the_options_were_given_since(): void
     {
-        $options = $this->allowing(self::USER);
+        $options = $this->reloadedSchema();
         $this->subject->install(
             $options,
             new AccessSettings(),
         );
+        $this->store(new AccessSettings(['reloadedAlias=user,dc=foo,dc=bar']));
+        $options->setSchemaConfig(new SchemaConfig());
+
+        $this->subject->reread();
+
+        self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
+    }
+
+    public function test_a_refused_configuration_allows_nothing_until_one_is_installed(): void
+    {
+        $access = $this->allowing(self::USER);
+        $this->subject->install(
+            $this->options,
+            $access,
+        );
         $before = $this->allowsTheOperation();
-        $this->subject->refuse($options);
+        $this->subject->refuse($this->options);
         $refused = $this->allowsTheOperation();
         $this->subject->install(
-            $options,
-            new AccessSettings(),
+            $this->options,
+            $access,
         );
 
         self::assertSame(
@@ -206,14 +208,29 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    private function allowing(string $dn): ServerOptions
+    private function allowing(string $dn): AccessSettings
     {
-        return (clone $this->options)->setAclRules(AclRules::fromEmpty(
-            extendedOps: [ExtendedOperationRule::allow(
-                Subject::dn($dn),
-                self::OID,
-            )],
-        ));
+        $rule = AccessRule::allow(
+            'extended',
+            10,
+            [AccessRight::Extended],
+        );
+
+        return (new AccessSettings())->withRules(
+            $rule
+                ->to(AccessSubject::user($dn))
+                ->forOids(self::OID)
+                ->toStored(),
+        );
+    }
+
+    private function reloadedSchema(): ServerOptions
+    {
+        $options = clone $this->options;
+        $options->getSchemaConfig()
+            ->addSource(new LdifSchemaSource(self::RELOADED_SCHEMA));
+
+        return $options;
     }
 
     private function store(AccessSettings $settings): void

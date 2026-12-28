@@ -14,37 +14,27 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Operation\OperationType;
-use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Preset\AclPresetInterface;
-use FreeDSx\Ldap\Server\AccessControl\Preset\FullAccess;
-use FreeDSx\Ldap\Server\AccessControl\Preset\GeneratedEntryAccess;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
-use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
-use FreeDSx\Ldap\Server\AccessControl\Target\AnyTargetMatcher;
 
 use function array_values;
 use function count;
 
 /**
- * The rule sets and defaults that configure {@see RuleBasedAccessControl}.
+ * The rules an access policy decides by, each kind in a list of its own.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class AclRules
+readonly class AclRules
 {
     /**
      * @param OperationRuleInterface[] $operations Evaluated in order; first match wins, per changed attribute for a Modify.
@@ -68,10 +58,6 @@ final readonly class AclRules
     ) {}
 
     /**
-     * A blank ruleset to build up with presets and rules; anything left unmatched is denied.
-     *
-     * Unlike default() it adds no credential protection, so any userPassword rule is yours to add.
-     *
      * @param OperationRuleInterface[] $operations
      * @param AttributeRule[] $attributes
      * @param ControlRule[] $controls
@@ -167,134 +153,7 @@ final readonly class AclRules
     }
 
     /**
-     * Discards every operation rule already present, including any the default installed.
-     */
-    public function replaceOperationRules(OperationRuleInterface ...$operations): self
-    {
-        return new self(
-            $operations,
-            $this->attributes,
-            $this->controls,
-            $this->extendedOps,
-            $this->confidential,
-            $this->relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Discards every attribute rule already present, including the credential protection of the default.
-     */
-    public function replaceAttributeRules(AttributeRule ...$attributes): self
-    {
-        return new self(
-            $this->operations,
-            $attributes,
-            $this->controls,
-            $this->extendedOps,
-            $this->confidential,
-            $this->relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Discards every control rule already present, including any the default installed.
-     */
-    public function replaceControlRules(ControlRule ...$controls): self
-    {
-        return new self(
-            $this->operations,
-            $this->attributes,
-            $controls,
-            $this->extendedOps,
-            $this->confidential,
-            $this->relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Discards every extended operation rule already present, including any the default installed.
-     */
-    public function replaceExtendedOperationRules(ExtendedOperationRule ...$extendedOps): self
-    {
-        return new self(
-            $this->operations,
-            $this->attributes,
-            $this->controls,
-            $extendedOps,
-            $this->confidential,
-            $this->relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Rules gating reads of schema attributes marked X-CONFIDENTIAL; nothing may read them without a grant.
-     *
-     * Discards every confidential rule already present.
-     */
-    public function replaceConfidentialAccess(ConfidentialAccessRule ...$confidential): self
-    {
-        return new self(
-            $this->operations,
-            $this->attributes,
-            $this->controls,
-            $this->extendedOps,
-            $confidential,
-            $this->relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Rules gating whether entries may leave or arrive in a container, consulted only when a move changes the parent.
-     *
-     * Discards every relocation rule already present.
-     */
-    public function replaceRelocationRules(RelocationRule ...$relocations): self
-    {
-        return new self(
-            $this->operations,
-            $this->attributes,
-            $this->controls,
-            $this->extendedOps,
-            $this->confidential,
-            $relocations,
-            $this->filters,
-            $this->administrators,
-        );
-    }
-
-    /**
-     * Rules gating which attributes may be named in a search filter; anything unmatched stays filterable.
-     *
-     * Discards every filter rule already present.
-     */
-    public function replaceFilterAccess(FilterAccessRule ...$filters): self
-    {
-        return new self(
-            $this->operations,
-            $this->attributes,
-            $this->controls,
-            $this->extendedOps,
-            $this->confidential,
-            $this->relocations,
-            $filters,
-            $this->administrators,
-        );
-    }
-
-    /**
      * Records the stored administrators the rules were completed with.
-     *
-     * @internal
      */
     public function replaceAdministrators(SubjectMatcherInterface ...$administrators): self
     {
@@ -311,100 +170,23 @@ final readonly class AclRules
     }
 
     /**
-     * Append rules, each to the list of its kind, so anything already present matches first.
-     *
-     * @throws InvalidArgumentException when a rule is of a kind no list holds
-     */
-    public function append(AclRuleInterface ...$rules): self
-    {
-        return self::joined(
-            $this,
-            self::sorted(array_values($rules)),
-            $this->administrators,
-        );
-    }
-
-    /**
      * Prepend rules, each to the list of its kind, so they match ahead of anything already present.
      *
      * @throws InvalidArgumentException when a rule is of a kind no list holds
      */
     public function prepend(AclRuleInterface ...$rules): self
     {
-        return self::joined(
-            self::sorted(array_values($rules)),
-            $this,
-            $this->administrators,
-        );
-    }
+        $first = self::sorted(array_values($rules));
 
-    /**
-     * Apply presets in order, each building on the rules the one before it left.
-     */
-    public function with(AclPresetInterface ...$presets): self
-    {
-        $rules = $this;
-
-        foreach ($presets as $preset) {
-            $rules = $preset->applyTo($rules);
-        }
-
-        return $rules;
-    }
-
-    /**
-     * The default rules, where reads are open to authenticated identities and writes require a grant.
-     *
-     * @see RulePresets
-     */
-    public static function default(): self
-    {
-        $administrators = Subject::administrators();
-        $rules = self::fromEmpty(
-            operations: [
-                OperationRule::allow(
-                    Subject::authenticated(),
-                    new AnyTargetMatcher(),
-                    OperationType::Search,
-                    OperationType::Compare,
-                )->named(BuiltInRule::AuthenticatedReads->value),
-            ],
-        );
-
-        // The replica grants come after the credential protection, whose deny on the lock would otherwise come first.
-        return $rules->with(
-            new FullAccess(
-                $administrators,
-                name: BuiltInRule::Administrators->value,
-            ),
-            GeneratedEntryAccess::monitor(
-                $administrators,
-                BuiltInRule::MonitorAccess->value,
-            ),
-            RulePresets::credentialProtection(),
-            RulePresets::replicaGrants(),
-        );
-    }
-
-    /**
-     * Each list of the first rule set followed by the same list of the second, under the given administrators.
-     *
-     * @param list<SubjectMatcherInterface> $administrators
-     */
-    private static function joined(
-        self $first,
-        self $second,
-        array $administrators,
-    ): self {
         return new self(
-            [...$first->operations, ...$second->operations],
-            [...$first->attributes, ...$second->attributes],
-            [...$first->controls, ...$second->controls],
-            [...$first->extendedOps, ...$second->extendedOps],
-            [...$first->confidential, ...$second->confidential],
-            [...$first->relocations, ...$second->relocations],
-            [...$first->filters, ...$second->filters],
-            $administrators,
+            [...$first->operations, ...$this->operations],
+            [...$first->attributes, ...$this->attributes],
+            [...$first->controls, ...$this->controls],
+            [...$first->extendedOps, ...$this->extendedOps],
+            [...$first->confidential, ...$this->confidential],
+            [...$first->relocations, ...$this->relocations],
+            [...$first->filters, ...$this->filters],
+            $this->administrators,
         );
     }
 

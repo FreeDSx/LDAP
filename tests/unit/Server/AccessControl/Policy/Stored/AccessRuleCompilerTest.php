@@ -20,13 +20,16 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
+use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Preset\RulePresets;
+use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\AccessRuleCompiler;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
@@ -241,14 +244,11 @@ final class AccessRuleCompilerTest extends TestCase
         string $attribute,
     ): void {
         $this->person = new Dn(self::HELPDESK);
-        $this->serveOver(
-            AclRules::default(),
-            self::deny(new AccessScope(
-                [AccessRight::Modify],
-                [AccessTarget::everyEntry()],
-                [$attribute],
-            )),
-        );
+        $this->serveWithBuiltIn(self::deny(new AccessScope(
+            [AccessRight::Modify],
+            [AccessTarget::everyEntry()],
+            [$attribute],
+        )));
 
         self::assertFalse($this->mayModify('userPassword'));
         self::assertFalse($this->mayWrite(
@@ -815,15 +815,12 @@ final class AccessRuleCompilerTest extends TestCase
         }
     }
 
-    public function test_a_stored_rule_comes_ahead_of_the_configured_ones(): void
+    public function test_a_stored_rule_comes_ahead_of_the_built_in_ones(): void
     {
-        $this->serveOver(
-            AclRules::default(),
-            self::deny(new AccessScope(
-                [AccessRight::Search],
-                [AccessTarget::subtree(self::PEOPLE)],
-            )),
-        );
+        $this->serveWithBuiltIn(self::deny(new AccessScope(
+            [AccessRight::Search],
+            [AccessTarget::subtree(self::PEOPLE)],
+        )));
 
         self::assertSame(
             [OperationType::Compare],
@@ -997,7 +994,7 @@ final class AccessRuleCompilerTest extends TestCase
             )),
         );
 
-        foreach (RulePresets::PASSWORD_POLICY_STATE_ATTRIBUTES as $attribute) {
+        foreach (PasswordPolicyOid::STATE_ATTRIBUTES as $attribute) {
             self::assertSame(
                 [true, true, true, false],
                 [
@@ -1032,16 +1029,29 @@ final class AccessRuleCompilerTest extends TestCase
 
     private function serve(StoredAccessRule ...$rules): void
     {
-        $this->serveOver(
-            AclRules::fromEmpty(),
-            ...$rules,
+        $access = $this->stored(...$rules);
+        $names = new AclRuleNames(
+            $this->schema,
+            new AttributeTypeSpelling($this->schema),
+            $access,
+        );
+        $compiled = (new AccessRuleCompiler($this->schema))->compile($access->getRules());
+
+        $this->policy = new RuleBasedAccessControl($names->canonicalize(
+            AclRules::fromEmpty()->prepend(...$compiled),
+        ));
+    }
+
+    private function serveWithBuiltIn(StoredAccessRule ...$rules): void
+    {
+        $this->policy = (new AccessPolicyFactory())->make(
+            $this->schema,
+            $this->stored(...$rules),
         );
     }
 
-    private function serveOver(
-        AclRules $configured,
-        StoredAccessRule ...$rules,
-    ): void {
+    private function stored(StoredAccessRule ...$rules): AccessSettings
+    {
         $inOrder = [];
 
         foreach (array_values($rules) as $order => $rule) {
@@ -1054,11 +1064,7 @@ final class AccessRuleCompilerTest extends TestCase
             );
         }
 
-        $this->policy = (new AccessPolicyFactory())->make(
-            $configured,
-            $this->schema,
-            $this->administrators->withRules(...$inOrder),
-        );
+        return $this->administrators->withRules(...$inOrder);
     }
 
     private function useDirectoryWithStaffGroup(): void

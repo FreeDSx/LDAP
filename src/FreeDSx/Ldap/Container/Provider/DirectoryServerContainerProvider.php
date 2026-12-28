@@ -588,7 +588,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     }
 
     /**
-     * The configured policy, wrapped so a privileged token bypasses it and confidential attributes are withheld.
+     * The access policy, wrapped so a privileged token bypasses it and confidential attributes are withheld.
      */
     private function makeAccessControl(Container $container): AccessControlInterface
     {
@@ -605,7 +605,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(NamingContextRegistry::class),
         ));
 
-        // Both wrappers pass this inward, so the configured policy is the one that actually receives it.
+        // Both wrappers pass this inward to the access policy.
         $acl->setBackend($container->get(ReadBackendInterface::class));
 
         return $acl;
@@ -909,13 +909,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
         return new ReloadableAccessControl(
             $policies->make(
-                $options->getAclRules(),
                 $options->getSchema(),
                 $access,
             ),
             $access,
             new StoredAccessPolicy(
-                $options->getAclRules(),
                 $options->getSchema(),
                 $container->get(StoredAccessSettings::class),
                 $policies,
@@ -1374,6 +1372,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         }
 
         $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
+
+        // Kept only for tests that replace it.
+        $instances[AccessPolicyFactory::class] = $container->get(AccessPolicyFactory::class);
 
         // Kept since a reload never changes the runner.
         $instances[StorageRuntimeInterface::class] = $container->get(StorageRuntimeInterface::class);

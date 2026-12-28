@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\AnySubjectMatcher;
-use FreeDSx\Ldap\Server\AccessControl\Subject\CallbackSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SelfSubjectMatcher;
 use PHPUnit\Framework\TestCase;
 
@@ -30,16 +29,6 @@ final class ExtendedOperationRuleTest extends TestCase
 
         ExtendedOperationRule::allow(
             new SelfSubjectMatcher(),
-            ExtendedRequest::OID_PWD_MODIFY,
-        );
-    }
-
-    public function test_a_callback_subject_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        ExtendedOperationRule::deny(
-            new CallbackSubjectMatcher(static fn(): bool => true),
             ExtendedRequest::OID_PWD_MODIFY,
         );
     }

@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Target\NonAdministratorTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use PHPUnit\Framework\TestCase;
-use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Server\AccessControl\UndecidableSubjectMatcher;
 
 final class NonAdministratorTargetMatcherTest extends TestCase
 {
@@ -65,7 +65,7 @@ final class NonAdministratorTargetMatcherTest extends TestCase
     {
         $subject = new NonAdministratorTargetMatcher(
             Target::any(),
-            [Subject::callback(static fn(): bool => throw new RuntimeException('undecidable'))],
+            [new UndecidableSubjectMatcher()],
         );
 
         self::assertFalse($subject->matches($this->alice));

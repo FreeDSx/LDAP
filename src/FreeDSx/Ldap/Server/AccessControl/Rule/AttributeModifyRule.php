@@ -28,7 +28,7 @@ use function explode;
 /**
  * An ordered operation rule that decides a Modify only for the changes to the named attributes.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

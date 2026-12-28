@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
  *
  * Carries no target since a filter is answered before a search runs.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -59,8 +59,6 @@ final readonly class FilterAccessRule implements AclRuleInterface
     /**
      * The same rule leaving these attributes to a later one.
      *
-     * @internal
-     *
      * @param list<string> $attributes
      */
     public function except(array $attributes): self
@@ -75,8 +73,6 @@ final readonly class FilterAccessRule implements AclRuleInterface
     }
 
     /**
-     * @internal
-     *
      * @return list<string>
      */
     public function getExceptAttributes(): array

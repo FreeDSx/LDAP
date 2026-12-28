@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
  *
  * An empty $controlOids list matches all controls.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -33,8 +33,6 @@ final readonly class ControlRule implements AclRuleInterface
 
     /**
      * The controls refused unless a rule allows them, fixed because each conveys authority no other check covers.
-     *
-     * @internal
      */
     public const PRIVILEGED = [
         Control::OID_RELAX_RULES,

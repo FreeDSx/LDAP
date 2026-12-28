@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponde
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerRootDseHandler;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -407,7 +408,7 @@ final class ServerRootDseHandlerTest extends TestCase
     private function responder(): GeneratedEntryResponder
     {
         return new GeneratedEntryResponder(
-            new RuleBasedAccessControl(),
+            new RuleBasedAccessControl(BuiltInRules::all()),
             $this->fromContainer(
                 FilterEvaluatorInterface::class,
                 options: $this->options,

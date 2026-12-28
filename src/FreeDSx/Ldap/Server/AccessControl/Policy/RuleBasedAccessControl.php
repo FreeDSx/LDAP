@@ -45,20 +45,17 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
- * Evaluates the configured {@see AclRules}; first matching rule wins, otherwise the rule set's default applies.
+ * Evaluates the given {@see AclRules}; first matching rule wins, otherwise the default of the rule's kind applies.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
 final readonly class RuleBasedAccessControl implements AccessControlInterface, BackendAwareInterface
 {
-    private AclRules $rules;
-
     private AclRuleIndex $index;
 
-    public function __construct(?AclRules $rules = null)
+    public function __construct(private AclRules $rules)
     {
-        $this->rules = $rules ?? AclRules::default();
-        $this->index = AclRuleIndex::of($this->rules);
+        $this->index = AclRuleIndex::of($rules);
     }
 
     public function setBackend(ReadBackendInterface $backend): void

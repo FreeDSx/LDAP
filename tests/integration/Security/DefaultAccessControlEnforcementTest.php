@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
-use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\PrivilegedBypassAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
@@ -115,7 +115,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
-            new RuleBasedAccessControl(AclRules::default()),
+            new RuleBasedAccessControl(BuiltInRules::all()),
         );
     }
 

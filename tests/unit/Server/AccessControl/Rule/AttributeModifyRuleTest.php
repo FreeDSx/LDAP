@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Rule;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
@@ -64,6 +65,25 @@ final class AttributeModifyRuleTest extends TestCase
         self::assertSame(
             ['title'],
             $rule->covering(['sn', 'title']),
+        );
+    }
+
+    public function test_a_rule_naming_no_attribute_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeModifyRule::allow(new AnySubjectMatcher());
+    }
+
+    public function test_a_rule_naming_an_empty_attribute_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        AttributeModifyRule::allow(
+            new AnySubjectMatcher(),
+            new AnyTargetMatcher(),
+            'title',
+            ';x-tag',
         );
     }
 }

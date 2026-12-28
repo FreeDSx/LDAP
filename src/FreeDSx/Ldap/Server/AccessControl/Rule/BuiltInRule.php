@@ -13,9 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 
-use function array_map;
-use function array_values;
-
 /**
  * The names a denial reports for the access rules the server always applies.
  *
@@ -48,15 +45,4 @@ enum BuiltInRule: string
      * The name of a stored rule cannot start with this.
      */
     public const PREFIX = 'built-in:';
-
-    /**
-     * @return list<AclRuleInterface>
-     */
-    public function naming(AclRuleInterface ...$rules): array
-    {
-        return array_map(
-            fn(AclRuleInterface $rule): AclRuleInterface => $rule->named($this->value),
-            array_values($rules),
-        );
-    }
 }

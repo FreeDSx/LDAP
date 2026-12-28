@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
  *
  * Extended operations name no entry, so this rule carries no target and can only depend on the subject.
  *
- * @api
+ * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -32,8 +32,6 @@ final readonly class ExtendedOperationRule implements AclRuleInterface
 
     /**
      * The extended operations refused unless a rule allows them.
-     *
-     * @internal
      */
     public const PRIVILEGED = [
         ExtendedRequest::OID_PPOLICY_STATE_FORWARD,
