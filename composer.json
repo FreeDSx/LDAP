@@ -43,6 +43,7 @@
     "ext-pcntl": "For the LDAP server PcntlServerRunner functionality. Process forking based connection handling. Also for signals under the fiber runner.",
     "ext-posix": "For the LDAP server PcntlServerRunner functionality. Required alongside ext-pcntl.",
     "ext-swoole": "For the LDAP server SwooleServerRunner functionality. Coroutine-based connection handling.",
+    "ext-sockets": "For the LDAP server fiber runner on Windows.",
     "ext-mbstring": "For the PDO based storage backends.",
     "ext-pdo_sqlite": "For the SQLite storage backend.",
     "ext-pdo_mysql": "For the MySQL storage backend.",

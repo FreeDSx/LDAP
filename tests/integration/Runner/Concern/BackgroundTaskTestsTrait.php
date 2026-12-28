@@ -21,8 +21,6 @@ use function str_contains;
 use function strrpos;
 use function substr;
 
-use const SIGTERM;
-
 trait BackgroundTaskTestsTrait
 {
     public function testALongLivedTaskThatKeepsFailingIsStartedAgainAfterLongerWaitsUntilItRuns(): void
@@ -44,7 +42,7 @@ trait BackgroundTaskTestsTrait
             $secondRestartAfter = microtime(true) - $started;
             $faultFile->remove();
             $output = $this->waitForServerOutput($restarted);
-            $this->sendServerSignal(SIGTERM);
+            $this->requestServerShutdown();
             $output .= $this->waitForServerExit(10.0);
         } finally {
             $faultFile->remove();

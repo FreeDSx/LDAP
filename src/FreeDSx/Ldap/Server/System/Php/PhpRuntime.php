@@ -13,8 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Php;
 
+use function defined;
 use function extension_loaded;
 use function function_exists;
+
+use const PHP_OS_FAMILY;
 
 /**
  * What the running PHP provides.
@@ -36,5 +39,18 @@ class PhpRuntime
     public function hasFunction(string $name): bool
     {
         return function_exists($name);
+    }
+
+    public function isWindows(): bool
+    {
+        return PHP_OS_FAMILY === 'Windows';
+    }
+
+    /**
+     * Whether PHP can receive the events of a Windows console, such as Ctrl+C.
+     */
+    public function receivesConsoleEvents(): bool
+    {
+        return defined('PHP_WINDOWS_EVENT_CTRL_C');
     }
 }

@@ -11,24 +11,38 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Fiber;
+namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals;
 
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerSignals;
-use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\PcntlServerSignals;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
-final class ServerSignalsTest extends TestCase
+use function pcntl_async_signals;
+use function pcntl_signal;
+use function pcntl_signal_dispatch;
+use function pcntl_signal_get_handler;
+use function posix_getpid;
+use function posix_kill;
+
+use const SIG_DFL;
+use const SIGHUP;
+use const SIGINT;
+use const SIGQUIT;
+use const SIGTERM;
+use const SIGUSR1;
+use const SIGUSR2;
+
+final class PcntlServerSignalsTest extends TestCase
 {
     use RequiresExtensionsTrait;
 
-    private ServerSignals $subject;
-
     /**
-     * @var list<int|string>
+     * @var list<array<string, scalar>|string>
      */
-    private array $received = [];
+    private array $asked = [];
+
+    private PcntlServerSignals $subject;
 
     private bool $wasAsynchronous;
 
@@ -38,7 +52,7 @@ final class ServerSignalsTest extends TestCase
         $this->requirePosix();
 
         $this->wasAsynchronous = pcntl_async_signals(true);
-        $this->subject = new ServerSignals(new PhpRuntime());
+        $this->subject = new PcntlServerSignals();
     }
 
     protected function tearDown(): void
@@ -62,26 +76,34 @@ final class ServerSignalsTest extends TestCase
 
         self::assertSame(
             [],
-            $this->received,
+            $this->asked,
         );
 
         pcntl_signal_dispatch();
 
         self::assertSame(
-            [SIGTERM],
-            $this->received,
+            [['signal' => SIGTERM]],
+            $this->asked,
         );
     }
 
-    public function test_a_hangup_requests_a_reload(): void
+    public function test_each_signal_asks_for_a_shutdown_or_a_reload_or_nothing(): void
     {
         $this->listen();
-        $this->send(SIGHUP);
+
+        foreach ([SIGINT, SIGTERM, SIGQUIT, SIGHUP, SIGUSR1, SIGUSR2] as $signal) {
+            $this->send($signal);
+        }
         pcntl_signal_dispatch();
 
         self::assertSame(
-            ['reload'],
-            $this->received,
+            [
+                ['signal' => SIGINT],
+                ['signal' => SIGTERM],
+                ['signal' => SIGQUIT],
+                'reload',
+            ],
+            $this->asked,
         );
     }
 
@@ -117,7 +139,7 @@ final class ServerSignalsTest extends TestCase
         pcntl_signal(
             SIGTERM,
             function (): void {
-                $this->received[] = 'earlier';
+                $this->asked[] = 'earlier';
             },
         );
         $this->listen();
@@ -127,37 +149,18 @@ final class ServerSignalsTest extends TestCase
 
         self::assertSame(
             ['earlier'],
-            $this->received,
-        );
-    }
-
-    public function test_signals_are_left_alone_without_the_extension(): void
-    {
-        $runtime = $this->createMock(PhpRuntime::class);
-        $runtime
-            ->method('hasExtension')
-            ->with('pcntl')
-            ->willReturn(false);
-        $this->subject = new ServerSignals($runtime);
-        $this->listen();
-
-        self::assertSame(
-            [true, SIG_DFL],
-            [
-                pcntl_async_signals(),
-                pcntl_signal_get_handler(SIGTERM),
-            ],
+            $this->asked,
         );
     }
 
     private function listen(): void
     {
         $this->subject->listen(
-            function (int $signal): void {
-                $this->received[] = $signal;
+            function (array $cause): void {
+                $this->asked[] = $cause;
             },
             function (): void {
-                $this->received[] = 'reload';
+                $this->asked[] = 'reload';
             },
         );
     }

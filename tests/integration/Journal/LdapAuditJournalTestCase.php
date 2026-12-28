@@ -100,11 +100,6 @@ abstract class LdapAuditJournalTestCase extends ServerTestCase
      */
     abstract protected static function serverArgs(): array;
 
-    protected static function isRunnerAvailable(): bool
-    {
-        return extension_loaded('pcntl');
-    }
-
     private static function removeAuditLog(): void
     {
         if (file_exists(self::$auditLog)) {

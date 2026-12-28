@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\FiberRoleRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
@@ -25,6 +26,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -41,6 +43,7 @@ class FiberRuntime implements RuntimeInterface
         private readonly EventLoop $loop,
         private readonly EventLoopTaskSpawner $tasks,
         private readonly ReloadRequester $reloadRequester,
+        private readonly PhpRuntime $php,
     ) {}
 
     public function sleeper(): SleeperInterface
@@ -73,6 +76,15 @@ class FiberRuntime implements RuntimeInterface
 
     public function requirements(ServerListenerOptionsInterface $options): array
     {
-        return [new FiberRoleRequirement($options)];
+        $requirements = [new FiberRoleRequirement($options)];
+
+        if ($this->php->isWindows()) {
+            $requirements[] = new RunnerExtensionsRequirement(
+                ['sockets'],
+                'The Fiber runner needs the sockets extension on Windows. Add "extension=sockets" to your php.ini.',
+            );
+        }
+
+        return $requirements;
     }
 }

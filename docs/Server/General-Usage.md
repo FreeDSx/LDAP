@@ -43,7 +43,8 @@ General LDAP Server Usage
 * [Password Modify Extended Operation](#password-modify-extended-operation)
 
 The LdapServer class runs an LDAP server process that accepts client requests and sends back responses. It defaults to
-using a forking method (PCNTL) for handling client connections, which is not available on Windows.
+using a forking method (PCNTL) for handling client connections, which is not available on Windows. Use the
+[Fiber runner](Configuration.md#choosing-a-runner) there.
 
 > **⚠️ Runners and the JIT**
 >

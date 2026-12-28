@@ -19,8 +19,6 @@ use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function fclose;
 
-use const SIGHUP;
-
 /**
  * Covers what clients share when one process serves all of them.
  */
@@ -30,7 +28,6 @@ trait SingleProcessTestsTrait
 
     public function testConnectionsOpenedAcrossAReloadShareOneRequestBudget(): void
     {
-        $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
@@ -67,7 +64,6 @@ trait SingleProcessTestsTrait
 
     public function testAReloadChangingTheBindNameAttributeIsRefusedWithInMemoryStorage(): void
     {
-        $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
@@ -81,7 +77,7 @@ trait SingleProcessTestsTrait
         try {
             $before = $this->advertisedAltServer();
             $flagFile->write('bind-by-mail');
-            $this->sendServerSignal(SIGHUP);
+            $this->requestServerReload();
             $this->waitForServerOutput('configuration reloaded...');
 
             self::assertSame(

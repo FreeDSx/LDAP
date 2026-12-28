@@ -69,7 +69,7 @@ trait ConnectionTestsTrait
         ));
         $queue->getMessage(1);
 
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         try {
             $this->expectNoticeOfShutdown($queue);
         } finally {
@@ -79,9 +79,10 @@ trait ConnectionTestsTrait
 
     public function testUnbindingFromAServerThatHasShutDownClosesTheClient(): void
     {
+        $this->requireUnix('Cannot construct unix based socket on Windows.');
         $this->createServerProcess('unix');
         $this->authenticateUser();
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $this->waitForServerExit(10.0);
 
         $this->ldapClient()->unbind();
@@ -170,7 +171,7 @@ trait ConnectionTestsTrait
                 )),
             ));
             $this->waitForServerOutput(HeldWriterQueue::HELD_MARKER);
-            $this->sendServerSignal(SIGTERM);
+            $this->requestServerShutdown();
             $this->waitForServerOutput(ServerEvent::ShutdownDraining->messageTemplate());
             // A pcntl child acts on the signal its parent forwards at its own pace, which this wait leaves room for.
             usleep(200_000);

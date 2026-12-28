@@ -1195,6 +1195,10 @@ abstract class SyncReplPersistTestCase extends ServerTestCase
      */
     protected function armListenDeadline(): void
     {
+        if (!extension_loaded('pcntl')) {
+            return;
+        }
+
         $this->asyncSignals ??= pcntl_async_signals(true);
         pcntl_signal(
             SIGALRM,

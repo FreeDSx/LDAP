@@ -14,10 +14,13 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Journal;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\AnyPlatformRunnerTrait;
 
 #[Group('runner-twin-fiber')]
 final class LdapAuditJournalFiberTest extends LdapAuditJournalTestCase
 {
+    use AnyPlatformRunnerTrait;
+
     protected static function serverArgs(): array
     {
         return [

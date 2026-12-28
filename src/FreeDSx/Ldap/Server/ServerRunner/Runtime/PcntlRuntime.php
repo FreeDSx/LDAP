@@ -72,8 +72,8 @@ class PcntlRuntime implements RuntimeInterface
         return [
             new RunnerExtensionsRequirement(
                 ['pcntl', 'posix'],
-                'The pcntl and posix extensions are required to fork and manage child processes '
-                . '(not available on Windows).',
+                'The pcntl and posix extensions are required to fork and manage child processes. '
+                . 'Use the Fiber runner on Windows.',
             ),
         ];
     }

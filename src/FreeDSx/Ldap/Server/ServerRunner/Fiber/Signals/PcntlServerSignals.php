@@ -11,10 +11,10 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
+namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals;
 
 use Closure;
-use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
+use FreeDSx\Ldap\Server\Logging\EventContext;
 
 use function pcntl_async_signals;
 use function pcntl_signal;
@@ -35,7 +35,7 @@ use const SIGUSR2;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ServerSignals
+class PcntlServerSignals implements ServerSignalsInterface
 {
     /**
      * @var array<int, callable|int> The handlers to put back by signal.
@@ -44,33 +44,21 @@ class ServerSignals
 
     private bool $wasAsynchronous = false;
 
-    public function __construct(private readonly PhpRuntime $runtime) {}
-
-    /**
-     * Neither closure may wait, and without the extension a signal keeps its default action of ending the process.
-     *
-     * @param Closure(int): void $onShutdown Given the signal.
-     * @param Closure(): void $onReload
-     */
     public function listen(
         Closure $onShutdown,
         Closure $onReload,
     ): void {
-        if (!$this->runtime->hasExtension('pcntl')) {
-            return;
-        }
-
         // The event loop handles signals between tasks, and older PHP versions can drop asynchronous ones.
         $this->wasAsynchronous = pcntl_async_signals(false);
         foreach ([SIGINT, SIGTERM, SIGQUIT] as $signal) {
             $this->handle(
                 $signal,
-                static fn() => $onShutdown($signal),
+                static fn() => $onShutdown([EventContext::SIGNAL => $signal]),
             );
         }
         $this->handle(
             SIGHUP,
-            $onReload,
+            static fn() => $onReload(),
         );
         // Unused here, and their default action would end the process.
         foreach ([SIGUSR1, SIGUSR2] as $signal) {

@@ -190,7 +190,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.process.restart_delayed` | `consecutive_failures`, `backoff_seconds` | How many processes in a row ended soon after starting, and how long this one waited: 0.5 s at first, doubling up to 30 s. |
 | `server.reload.ignored`          | `reason`                                  | `no_reloader` or `unsupported`.                           |
 | `server.reload.not_adopted`      | `reason`                                  | `restarted` or `applied_elsewhere`.                       |
-| `server.shutdown.started`        | `reason`                                  | In place of a `signal`: `pool_stopping` for a pool worker that started after the pool began stopping, or `accept_failed` when the server can no longer accept clients. |
+| `server.shutdown.started`        | `reason`                                  | In place of a `signal`: `ctrl_c` for Ctrl+C on Windows, `pool_stopping` for a pool worker that started after the pool began stopping, or `accept_failed` when the server can no longer accept clients. |
 | `server.shutdown.forced`         | `active_connections`                      | The connections force closed.                             |
 
 ### Client Connections

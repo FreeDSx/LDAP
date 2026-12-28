@@ -46,4 +46,20 @@ final class PhpRuntimeTest extends TestCase
             ],
         );
     }
+
+    public function test_it_tells_windows_from_other_systems(): void
+    {
+        self::assertSame(
+            DIRECTORY_SEPARATOR === '\\',
+            $this->subject->isWindows(),
+        );
+    }
+
+    public function test_only_windows_has_console_events_to_receive(): void
+    {
+        self::assertSame(
+            DIRECTORY_SEPARATOR === '\\',
+            $this->subject->receivesConsoleEvents(),
+        );
+    }
 }

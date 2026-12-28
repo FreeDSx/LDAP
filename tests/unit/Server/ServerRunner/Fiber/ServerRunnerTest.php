@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Fiber;
 
+use Closure;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -24,12 +25,11 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\ProcessConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerSignals;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
-use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
@@ -46,15 +46,17 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ServerRunnerTest extends TestCase
 {
+    private EventLoop $loop;
+
     private RecordingLogger $logger;
 
     private SocketServerFactory&MockObject $sockets;
 
     private SpareMemory&MockObject $spareMemory;
 
-    private EventLoop $loop;
-
     private EventLoopTaskSpawner $tasks;
+
+    private ServerSignalsInterface&MockObject $signals;
 
     private ServerRunner $subject;
 
@@ -71,6 +73,7 @@ final class ServerRunnerTest extends TestCase
         );
         $this->logger = new RecordingLogger();
         $this->sockets = $this->createMock(SocketServerFactory::class);
+        $this->signals = $this->createMock(ServerSignalsInterface::class);
         $this->subject = $this->runnerWith(new SpawnedBackgroundTasks(
             periodicTasks: [new PeriodicTask(
                 'hourly',
@@ -168,6 +171,43 @@ final class ServerRunnerTest extends TestCase
         );
     }
 
+    public function test_a_signal_to_stop_shuts_the_server_down_with_its_cause_and_is_let_go_afterwards(): void
+    {
+        $this->signals
+            ->method('listen')
+            ->willReturnCallback(static fn(Closure $onShutdown) => $onShutdown([EventContext::REASON => 'ctrl_c']));
+        $this->signals
+            ->expects(self::once())
+            ->method('restore');
+        $server = $this->createMock(SocketServer::class);
+        $server
+            ->method('accept')
+            ->willReturnCallback(function (): null {
+                $this->loop->sleep(0.001);
+
+                return null;
+            });
+        $this->sockets
+            ->method('makeAndBind')
+            ->willReturn($server);
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                ServerEvent::ServerStarted->value,
+                ServerEvent::ShutdownStarted->value,
+                ServerEvent::ShutdownDraining->value,
+                ServerEvent::ShutdownCompleted->value,
+            ],
+            $this->logger->events(),
+        );
+        self::assertSame(
+            'ctrl_c',
+            $this->logger->records[1]['context'][EventContext::REASON] ?? null,
+        );
+    }
+
     public function test_a_failure_to_bind_leaves_the_runner(): void
     {
         $this->sockets
@@ -195,7 +235,7 @@ final class ServerRunnerTest extends TestCase
                 new EventLoopStoppableSleeper($this->loop),
             ),
             $backgroundTasks,
-            new ServerSignals(new PhpRuntime()),
+            $this->signals,
             new ReloadRequester($this->tasks),
         );
     }

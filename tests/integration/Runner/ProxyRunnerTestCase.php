@@ -35,7 +35,6 @@ use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function array_map;
-use function extension_loaded;
 use function microtime;
 use function range;
 use function sort;
@@ -337,15 +336,6 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
     protected static function runnerArgs(): array
     {
         return [];
-    }
-
-    /**
-     * Whether this runner can run here, which the pcntl one cannot without process control.
-     */
-    protected static function isRunnerAvailable(): bool
-    {
-        return extension_loaded('pcntl')
-            && extension_loaded('posix');
     }
 
     /**
