@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Search;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\AnyPlatformRunnerTrait;
 
 /**
  * A silent scan stopped by a cancel or abandon under the fiber runner over SQLite.
@@ -21,6 +22,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('runner-twin-fiber')]
 final class SilentScanCancelFiberSqliteTest extends SilentBurstCancelTestCase
 {
+    use AnyPlatformRunnerTrait;
+
     public static function setUpBeforeClass(): void
     {
         static::initSharedServer(

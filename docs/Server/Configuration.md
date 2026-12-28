@@ -280,6 +280,8 @@ RunnerConfig::forFiber()->setFiberStackSize(1_048_576);
 The default leaves plenty of room for the server itself. Raise it only if your own code, such as an authenticator, nests
 hundreds of calls through built-in PHP functions. The smallest size allowed is `131072` (128 KiB).
 
+On Windows every connection takes its whole stack at once, and a smaller size leaves memory for more clients.
+
 **Default**: `262144` (256 KiB)
 
 ### Choosing a runner
@@ -293,7 +295,7 @@ hundreds of calls through built-in PHP functions. The smallest size allowed is `
 | Connections                         | Up to [setMaxConnections](#setmaxconnections)      | Up to [setMaxConnections](#setmaxconnections)                        | The same on PHP 8.6, fewer [before it](#connections-on-the-fiber-runner) |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            | Supported                                          |
 | Proxy or replica                    | Supported                                          | Supported                                                            | Refused at startup                                 |
-| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | Linux or macOS; the pcntl extension for [signals](#signals) |
+| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | On Windows, the sockets extension; elsewhere, the pcntl extension for [signals](#signals) |
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
 or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries. On
@@ -315,6 +317,8 @@ more on memory.
 Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 960 clients,
 even when [setMaxConnections](#setmaxconnections) is higher. Set it no higher than that to start without the
 [warning](#concurrency-limits). It accepts fewer once many requests have been in progress at the same time.
+
+On Windows before PHP 8.6, it accepts about 250 clients.
 
 ### Which backends can use more than one worker
 
@@ -380,6 +384,8 @@ once. The `reason` says which of these applies.
 
 The Fiber runner needs the pcntl extension to act on signals. Without it, any of them ends the server at once, and only
 a change to a [setting stored in the directory](#directory-stored-configuration) reloads it.
+
+On Windows, press Ctrl+Break in the console of the server to reload it and Ctrl+C to drain and exit.
 
 Reloading a pool in place means sending `SIGHUP` to a worker or to the process group rather than to the master alone,
 because the pool master cannot forward signals. Every worker follows a reload any one of them receives:

@@ -28,12 +28,21 @@ readonly class ConnectionCeiling
     /**
      * Descriptors a process needs besides its clients, such as its listener and storage files.
      */
-    private const SPARE_DESCRIPTORS = 64;
+    public const SPARE_DESCRIPTORS = 64;
+
+    /**
+     * Sockets a process waits on besides its clients, for a platform that counts no other open files.
+     */
+    public const SPARE_SOCKETS = 6;
 
     /**
      * @param ?int $watchableStreams The descriptors a process can wait on, or null without a limit.
+     * @param int $spare How many of them are not for clients.
      */
-    public function __construct(private ?int $watchableStreams = null) {}
+    public function __construct(
+        private ?int $watchableStreams = null,
+        private int $spare = self::SPARE_DESCRIPTORS,
+    ) {}
 
     /**
      * The connection limit to enforce (zero or less is no limit).
@@ -46,7 +55,7 @@ readonly class ConnectionCeiling
 
         $clients = max(
             1,
-            $this->watchableStreams - self::SPARE_DESCRIPTORS,
+            $this->watchableStreams - $this->spare,
         );
 
         return $maxConnections <= 0

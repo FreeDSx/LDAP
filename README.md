@@ -63,7 +63,7 @@ The server also needs one runner and one storage backend, each with its own requ
 |------------------------|--------------------------------------------------------------------|
 | PCNTL runner (default) | `pcntl` and `posix` extensions (not available on Windows)          |
 | Swoole runner          | `swoole` extension                                                 |
-| Fiber runner           | Linux or macOS, and the `pcntl` extension to act on signals        |
+| Fiber runner           | `sockets` extension on Windows, elsewhere `pcntl` for signals      |
 | SQLite storage         | `pdo_sqlite` and `mbstring` extensions                             |
 | MySQL storage          | `pdo_mysql` and `mbstring` extensions, MySQL 8.0+ or MariaDB 10.6+ |
 | In-memory storage      | The Swoole or Fiber runner                                         |

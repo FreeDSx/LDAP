@@ -25,7 +25,6 @@ use function array_map;
 use function array_values;
 use function escapeshellarg;
 use function exec;
-use function extension_loaded;
 use function implode;
 use function sprintf;
 
@@ -151,6 +150,7 @@ abstract class ServerRunnerTestCase extends ServerTestCase
      */
     protected function pauseServer(): void
     {
+        $this->requireUnix('Windows has no signal that pauses a process.');
         exec(sprintf(
             'kill -STOP %1$s; (sleep 20; kill -CONT %1$s) > /dev/null 2>&1 &',
             $this->servingPids(),
@@ -164,7 +164,7 @@ abstract class ServerRunnerTestCase extends ServerTestCase
 
     protected function reloadServer(): void
     {
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
         $this->waitForServerOutput('Server configuration reloaded');
     }
 
@@ -176,15 +176,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     protected static function runnerArgs(): array
     {
         return [];
-    }
-
-    /**
-     * Whether this runner can run here, which the pcntl one cannot without process control.
-     */
-    protected static function isRunnerAvailable(): bool
-    {
-        return extension_loaded('pcntl')
-            && extension_loaded('posix');
     }
 
     protected function bindsUser(LdapClient $client): bool

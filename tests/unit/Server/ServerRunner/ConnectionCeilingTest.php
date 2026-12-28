@@ -31,6 +31,14 @@ final class ConnectionCeilingTest extends TestCase
             'a connection limit below what the process can wait on' => [new ConnectionCeiling(1_024), 100, 100],
             'no connection limit' => [new ConnectionCeiling(1_024), 0, 960],
             'too few descriptors for even one client' => [new ConnectionCeiling(32), 100, 1],
+            'only sockets counted' => [
+                new ConnectionCeiling(
+                    256,
+                    ConnectionCeiling::SPARE_SOCKETS,
+                ),
+                1_000,
+                250,
+            ],
         ];
     }
 

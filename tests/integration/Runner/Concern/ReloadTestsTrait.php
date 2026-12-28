@@ -31,7 +31,6 @@ trait ReloadTestsTrait
 {
     public function testAReloadKeepsTheStoredAccessRulesOnASessionAlreadyOpen(): void
     {
-        $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',
@@ -101,7 +100,6 @@ trait ReloadTestsTrait
 
     public function testAnAttributeTypeAReloadAddsIsStoredAndFoundBySearch(): void
     {
-        $this->requirePosix();
         $flagFile = FlagFile::create();
         $this->createServerProcess(
             'tcp',

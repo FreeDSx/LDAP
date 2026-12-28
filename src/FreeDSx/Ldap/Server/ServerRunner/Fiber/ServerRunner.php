@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
@@ -38,7 +39,7 @@ class ServerRunner implements ServerRunnerInterface
         private readonly SocketServerFactory $socketServerFactory,
         private readonly ConnectionAcceptor $acceptor,
         private readonly BackgroundTasksInterface $backgroundTasks,
-        private readonly ServerSignals $signals,
+        private readonly ServerSignalsInterface $signals,
         private readonly ReloadRequester $reloads,
     ) {}
 
@@ -64,7 +65,7 @@ class ServerRunner implements ServerRunnerInterface
         $shutdowns = $this->tasks->spawnWaiting();
         $this->reloads->start($this->reload(...));
         $this->signals->listen(
-            fn(int $signal) => $shutdowns->run(fn() => $this->shutdown(['signal' => $signal])),
+            fn(array $cause) => $shutdowns->run(fn() => $this->shutdown($cause)),
             $this->reloads->request(...),
         );
         $this->backgroundTasks->start();

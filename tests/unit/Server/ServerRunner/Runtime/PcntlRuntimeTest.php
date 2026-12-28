@@ -39,8 +39,8 @@ final class PcntlRuntimeTest extends TestCase
             [
                 new RunnerExtensionsRequirement(
                     ['pcntl', 'posix'],
-                    'The pcntl and posix extensions are required to fork and manage child processes '
-                    . '(not available on Windows).',
+                    'The pcntl and posix extensions are required to fork and manage child processes. '
+                    . 'Use the Fiber runner on Windows.',
                 ),
             ],
             $this->subject->requirements(TestServerOptions::defaults()),

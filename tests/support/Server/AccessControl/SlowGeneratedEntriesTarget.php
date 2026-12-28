@@ -31,8 +31,23 @@ final readonly class SlowGeneratedEntriesTarget implements TargetMatcherInterfac
             return false;
         }
 
-        usleep($this->milliseconds * 1000);
+        $this->wait();
 
         return true;
+    }
+
+    private function wait(): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows') {
+            usleep($this->milliseconds * 1000);
+
+            return;
+        }
+        $end = hrtime(true) + $this->milliseconds * 1_000_000;
+
+        // A short sleep there can take several times as long.
+        do {
+            $now = hrtime(true);
+        } while ($now < $end);
     }
 }

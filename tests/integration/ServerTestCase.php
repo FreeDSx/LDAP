@@ -18,6 +18,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
+use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
@@ -25,7 +26,9 @@ use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
 {
-    private const SERVER_MAX_WAIT_SECONDS = 10;
+    use RequiresOperatingSystemTrait;
+
+    private const SERVER_MAX_WAIT_SECONDS = 30;
 
     private const SERVER_POLL_INTERVAL_US = 15_000; // 15ms
 
@@ -72,7 +75,9 @@ class ServerTestCase extends LdapTestCase
     {
         parent::setUp();
 
-        $this->requirePcntl();
+        if (!static::isRunnerAvailable()) {
+            self::markTestSkipped('The runner this test serves with cannot run here.');
+        }
 
         if (self::$sharedProcess !== null) {
             // Clear any leftover output from the previous test before creating
@@ -110,6 +115,15 @@ class ServerTestCase extends LdapTestCase
             );
             $this->needsSharedRestart = false;
         }
+    }
+
+    /**
+     * Whether the runner of this suite can run here.
+     */
+    protected static function isRunnerAvailable(): bool
+    {
+        return extension_loaded('pcntl')
+            && extension_loaded('posix');
     }
 
     /**
@@ -164,6 +178,7 @@ class ServerTestCase extends LdapTestCase
             ...$extraArgs,
         ];
         if ($openFileLimit !== null) {
+            $this->requireUnix('Only a unix shell can lower the open file limit.');
             $processArgs = [
                 'sh',
                 '-c',
@@ -173,8 +188,7 @@ class ServerTestCase extends LdapTestCase
             ];
         }
 
-        $process = new Process($processArgs);
-        $process->start();
+        $process = self::startProcess($processArgs);
         $output = self::waitUntilReady(
             $process,
             $this->serverStartupSeconds(),
@@ -279,8 +293,29 @@ class ServerTestCase extends LdapTestCase
         return $process->getOutput() . $process->getErrorOutput();
     }
 
+    /**
+     * Asks the server to reload the way its operating system does.
+     */
+    protected function requestServerReload(): void
+    {
+        PHP_OS_FAMILY === 'Windows'
+            ? $this->sendServerConsoleEvent(PHP_WINDOWS_EVENT_CTRL_BREAK)
+            : $this->sendServerSignal(SIGHUP);
+    }
+
+    /**
+     * Asks the server to stop the way its operating system does.
+     */
+    protected function requestServerShutdown(): void
+    {
+        PHP_OS_FAMILY === 'Windows'
+            ? $this->sendServerConsoleEvent(PHP_WINDOWS_EVENT_CTRL_C)
+            : $this->sendServerSignal(SIGTERM);
+    }
+
     protected function sendServerSignal(int $signal): void
     {
+        $this->requirePosix();
         posix_kill(
             $this->serverPid(),
             $signal,
@@ -423,6 +458,14 @@ class ServerTestCase extends LdapTestCase
         );
     }
 
+    private function sendServerConsoleEvent(int $event): void
+    {
+        sapi_windows_generate_ctrl_event(
+            $event,
+            $this->serverPid(),
+        );
+    }
+
     /**
      * @param list<string> $extraArgs
      */
@@ -439,14 +482,27 @@ class ServerTestCase extends LdapTestCase
             ...$extraArgs,
         ];
 
-        $process = new Process($processArgs);
-        $process->start();
+        $process = self::startProcess($processArgs);
         self::waitUntilReady(
             $process,
             self::SERVER_MAX_WAIT_SECONDS,
         );
 
         self::$sharedProcess = $process;
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    private static function startProcess(array $command): Process
+    {
+        $process = new Process($command);
+
+        // A console event on Windows reaches every process of a group.
+        $process->setOptions(['create_process_group' => true]);
+        $process->start();
+
+        return $process;
     }
 
     /**
@@ -488,6 +544,11 @@ class ServerTestCase extends LdapTestCase
      */
     private static function descendantPids(int $pid): array
     {
+        // Stopping a process there takes its descendants with it.
+        if (PHP_OS_FAMILY === 'Windows') {
+            return [];
+        }
+
         $found = [];
         $queue = [$pid];
 

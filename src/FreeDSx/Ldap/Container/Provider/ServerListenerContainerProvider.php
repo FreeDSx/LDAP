@@ -91,7 +91,10 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\ProcessConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerSignals;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\NoServerSignals;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\PcntlServerSignals;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\WindowsServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
@@ -151,6 +154,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ConnectionCeiling::class => static fn(Container $c): ConnectionCeiling => new ConnectionCeiling(
                 $c->get(SocketRuntimeInterface::class)->watchableStreams(),
+                $c->get(PhpRuntime::class)->isWindows()
+                    ? ConnectionCeiling::SPARE_SOCKETS
+                    : ConnectionCeiling::SPARE_DESCRIPTORS,
             ),
             RuntimeInterface::class => $this->makeRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
@@ -259,6 +265,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container->get(EventLoop::class),
                 $container->get(EventLoopTaskSpawner::class),
                 $container->get(ReloadRequester::class),
+                $container->get(PhpRuntime::class),
             ),
         };
     }
@@ -384,9 +391,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container,
                 $tasks,
             ),
-            signals: new ServerSignals($container->get(PhpRuntime::class)),
+            signals: $this->makeServerSignals($container->get(PhpRuntime::class)),
             reloads: $container->get(ReloadRequester::class),
         );
+    }
+
+    private function makeServerSignals(PhpRuntime $runtime): ServerSignalsInterface
+    {
+        return match (true) {
+            $runtime->receivesConsoleEvents() => new WindowsServerSignals(),
+            $runtime->hasExtension('pcntl') => new PcntlServerSignals(),
+            default => new NoServerSignals(),
+        };
     }
 
     private function makePcntlBackgroundTasks(Container $container): BackgroundTasksInterface
