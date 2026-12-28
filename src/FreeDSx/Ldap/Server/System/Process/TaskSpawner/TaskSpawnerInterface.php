@@ -28,6 +28,7 @@ interface TaskSpawnerInterface
      * Starts a task without waiting for it, at once or when the caller next waits.
      *
      * @param Closure(): void $task Must not throw.
+     * @throws TaskNotStartedException when there is no memory for it.
      */
     public function spawn(Closure $task): void;
 }

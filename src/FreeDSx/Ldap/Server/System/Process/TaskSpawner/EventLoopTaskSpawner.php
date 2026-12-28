@@ -16,11 +16,13 @@ namespace FreeDSx\Ldap\Server\System\Process\TaskSpawner;
 use Closure;
 use Fiber;
 use FreeDSx\EventLoop\EventLoop;
+use FreeDSx\EventLoop\Exception\TaskNotStartedException as NoMemoryForTaskException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
+use FreeDSx\Ldap\Server\System\Resources\SpareMemory;
 use Throwable;
 
 use function class_exists;
@@ -43,8 +45,11 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
     public function __construct(
         private readonly EventLoop $loop,
         private readonly EventLogger $events = new EventLogger(null),
+        private readonly SpareMemory $spareMemory = new SpareMemory(),
     ) {
-        // Recording a failed task must not have to load a class once no descriptor is free.
+        // Refusing a task or recording its failure must not have to load a class once no descriptor is free.
+        class_exists(NoMemoryForTaskException::class);
+        class_exists(TaskNotStartedException::class);
         class_exists(TaskFailedReason::class);
     }
 
@@ -59,20 +64,38 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
         $this->loop->run(fn() => $this->run($first));
     }
 
+    /**
+     * Lets the tasks that end the server use memory kept for the running ones.
+     */
+    public function useMemoryReserve(): void
+    {
+        $this->spareMemory->useReserve();
+    }
+
     public function spawn(Closure $task): void
     {
-        $this->loop->spawn(function () use ($task): void {
-            try {
-                $this->run($task);
-            } catch (Throwable $e) {
-                // An error that leaves its task would stop the loop with every other task.
-                $this->events->record(
-                    ServerEvent::TaskFailed,
-                    [EventContext::REASON => TaskFailedReason::Error->value],
-                    cause: $e,
-                );
+        if (!$this->spareMemory->hasRoomForTask()) {
+            throw new TaskNotStartedException('There is not enough memory left for another task.');
+        }
+
+        $this->start(fn() => $this->runAndRecord($task));
+    }
+
+    /**
+     * Starts a task that waits for work until it is stopped, and does it as if each had a task of its own.
+     *
+     * @throws TaskNotStartedException when there is no memory for it.
+     */
+    public function spawnWaiting(): WaitingTask
+    {
+        $waiting = new WaitingTask($this->loop);
+        $this->start(function () use ($waiting): void {
+            while (($work = $waiting->next()) !== null) {
+                $this->runAndRecord($work);
             }
         });
+
+        return $waiting;
     }
 
     /**
@@ -95,6 +118,38 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
         }
 
         $this->endings[self::currentFiberId()][] = $ending;
+    }
+
+    /**
+     * @param Closure(): void $task
+     */
+    private function start(Closure $task): void
+    {
+        try {
+            $this->loop->spawn($task);
+        } catch (NoMemoryForTaskException $e) {
+            throw new TaskNotStartedException(
+                $e->getMessage(),
+                previous: $e,
+            );
+        }
+    }
+
+    /**
+     * @param Closure(): void $task
+     */
+    private function runAndRecord(Closure $task): void
+    {
+        try {
+            $this->run($task);
+        } catch (Throwable $e) {
+            // An error that leaves its task would stop the loop with every other task.
+            $this->events->record(
+                ServerEvent::TaskFailed,
+                [EventContext::REASON => TaskFailedReason::Error->value],
+                cause: $e,
+            );
+        }
     }
 
     /**

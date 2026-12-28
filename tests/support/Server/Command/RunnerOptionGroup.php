@@ -14,6 +14,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
+use Tests\Support\FreeDSx\Ldap\Server\System\Resources\AddressSpace;
 
 /**
  * The runner, its workers, the memory it runs under and whether the server logs to stdout.
@@ -37,6 +38,20 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 null,
                 InputOption::VALUE_REQUIRED,
                 'The bytes the server\'s processes may use together, or no limit beyond the PHP memory_limit for each',
+                '',
+            )
+            ->addOption(
+                'address-space-left',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The bytes the system still gives this process, on Linux only',
+                '',
+            )
+            ->addOption(
+                'fiber-stack-size',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The bytes the Fiber runner takes for the stack of each connection',
                 '',
             )
             ->addOption(
@@ -66,6 +81,11 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
         ServerOptions|ProxyServerOptions $options,
     ): void {
         $this->limitMemory($input);
+        $this->applyIntWhenGiven(
+            $input,
+            'address-space-left',
+            AddressSpace::leaveOnly(...),
+        );
         $runnerConfig = new RunnerConfig(
             $this->runnerMode($input),
             $this->getIntOption(
@@ -77,6 +97,11 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
             $input,
             'server-memory-limit',
             $runnerConfig->setMemoryLimit(...),
+        );
+        $this->applyIntWhenGiven(
+            $input,
+            'fiber-stack-size',
+            $runnerConfig->setFiberStackSize(...),
         );
         $options->setRunnerConfig($runnerConfig);
         $options->setLogger($input->getOption('log') === true ? new StdoutLogger() : null);

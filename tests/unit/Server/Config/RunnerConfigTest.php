@@ -162,4 +162,30 @@ final class RunnerConfigTest extends TestCase
 
         $this->subject->setMemoryLimit($bytes);
     }
+
+    public function test_it_defaults_to_a_small_stack_for_each_fiber(): void
+    {
+        self::assertSame(
+            262_144,
+            $this->subject->getFiberStackSize(),
+        );
+    }
+
+    #[TestWith([131_072])]
+    #[TestWith([1_048_576])]
+    public function test_it_takes_a_stack_size_for_each_fiber(int $bytes): void
+    {
+        self::assertSame(
+            $bytes,
+            $this->subject->setFiberStackSize($bytes)->getFiberStackSize(),
+        );
+    }
+
+    public function test_it_rejects_a_stack_too_small_for_php_to_run_on(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The fiber stack size must be at least 131072 bytes.');
+
+        $this->subject->setFiberStackSize(131_071);
+    }
 }

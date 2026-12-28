@@ -13,8 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Resources;
 
-use function ini_get;
-use function ini_parse_quantity;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 
 /**
  * The memory limit of the process, checked against the connection limit and the held request size.
@@ -46,12 +45,9 @@ readonly class MemoryLimit
             && $this->bytes < self::RECOMMENDED_MINIMUM;
     }
 
-    public static function ofThisProcess(): self
+    public static function ofThisProcess(PhpIni $ini = new PhpIni()): self
     {
-        $limit = ini_get('memory_limit');
-        $bytes = $limit === false || $limit === ''
-            ? -1
-            : ini_parse_quantity($limit);
+        $bytes = $ini->getBytes('memory_limit');
 
         return new self($bytes > 0 ? $bytes : null);
     }

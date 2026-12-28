@@ -114,11 +114,7 @@ final class FaultOptionGroup implements OptionGroupInterface
             $loop,
             $tasks,
         );
-        // Shared since a fault has to wait on the loop the server runs.
-        $instances = [
-            EventLoop::class => $loop,
-            EventLoopTaskSpawner::class => $tasks,
-        ];
+        $instances = [];
         $failFork = $this->getCountOption(
             $input,
             'fail-fork',
@@ -192,8 +188,15 @@ final class FaultOptionGroup implements OptionGroupInterface
         if ($hidingDelay > 0) {
             $instances[AccessPolicyFactory::class] = new SlowlyHidingPolicyFactory($hidingDelay);
         }
+        if ($instances === []) {
+            return [];
+        }
 
-        return $instances;
+        // Shared since a fault has to wait on the loop the server runs.
+        return $instances + [
+            EventLoop::class => $loop,
+            EventLoopTaskSpawner::class => $tasks,
+        ];
     }
 
     private function faultFileTasks(

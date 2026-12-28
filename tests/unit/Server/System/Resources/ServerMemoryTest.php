@@ -62,6 +62,30 @@ final class ServerMemoryTest extends TestCase
         )->limitProcess();
     }
 
+    public function test_it_holds_the_stacks_of_connections_in_fibers_to_their_size(): void
+    {
+        $resources = $this->createMock(SystemResources::class);
+        $resources
+            ->expects(self::once())
+            ->method('limitFiberStacks')
+            ->with(524_288);
+
+        (new ServerMemory(
+            $resources,
+            fiberStackSize: 524_288,
+        ))->limitFiberStacks();
+    }
+
+    public function test_it_leaves_the_stacks_of_fibers_alone_when_no_connection_runs_in_one(): void
+    {
+        $resources = $this->createMock(SystemResources::class);
+        $resources
+            ->expects(self::never())
+            ->method('limitFiberStacks');
+
+        (new ServerMemory($resources))->limitFiberStacks();
+    }
+
     public function test_it_leaves_the_arguments_of_calls_out_of_exception_traces(): void
     {
         ini_set(

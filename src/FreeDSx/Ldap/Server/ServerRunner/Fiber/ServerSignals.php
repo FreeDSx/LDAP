@@ -14,12 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
 
 use Closure;
-use FreeDSx\EventLoop\Exception\EventLoopException;
-use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 
-use function extension_loaded;
 use function pcntl_async_signals;
 use function pcntl_signal;
+use function pcntl_signal_dispatch;
 use function pcntl_signal_get_handler;
 
 use const SIGHUP;
@@ -30,7 +29,7 @@ use const SIGUSR1;
 use const SIGUSR2;
 
 /**
- * Acts on each signal in a task of its own since the handler of a signal cannot wait.
+ * Stops on SIGINT, SIGTERM or SIGQUIT and reloads on SIGHUP.
  *
  * @internal
  *
@@ -43,10 +42,12 @@ class ServerSignals
      */
     private array $replaced = [];
 
-    public function __construct(private readonly TaskSpawnerInterface $tasks) {}
+    private bool $wasAsynchronous = false;
+
+    public function __construct(private readonly PhpRuntime $runtime) {}
 
     /**
-     * Without the extension a signal keeps its default action of ending the process at once.
+     * Neither closure may wait, and without the extension a signal keeps its default action of ending the process.
      *
      * @param Closure(int): void $onShutdown Given the signal.
      * @param Closure(): void $onReload
@@ -55,11 +56,12 @@ class ServerSignals
         Closure $onShutdown,
         Closure $onReload,
     ): void {
-        if (!extension_loaded('pcntl')) {
+        if (!$this->runtime->hasExtension('pcntl')) {
             return;
         }
 
-        pcntl_async_signals(true);
+        // The event loop handles signals between tasks, and older PHP versions can drop asynchronous ones.
+        $this->wasAsynchronous = pcntl_async_signals(false);
         foreach ([SIGINT, SIGTERM, SIGQUIT] as $signal) {
             $this->handle(
                 $signal,
@@ -88,22 +90,22 @@ class ServerSignals
             );
         }
         $this->replaced = [];
+
+        if ($this->wasAsynchronous) {
+            pcntl_async_signals(true);
+            // One still waiting would otherwise be handled only once another arrives.
+            pcntl_signal_dispatch();
+        }
     }
 
     private function handle(
         int $signal,
-        Closure $task,
+        Closure $handler,
     ): void {
         $this->replaced[$signal] = pcntl_signal_get_handler($signal);
         pcntl_signal(
             $signal,
-            function () use ($task): void {
-                try {
-                    $this->tasks->spawn($task);
-                } catch (EventLoopException) {
-                    // The server has just ended.
-                }
-            },
+            $handler,
         );
     }
 }

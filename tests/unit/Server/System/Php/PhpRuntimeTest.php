@@ -1,0 +1,49 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace Tests\Unit\FreeDSx\Ldap\Server\System\Php;
+
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
+use PHPUnit\Framework\TestCase;
+
+final class PhpRuntimeTest extends TestCase
+{
+    private PhpRuntime $subject;
+
+    protected function setUp(): void
+    {
+        $this->subject = new PhpRuntime();
+    }
+
+    public function test_it_tells_which_extensions_are_loaded(): void
+    {
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->hasExtension('standard'),
+                $this->subject->hasExtension('no_such_extension'),
+            ],
+        );
+    }
+
+    public function test_it_tells_which_functions_exist(): void
+    {
+        self::assertSame(
+            [true, false],
+            [
+                $this->subject->hasFunction('strlen'),
+                $this->subject->hasFunction('no_such_function'),
+            ],
+        );
+    }
+}

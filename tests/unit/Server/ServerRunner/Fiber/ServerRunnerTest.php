@@ -29,15 +29,19 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\Server\System\Resources\SpareMemory;
 use FreeDSx\Socket\SocketServer;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class ServerRunnerTest extends TestCase
@@ -46,47 +50,44 @@ final class ServerRunnerTest extends TestCase
 
     private SocketServerFactory&MockObject $sockets;
 
+    private SpareMemory&MockObject $spareMemory;
+
+    private EventLoop $loop;
+
+    private EventLoopTaskSpawner $tasks;
+
     private ServerRunner $subject;
 
     protected function setUp(): void
     {
-        $loop = EventLoop::create();
-        $tasks = new EventLoopTaskSpawner($loop);
+        $this->loop = EventLoop::create();
+        $this->spareMemory = $this->createMock(SpareMemory::class);
+        $this->spareMemory
+            ->method('hasRoomForTask')
+            ->willReturn(true);
+        $this->tasks = new EventLoopTaskSpawner(
+            $this->loop,
+            spareMemory: $this->spareMemory,
+        );
         $this->logger = new RecordingLogger();
         $this->sockets = $this->createMock(SocketServerFactory::class);
-        $configuration = $this->configuration();
-
-        $this->subject = new ServerRunner(
-            $tasks,
-            $configuration,
-            $this->sockets,
-            new ConnectionAcceptor(
-                $configuration->served(),
-                false,
-                new ProcessConnectionSlots(),
-                $tasks,
-                new EventLoopStoppableSleeper($loop),
-            ),
-            new SpawnedBackgroundTasks(
-                periodicTasks: [new PeriodicTask(
-                    'hourly',
-                    3_600.0,
-                    static function (): void {},
-                )],
-                longLivedTasks: [],
-                restartPolicy: new RestartPolicy(
-                    new ExponentialBackoff(
-                        base: 0.5,
-                        max: 30.0,
-                    ),
-                    60_000,
+        $this->subject = $this->runnerWith(new SpawnedBackgroundTasks(
+            periodicTasks: [new PeriodicTask(
+                'hourly',
+                3_600.0,
+                static function (): void {},
+            )],
+            longLivedTasks: [],
+            restartPolicy: new RestartPolicy(
+                new ExponentialBackoff(
+                    base: 0.5,
+                    max: 30.0,
                 ),
-                spawner: $tasks,
-                sleeper: new EventLoopStoppableSleeper($loop),
+                60_000,
             ),
-            new ServerSignals($tasks),
-            new ReloadRequester($tasks),
-        );
+            spawner: $this->tasks,
+            sleeper: new EventLoopStoppableSleeper($this->loop),
+        ));
     }
 
     public function test_an_unexpected_accept_error_shuts_the_server_down_with_its_background_tasks(): void
@@ -120,6 +121,53 @@ final class ServerRunnerTest extends TestCase
         );
     }
 
+    public function test_a_shutdown_may_use_the_memory_kept_for_running_tasks(): void
+    {
+        $server = $this->createMock(SocketServer::class);
+        $server
+            ->method('accept')
+            ->willThrowException(new RuntimeException('The listener broke.'));
+        $this->sockets
+            ->method('makeAndBind')
+            ->willReturn($server);
+
+        $this->spareMemory
+            ->expects(self::once())
+            ->method('useReserve');
+
+        $this->subject->run();
+    }
+
+    public function test_a_shutdown_stops_the_background_tasks_before_the_clients(): void
+    {
+        $stopped = new CallLog();
+        $server = $this->createMock(SocketServer::class);
+        $server
+            ->method('accept')
+            ->willThrowException(new RuntimeException('The listener broke.'));
+        $server
+            ->method('close')
+            ->willReturnCallback(static function () use ($stopped, $server): SocketServer {
+                $stopped->record('listener');
+
+                return $server;
+            });
+        $this->sockets
+            ->method('makeAndBind')
+            ->willReturn($server);
+        $backgroundTasks = $this->createMock(BackgroundTasksInterface::class);
+        $backgroundTasks
+            ->method('stop')
+            ->willReturnCallback(static fn() => $stopped->record('background tasks'));
+
+        $this->runnerWith($backgroundTasks)->run();
+
+        self::assertSame(
+            ['background tasks', 'listener'],
+            $stopped->entries,
+        );
+    }
+
     public function test_a_failure_to_bind_leaves_the_runner(): void
     {
         $this->sockets
@@ -129,6 +177,27 @@ final class ServerRunnerTest extends TestCase
         $this->expectExceptionObject(new RuntimeException('The port is taken.'));
 
         $this->subject->run();
+    }
+
+    private function runnerWith(BackgroundTasksInterface $backgroundTasks): ServerRunner
+    {
+        $configuration = $this->configuration();
+
+        return new ServerRunner(
+            $this->tasks,
+            $configuration,
+            $this->sockets,
+            new ConnectionAcceptor(
+                $configuration->served(),
+                false,
+                new ProcessConnectionSlots(),
+                $this->tasks,
+                new EventLoopStoppableSleeper($this->loop),
+            ),
+            $backgroundTasks,
+            new ServerSignals(new PhpRuntime()),
+            new ReloadRequester($this->tasks),
+        );
     }
 
     private function configuration(): ServerConfiguration

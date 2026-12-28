@@ -42,12 +42,14 @@ readonly class ServerMemory
      * @param int|null $bytes the bytes all processes may use together, or null for no limit.
      * @param int $processes the processes sharing it evenly, unless each connection has its own.
      * @param bool $isProcessPerConnection whether each connection is served by a process of its own.
+     * @param int|null $fiberStackSize the bytes each connection takes for its stack, or null when none runs in a fiber.
      */
     public function __construct(
         private SystemResources $resources,
         private ?int $bytes = null,
         private int $processes = 1,
         private bool $isProcessPerConnection = false,
+        private ?int $fiberStackSize = null,
     ) {}
 
     /**
@@ -71,6 +73,16 @@ readonly class ServerMemory
             ));
         }
         $this->resources->limitMemory($share);
+    }
+
+    /**
+     * Holds the stack of each connection to its size, when connections run in fibers.
+     */
+    public function limitFiberStacks(): void
+    {
+        if ($this->fiberStackSize !== null) {
+            $this->resources->limitFiberStacks($this->fiberStackSize);
+        }
     }
 
     /**

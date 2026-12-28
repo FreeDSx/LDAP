@@ -79,8 +79,11 @@ use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
+use FreeDSx\Ldap\Server\System\Resources\SpareMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
@@ -137,7 +140,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             PeriodicTasks::class => static fn(): PeriodicTasks => new PeriodicTasks(),
             LongLivedTasks::class => static fn(): LongLivedTasks => new LongLivedTasks(),
             ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
-            SystemResources::class => static fn(): SystemResources => new SystemResources(),
+            PhpRuntime::class => static fn(): PhpRuntime => new PhpRuntime(),
+            SystemResources::class => static fn(Container $c): SystemResources => new SystemResources(
+                ini: new PhpIni($c->get(PhpRuntime::class)),
+            ),
             EventLoop::class => static fn(): EventLoop => EventLoop::create(),
             EventLoopTaskSpawner::class => $this->makeEventLoopTaskSpawner(...),
             ReloadRequester::class => static fn(Container $c): ReloadRequester => new ReloadRequester(
@@ -289,9 +295,16 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
     private function makeEventLoopTaskSpawner(Container $container): EventLoopTaskSpawner
     {
+        $options = $container->get(ServerListenerOptionsInterface::class);
+
         return new EventLoopTaskSpawner(
             $container->get(EventLoop::class),
-            $this->makeEventLogger($container->get(ServerListenerOptionsInterface::class)),
+            $this->makeEventLogger($options),
+            new SpareMemory(
+                $container->get(SystemResources::class),
+                $options->getRunnerConfig()->getFiberStackSize(),
+                $container->get(ClockInterface::class),
+            ),
         );
     }
 
@@ -371,7 +384,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container,
                 $tasks,
             ),
-            signals: new ServerSignals($tasks),
+            signals: new ServerSignals($container->get(PhpRuntime::class)),
             reloads: $container->get(ReloadRequester::class),
         );
     }
@@ -418,14 +431,17 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
      */
     private function makeServerMemory(Container $container): ServerMemory
     {
-        $options = $container->get(ServerListenerOptionsInterface::class);
+        $runnerConfig = $container->get(ServerListenerOptionsInterface::class)->getRunnerConfig();
         $workers = $container->get(WorkerLimit::class)->workers();
 
         return new ServerMemory(
             resources: $container->get(SystemResources::class),
-            bytes: $options->getRunnerConfig()->getMemoryLimit(),
+            bytes: $runnerConfig->getMemoryLimit(),
             processes: $workers > 1 ? $workers + 1 : 1,
-            isProcessPerConnection: !$options->getRunnerConfig()->sharesProcess(),
+            isProcessPerConnection: !$runnerConfig->sharesProcess(),
+            fiberStackSize: $runnerConfig->getMode() === RunnerMode::Fiber
+                ? $runnerConfig->getFiberStackSize()
+                : null,
         );
     }
 

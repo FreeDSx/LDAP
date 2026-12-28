@@ -22,12 +22,17 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskNotStartedException;
+use FreeDSx\Ldap\Server\System\Resources\SpareMemory;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\TaskMemoryTrait;
 
 final class EventLoopTaskSpawnerTest extends TestCase
 {
+    use TaskMemoryTrait;
+
     private EventLoop $loop;
 
     private RecordingLogger $logger;
@@ -135,6 +140,95 @@ final class EventLoopTaskSpawnerTest extends TestCase
         );
     }
 
+    public function test_a_task_without_memory_is_refused_and_the_others_run_on(): void
+    {
+        $this->subject->runLoop(function (): void {
+            $this->subject->spawn(fn() => $this->log->record('other task'));
+            self::withoutMemoryForTasks($this->spawnUnlessRefused(...));
+        });
+
+        self::assertSame(
+            ['refused', 'other task'],
+            $this->log->entries,
+        );
+    }
+
+    public function test_a_task_is_refused_while_little_memory_is_left_for_the_others(): void
+    {
+        $spareMemory = $this->createMock(SpareMemory::class);
+        $spareMemory
+            ->method('hasRoomForTask')
+            ->willReturn(false);
+        $this->subject = new EventLoopTaskSpawner(
+            $this->loop,
+            spareMemory: $spareMemory,
+        );
+
+        $this->subject->runLoop($this->spawnUnlessRefused(...));
+
+        self::assertSame(
+            ['refused'],
+            $this->log->entries,
+        );
+    }
+
+    public function test_a_waiting_task_does_its_work_in_order_and_ends_once_stopped(): void
+    {
+        $this->subject->runLoop(function (): void {
+            $waiting = $this->subject->spawnWaiting();
+            $waiting->run(function (): void {
+                $this->loop->sleep(0.001);
+                $this->log->record('first');
+            });
+            $waiting->run(fn() => $this->log->record('second'));
+            $this->loop->sleep(0.01);
+            $waiting->run(fn() => $this->log->record('third'));
+            $waiting->stop();
+            $this->log->record('stopped');
+        });
+
+        self::assertSame(
+            ['first', 'second', 'stopped', 'third'],
+            $this->log->entries,
+        );
+    }
+
+    public function test_a_waiting_task_needs_no_memory_for_a_new_one(): void
+    {
+        $this->subject->runLoop(function (): void {
+            $waiting = $this->subject->spawnWaiting();
+            self::withoutMemoryForTasks(function () use ($waiting): void {
+                $waiting->run(fn() => $this->log->record('done'));
+                $this->loop->sleep(0.001);
+            });
+            $waiting->stop();
+        });
+
+        self::assertSame(
+            ['done'],
+            $this->log->entries,
+        );
+    }
+
+    public function test_each_work_of_a_waiting_task_ends_on_its_own_even_after_an_error(): void
+    {
+        $this->subject->runLoop(function (): void {
+            $waiting = $this->subject->spawnWaiting();
+            $waiting->run(function (): void {
+                $this->subject->onEnd(fn() => $this->log->record('first ended'));
+
+                throw new Error('The work failed.');
+            });
+            $waiting->run(fn() => $this->log->record('second'));
+            $waiting->stop();
+        });
+
+        self::assertSame(
+            [['first ended', 'second'], [ServerEvent::TaskFailed->value]],
+            [$this->log->entries, $this->logger->events()],
+        );
+    }
+
     public function test_it_tells_its_tasks_from_a_fiber_of_another_library(): void
     {
         $isInTask = [];
@@ -160,5 +254,14 @@ final class EventLoopTaskSpawnerTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         $this->subject->onEnd(static function (): void {});
+    }
+
+    private function spawnUnlessRefused(): void
+    {
+        try {
+            $this->subject->spawn(fn() => $this->log->record('started'));
+        } catch (TaskNotStartedException) {
+            $this->log->record('refused');
+        }
     }
 }
