@@ -46,6 +46,7 @@ readonly class ServerInitialization
     {
         try {
             $this->assertRequirementsMet();
+            $this->memory->omitTraceArguments();
             $this->memory->limitProcess();
             $this->directory->prepareToServe();
             $this->memory->recordBaseline();

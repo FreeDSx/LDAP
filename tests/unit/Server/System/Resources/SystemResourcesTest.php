@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Resources;
 
+use Exception;
 use FreeDSx\Ldap\Server\System\Resources\CpuCount;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
@@ -40,6 +42,7 @@ final class SystemResourcesTest extends TestCase
     {
         @unlink($this->affinityFile);
         ini_restore('memory_limit');
+        ini_restore('zend.exception_ignore_args');
     }
 
     public function test_it_counts_the_cpus_this_process_may_run_on(): void
@@ -127,6 +130,45 @@ final class SystemResourcesTest extends TestCase
         self::assertSame(
             MemoryLimit::ofThisProcess()->getBytes(),
             $subject->memoryLimit()->getBytes(),
+        );
+    }
+
+    public function test_an_exception_trace_keeps_no_arguments_once_they_are_omitted(): void
+    {
+        ini_set(
+            'zend.exception_ignore_args',
+            '0',
+        );
+        $fail = static fn(string $request): Exception => new Exception('The request failed.');
+        $before = $fail('a request')->getTrace()[0]['args'] ?? [];
+        (new SystemResources())->omitTraceArguments();
+
+        self::assertSame(
+            [
+                ['a request'],
+                [],
+            ],
+            [
+                $before,
+                $fail('a request')->getTrace()[0]['args'] ?? [],
+            ],
+        );
+    }
+
+    #[TestWith(['0', true])]
+    #[TestWith(['1', false])]
+    public function test_it_tells_whether_exception_traces_hold_the_arguments_of_calls(
+        string $ignoreArgs,
+        bool $expected,
+    ): void {
+        ini_set(
+            'zend.exception_ignore_args',
+            $ignoreArgs,
+        );
+
+        self::assertSame(
+            $expected,
+            (new SystemResources())->hasTraceArguments(),
         );
     }
 

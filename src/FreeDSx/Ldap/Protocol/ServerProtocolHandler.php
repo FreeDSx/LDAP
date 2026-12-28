@@ -49,12 +49,13 @@ readonly class ServerProtocolHandler
 
             return null;
         } catch (Throwable $e) {
-            return $this->closer->failed($e);
+            $observation = $this->closer->failed($e);
+            # The trace of a failure can hold the request it came from.
+            unset($e);
+
+            return $observation;
         } finally {
-            if ($this->queue->isConnected()) {
-                $this->queue->close();
-            }
-            $this->teardown->tearDown();
+            $this->close();
         }
     }
 
@@ -132,6 +133,15 @@ readonly class ServerProtocolHandler
             }
 
             throw $e;
+        }
+    }
+
+    private function close(): void
+    {
+        try {
+            $this->closer->close();
+        } finally {
+            $this->teardown->tearDown();
         }
     }
 }

@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Socket\Exception\ConnectionException as SocketException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -50,6 +51,8 @@ final class SessionCloserTest extends TestCase
 
     private ?Throwable $sendFailure = null;
 
+    private bool $isShutdownWhileSending = false;
+
     protected function setUp(): void
     {
         $this->mockQueue = $this->createMock(ServerQueue::class);
@@ -66,6 +69,10 @@ final class SessionCloserTest extends TestCase
                 if ($this->sendFailure !== null) {
                     throw $this->sendFailure;
                 }
+                if ($this->isShutdownWhileSending) {
+                    $this->isShutdownWhileSending = false;
+                    $this->subject->shuttingDown();
+                }
                 foreach ($responses as $response) {
                     $result = $response->getResponse();
                     $this->sent[] = $result instanceof ExtendedResponse
@@ -79,6 +86,11 @@ final class SessionCloserTest extends TestCase
             ->method('close')
             ->willReturnCallback(function (): void {
                 $this->sent[] = 'close';
+            });
+        $this->mockQueue
+            ->method('discardInput')
+            ->willReturnCallback(function (): void {
+                $this->sent[] = 'discard';
             });
         $eventLogger = new EventLogger(null);
 
@@ -195,6 +207,91 @@ final class SessionCloserTest extends TestCase
 
         self::assertSame(
             ['notice 2: The message could not be processed.'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_client_told_why_its_session_failed_may_close_the_connection_first(): void
+    {
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->close();
+
+        self::assertSame(
+            ['notice 2: The message could not be processed.', 'discard', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_held_for_a_request_that_then_fails_closes_without_waiting_for_the_client(): void
+    {
+        $this->subject->holdFor($this->modifyDnMessage());
+        $this->subject->shuttingDown();
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->close();
+
+        self::assertSame(
+            ['notice 2: The message could not be processed.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_after_the_client_was_told_why_its_session_failed_closes_without_a_second_notice(): void
+    {
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->shuttingDown();
+        $this->subject->close();
+
+        self::assertSame(
+            ['notice 2: The message could not be processed.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_shutdown_while_the_client_is_told_why_its_session_failed_closes_only_after_that_notice(): void
+    {
+        $this->isShutdownWhileSending = true;
+
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->close();
+
+        self::assertSame(
+            ['notice 2: The message could not be processed.', 'close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_session_that_did_not_fail_is_closed_at_once(): void
+    {
+        $this->subject->close();
+
+        self::assertSame(
+            ['close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_connection_that_failed_is_not_read_again(): void
+    {
+        $this->subject->failed(new SocketException('The connection was lost.'));
+        $this->subject->close();
+
+        self::assertSame(
+            ['close'],
+            $this->sent,
+        );
+    }
+
+    public function test_a_client_that_took_no_notice_is_not_read_again(): void
+    {
+        $this->mockQueue
+            ->method('hasFailedWrite')
+            ->willReturn(true);
+
+        $this->subject->failed(new ProtocolException('The PDU is malformed.'));
+        $this->subject->close();
+
+        self::assertSame(
+            ['close'],
             $this->sent,
         );
     }

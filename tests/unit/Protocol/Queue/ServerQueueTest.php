@@ -1448,6 +1448,68 @@ final class ServerQueueTest extends TestCase
         );
     }
 
+    public function test_input_is_discarded_until_the_client_closes_without_keeping_the_storage_connection(): void
+    {
+        $log = new CallLog();
+        $queue = $this->queueLogging(
+            $log,
+            ['foo', self::encodedDelete(5)],
+        );
+
+        $queue->discardInput(60.0);
+
+        self::assertSame(
+            [
+                ['release', 'read', 'read', 'read'],
+                false,
+            ],
+            [
+                $log->entries,
+                $queue->hasBufferedInput(),
+            ],
+        );
+    }
+
+    public function test_discarding_input_ends_with_its_time_while_the_client_stays_connected(): void
+    {
+        $this->mockSocket
+            ->expects(self::once())
+            ->method('read')
+            ->with(self::logicalAnd(
+                self::greaterThan(0.0),
+                self::lessThanOrEqual(60.0),
+            ))
+            ->willThrowException(new ReadTimeoutException('The read did not complete within its timeout.'));
+
+        $this->subject->discardInput(60.0);
+    }
+
+    public function test_no_input_is_discarded_once_the_time_has_passed(): void
+    {
+        $this->mockSocket
+            ->expects(self::never())
+            ->method('read');
+
+        $this->subject->discardInput(0.0);
+    }
+
+    public function test_discarding_input_releases_the_requests_read_ahead(): void
+    {
+        $queue = $this->queueReading(
+            [self::encodedDelete(5)],
+            heldSize: 100_000,
+        );
+        $this->readAheadAndBuffer($queue);
+        $held = $this->budget->held();
+
+        $queue->discardInput(0.0);
+
+        self::assertSame(
+            [true, 0, false],
+            [$held > 0, $this->budget->held(), $queue->hasBufferedInput()],
+        );
+    }
+
     public function test_it_writes_a_message_larger_than_the_send_buffer_without_an_oversized_write(): void
     {
         $encoder = new LdapEncoder();

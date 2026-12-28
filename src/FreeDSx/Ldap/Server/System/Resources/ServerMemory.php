@@ -74,6 +74,23 @@ readonly class ServerMemory
     }
 
     /**
+     * Stops exception traces from holding failed requests in this process and those forked from it.
+     *
+     * @throws RuntimeException when PHP does not allow it.
+     */
+    public function omitTraceArguments(): void
+    {
+        $this->resources->omitTraceArguments();
+
+        if ($this->resources->hasTraceArguments()) {
+            throw new RuntimeException(
+                'PHP must be configured to omit arguments from exception traces.'
+                . ' Set zend.exception_ignore_args to On in php.ini.',
+            );
+        }
+    }
+
+    /**
      * Records the memory this process holds once ready to serve.
      */
     public function recordBaseline(): void

@@ -31,6 +31,11 @@ use Throwable;
  */
 readonly class SessionCloser
 {
+    /**
+     * How long a client that was told why its session failed has to close the connection itself.
+     */
+    private const DISCARD_SECONDS = 2.0;
+
     public function __construct(
         private ServerQueue $queue,
         private SessionEndPolicy $sessionEndPolicy,
@@ -91,15 +96,37 @@ readonly class SessionCloser
      */
     public function failed(Throwable $failure): ?ConnectionObservation
     {
-        # The failure's own end replaces any end held for the request it broke.
-        $this->ending->finish();
+        # The failure's own notice replaces any end that arrives before it is written.
+        $this->ending->begin();
 
         try {
             return $this->sessionEndPolicy->end($failure);
         } catch (SocketException $e) {
             # Ending a session for a socket failure writes nothing to the socket.
             return $this->sessionEndPolicy->end($e);
+        } finally {
+            $heldEnd = $this->ending->finish();
+
+            if ($heldEnd === null && !$failure instanceof SocketException) {
+                $this->ending->notified();
+            }
         }
+    }
+
+    /**
+     * Closes the connection, giving a client that was told why its session failed time to close it first.
+     */
+    public function close(): void
+    {
+        if (!$this->queue->isConnected()) {
+            return;
+        }
+
+        if ($this->ending->isNotified() && !$this->queue->hasFailedWrite()) {
+            # A close with input still unread can cost the client the notice it was sent.
+            $this->queue->discardInput(self::DISCARD_SECONDS);
+        }
+        $this->queue->close();
     }
 
     /**
@@ -108,6 +135,12 @@ readonly class SessionCloser
     private function end(SessionEnd $end): void
     {
         if ($this->ending->hold($end)) {
+            return;
+        }
+
+        if ($this->ending->isNotified()) {
+            $this->queue->close();
+
             return;
         }
 
