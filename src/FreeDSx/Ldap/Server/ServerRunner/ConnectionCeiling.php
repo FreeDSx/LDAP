@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner;
 
-use function intdiv;
 use function max;
 use function min;
 
@@ -34,10 +33,7 @@ readonly class ConnectionCeiling
     /**
      * @param ?int $watchableStreams The descriptors a process can wait on, or null without a limit.
      */
-    public function __construct(
-        private ?int $watchableStreams = null,
-        private int $descriptorsPerClient = 1,
-    ) {}
+    public function __construct(private ?int $watchableStreams = null) {}
 
     /**
      * The connection limit to enforce (zero or less is no limit).
@@ -50,10 +46,7 @@ readonly class ConnectionCeiling
 
         $clients = max(
             1,
-            intdiv(
-                $this->watchableStreams - self::SPARE_DESCRIPTORS,
-                $this->descriptorsPerClient,
-            ),
+            $this->watchableStreams - self::SPARE_DESCRIPTORS,
         );
 
         return $maxConnections <= 0

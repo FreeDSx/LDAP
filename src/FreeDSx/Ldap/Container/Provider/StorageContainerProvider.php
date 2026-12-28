@@ -41,6 +41,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\EntryLinkReach;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionReleasingSleeper;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\NoConnectionLease;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DnKeyRebuilderInterface;
@@ -80,6 +83,7 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -117,6 +121,14 @@ final class StorageContainerProvider implements ContainerProviderInterface
             CommittedReadsInterface::class => fn(Container $container): CommittedReadsInterface => $this->isPdo($container)
                 ? $container->get(PdoConnection::class)
                 : new DirectReads(),
+            ConnectionLeaseInterface::class => fn(Container $container): ConnectionLeaseInterface => $this->isPdo($container)
+                ? $container->get(PdoConnection::class)
+                : new NoConnectionLease(),
+            ConnectionReleasingSleeper::class => static fn(Container $container): ConnectionReleasingSleeper
+                => new ConnectionReleasingSleeper(
+                    $container->get(SleeperInterface::class),
+                    $container->get(ConnectionLeaseInterface::class),
+                ),
             DeferredLinksInterface::class => $this->makeDeferredLinks(...),
             LinkedLeafWitness::class => $this->makeLinkedLeafWitness(...),
             LinkedChanges::class => $this->makeLinkedChanges(...),

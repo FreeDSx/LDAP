@@ -46,10 +46,7 @@ final class ServerConfigurationTest extends TestCase
                 $protocolFactory,
                 static fn(): ServerProtocolFactoryInterface => $protocolFactory,
             ),
-            new ConnectionCeiling(
-                1_024,
-                3,
-            ),
+            new ConnectionCeiling(1_024),
             $this->metricsRecorder,
         );
     }
@@ -68,7 +65,7 @@ final class ServerConfigurationTest extends TestCase
         $before = $this->subject->served()->maxConnections();
 
         self::assertSame(
-            [100, true, 320],
+            [100, true, 960],
             [$before, $this->subject->reload(), $this->subject->served()->maxConnections()],
         );
     }

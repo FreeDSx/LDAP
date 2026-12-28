@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\SwooleStorageRuntime;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -62,7 +62,7 @@ final class SwooleStorageRuntimeTest extends TestCase
 
         self::assertEquals(
             new ConfigurationChecks(
-                [new ConnectionPerClientStorageRequirement($options)],
+                [new SeveralConnectionsStorageRequirement($options)],
                 [new BlockingSqliteAdvisory($options)],
             ),
             $this->subject->checks($options),

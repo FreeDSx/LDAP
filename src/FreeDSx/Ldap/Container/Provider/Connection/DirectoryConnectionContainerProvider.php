@@ -73,6 +73,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordPolicyAwareAuthentica
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\SaslBindPolicyEnforcer;
 use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionReleasingSleeper;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\AccountLockWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\PasswordPolicyWriteHandler;
@@ -81,7 +83,6 @@ use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
@@ -272,6 +273,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ),
             metricsRecorder: $metricsRecorder,
             readAhead: new ReadAheadBuffer(),
+            storageConnection: $container->get(ConnectionLeaseInterface::class),
         );
     }
 
@@ -333,7 +335,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(BindSuccessRecorder::class),
             $container->get(PasswordPolicyBindStrategyInterface::class),
             $container->get(BindOutcomeReporter::class),
-            $container->get(SleeperInterface::class),
+            $container->get(ConnectionReleasingSleeper::class),
             $container->get(AccountStateEvaluator::class),
         );
     }

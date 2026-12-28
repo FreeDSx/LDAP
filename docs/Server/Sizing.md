@@ -21,13 +21,14 @@ How much memory, and how many open files and processes, the server needs for the
 | PCNTL with opcache (`opcache.enable_cli=1`)                              | About 3.5 MiB   | 3.6 GiB             |
 | Swoole                                                                   | About 0.65 MiB  | 0.65 GiB            |
 | Swoole with the [allocator setting](#the-memory-allocator-on-linux) below | About 0.4 MiB   | 0.4 GiB             |
-| Fiber                                                                    | About 0.45 MiB  | 0.45 GiB            |
+| Fiber                                                                    | About 0.07 MiB  | 0.07 GiB            |
 
 Opcache is off by default on the command line. Turning it on lets PCNTL processes share the code they load.
 
 Also allow for:
 
 * 7 MiB for each argon2id password being verified at that moment, at the default cost.
+* About 0.4 MiB for each request in progress on Fiber.
 * About 0.7 MiB more for each connection using TLS, measured on PCNTL.
 * Up to 256 MiB of the SQLite database file mapped into memory, shared between processes, which the system can reclaim.
   With a larger file, add up to 2 MiB for each connection on PCNTL.
@@ -145,7 +146,7 @@ adding tens of thousands of members to a group. Split the request, or set
 * PCNTL runs one process for each connection. Check `ulimit -u`, and the process limit of the container or service.
 * Swoole and Fiber need up to 3 open files for each connection with SQLite, 2 with MySQL. `ulimit -n` applies to each
   worker, and connections are not always spread evenly between them.
-* Before PHP 8.6, the Fiber runner cannot use more than 1,024 open files whatever `ulimit -n` allows. See
-  [Connections on the Fiber runner](Configuration.md#connections-on-the-fiber-runner).
-* MySQL storage needs one database connection for each client on every runner. MySQL allows 151 by default. Raise its
-  `max_connections` above [setMaxConnections](Configuration.md#setmaxconnections).
+* Before PHP 8.6, the Fiber runner serves only the connections among its first 1,024 open files, whatever `ulimit -n`
+  allows. See [Connections on the Fiber runner](Configuration.md#connections-on-the-fiber-runner).
+* MySQL storage needs one database connection for each client, or on Fiber for each request in progress. MySQL allows 151
+  by default. Raise its `max_connections` above [setMaxConnections](Configuration.md#setmaxconnections).

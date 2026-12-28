@@ -38,7 +38,7 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
     /**
      * @var list<Closure(PDO): void>
      */
-    private array $releaseListeners = [];
+    private array $closeListeners = [];
 
     /**
      * @param Closure(): PDO $factory  Creates and fully initialises a fresh PDO each time it is invoked.
@@ -50,7 +50,7 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
         $cid = $this->requireCoroutineId();
 
         if (isset($this->txStates[$cid]) && $this->txStates[$cid]->isReplaceable()) {
-            $this->release($cid);
+            $this->close($cid);
         }
 
         if (isset($this->txStates[$cid])) {
@@ -62,16 +62,16 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
             $this->txStates[$cid] = new PdoTxState();
 
             Coroutine::defer(function () use ($cid): void {
-                $this->release($cid);
+                $this->close($cid);
             });
         }
 
         return $this->connections[$cid];
     }
 
-    public function onConnectionReleased(Closure $listener): void
+    public function onConnectionClosed(Closure $listener): void
     {
-        $this->releaseListeners[] = $listener;
+        $this->closeListeners[] = $listener;
     }
 
     public function txState(): PdoTxState
@@ -117,13 +117,18 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
         try {
             return $read();
         } finally {
-            $this->release($cid);
+            $this->close($cid);
             $this->connections[$cid] = $pdo;
             $this->txStates[$cid] = $txState;
         }
     }
 
-    private function release(int $cid): void
+    /**
+     * The connection belongs to the coroutine until it ends.
+     */
+    public function release(): void {}
+
+    private function close(int $cid): void
     {
         $pdo = $this->connections[$cid] ?? null;
 
@@ -135,7 +140,7 @@ final class CoroutinePdoConnectionProvider implements PdoConnectionProviderInter
             return;
         }
 
-        foreach ($this->releaseListeners as $listener) {
+        foreach ($this->closeListeners as $listener) {
             $listener($pdo);
         }
     }

@@ -24,18 +24,12 @@ final class ConnectionCeilingTest extends TestCase
      */
     public static function ceilingProvider(): array
     {
-        $severalForEachClient = new ConnectionCeiling(
-            1_024,
-            3,
-        );
-
         return [
             'nothing limits the process' => [new ConnectionCeiling(), 5_000, 5_000],
             'neither limit is set' => [new ConnectionCeiling(), 0, 0],
-            'one descriptor for each client' => [new ConnectionCeiling(1_024), 5_000, 960],
-            'several descriptors for each client' => [$severalForEachClient, 5_000, 320],
-            'a connection limit below what the process can wait on' => [$severalForEachClient, 100, 100],
-            'no connection limit' => [$severalForEachClient, 0, 320],
+            'a connection limit above what the process can wait on' => [new ConnectionCeiling(1_024), 5_000, 960],
+            'a connection limit below what the process can wait on' => [new ConnectionCeiling(1_024), 100, 100],
+            'no connection limit' => [new ConnectionCeiling(1_024), 0, 960],
             'too few descriptors for even one client' => [new ConnectionCeiling(32), 100, 1],
         ];
     }

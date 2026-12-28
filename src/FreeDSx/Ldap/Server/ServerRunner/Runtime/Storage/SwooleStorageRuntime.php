@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Advisory\BlockingSqliteAdvisory;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
-use FreeDSx\Ldap\Server\Initialization\Requirement\ConnectionPerClientStorageRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 
@@ -64,7 +64,7 @@ class SwooleStorageRuntime implements StorageRuntimeInterface
     public function checks(ServerOptions $options): ConfigurationChecks
     {
         return new ConfigurationChecks(
-            [new ConnectionPerClientStorageRequirement($options)],
+            [new SeveralConnectionsStorageRequirement($options)],
             [new BlockingSqliteAdvisory($options)],
         );
     }

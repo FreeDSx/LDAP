@@ -42,10 +42,10 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
         return $this->route()->txState();
     }
 
-    public function onConnectionReleased(Closure $listener): void
+    public function onConnectionClosed(Closure $listener): void
     {
-        $this->reads->onConnectionReleased($listener);
-        $this->writes->onConnectionReleased($listener);
+        $this->reads->onConnectionClosed($listener);
+        $this->writes->onConnectionClosed($listener);
     }
 
     public function reset(): void
@@ -62,6 +62,11 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
     public function apart(Closure $read): mixed
     {
         return $this->route()->apart($read);
+    }
+
+    public function release(): void
+    {
+        $this->route()->release();
     }
 
     /**

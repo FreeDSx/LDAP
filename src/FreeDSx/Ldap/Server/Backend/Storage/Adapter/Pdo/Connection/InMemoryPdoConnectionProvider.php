@@ -57,9 +57,9 @@ class InMemoryPdoConnectionProvider implements PdoConnectionProviderInterface
     }
 
     /**
-     * The connection is never released.
+     * The connection is never closed.
      */
-    public function onConnectionReleased(Closure $listener): void {}
+    public function onConnectionClosed(Closure $listener): void {}
 
     /**
      * Keeps the connection: dropping it would drop the database.
@@ -78,6 +78,11 @@ class InMemoryPdoConnectionProvider implements PdoConnectionProviderInterface
     {
         return $read();
     }
+
+    /**
+     * Every caller already uses this connection.
+     */
+    public function release(): void {}
 
     /**
      * @throws StorageIoException when a transaction is still open after rolling it back

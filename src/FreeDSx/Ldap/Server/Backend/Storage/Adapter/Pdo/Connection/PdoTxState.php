@@ -57,6 +57,16 @@ final class PdoTxState
         return $this->lost && $this->depth === 0;
     }
 
+    /**
+     * Whether another caller can use the connection without meeting anything this one left behind.
+     */
+    public function isReusable(): bool
+    {
+        return $this->depth === 0
+            && !$this->broken
+            && !$this->lost;
+    }
+
     public function markBroken(Throwable $cause): void
     {
         $this->broken = true;

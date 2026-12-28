@@ -31,7 +31,7 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
     /**
      * @var list<Closure(PDO): void>
      */
-    private array $releaseListeners = [];
+    private array $closeListeners = [];
 
     /**
      * @param Closure(): PDO|null $reconnectFactory Invoked by reset() to open a fresh PDO (required for fork-safe use)
@@ -72,9 +72,9 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
         return $this->txState;
     }
 
-    public function onConnectionReleased(Closure $listener): void
+    public function onConnectionClosed(Closure $listener): void
     {
-        $this->releaseListeners[] = $listener;
+        $this->closeListeners[] = $listener;
     }
 
     public function reset(): void
@@ -87,7 +87,7 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
             return;
         }
 
-        foreach ($this->releaseListeners as $listener) {
+        foreach ($this->closeListeners as $listener) {
             $listener($pdo);
         }
     }
@@ -117,4 +117,9 @@ final class SharedPdoConnectionProvider implements PdoConnectionProviderInterfac
             $this->txState = $txState;
         }
     }
+
+    /**
+     * Every caller already uses this connection.
+     */
+    public function release(): void {}
 }

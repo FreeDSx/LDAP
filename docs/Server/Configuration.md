@@ -276,7 +276,7 @@ See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 |-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|----------------------------------------------------|
 | Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                | One process serving every connection               |
 | A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       | Delays every other client until it finishes        |
-| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) | About 0.45 MiB                         |
+| Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) | About 0.07 MiB                         |
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         | About the same as Swoole                           |
 | Connections                         | Up to [setMaxConnections](#setmaxconnections)      | Up to [setMaxConnections](#setmaxconnections)                        | The same on PHP 8.6, fewer [before it](#connections-on-the-fiber-runner) |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            | Supported                                          |
@@ -300,9 +300,9 @@ more on memory.
 
 ### Connections on the Fiber runner
 
-Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 320 clients
-with SQLite storage, 480 with MySQL and 960 in memory, even when [setMaxConnections](#setmaxconnections) is higher. Set
-it no higher than that to start without the [warning](#concurrency-limits).
+Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 960 clients,
+even when [setMaxConnections](#setmaxconnections) is higher. Set it no higher than that to start without the
+[warning](#concurrency-limits). It accepts fewer once many requests have been in progress at the same time.
 
 ### Which backends can use more than one worker
 
