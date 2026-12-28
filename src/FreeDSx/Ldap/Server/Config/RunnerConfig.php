@@ -16,6 +16,8 @@ namespace FreeDSx\Ldap\Server\Config;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 
+use function sprintf;
+
 /**
  * The process model a server runs under.
  *
@@ -28,9 +30,16 @@ final class RunnerConfig
      */
     public const AUTO_DETECT_WORKERS = 0;
 
+    /**
+     * PHP keeps part of a stack for itself, and all of a smaller one on some systems (128 KiB).
+     */
+    private const MIN_FIBER_STACK_SIZE = 131_072;
+
     private int $workers;
 
     private ?int $memoryLimit = null;
+
+    private int $fiberStackSize = 262_144;
 
     public function __construct(
         private RunnerMode $mode = RunnerMode::Pcntl,
@@ -124,6 +133,30 @@ final class RunnerConfig
             throw new InvalidArgumentException('The memory limit must be at least one byte, or null for no limit.');
         }
         $this->memoryLimit = $bytes;
+
+        return $this;
+    }
+
+    /**
+     * The stack in bytes that the Fiber runner serves each connection on.
+     */
+    public function getFiberStackSize(): int
+    {
+        return $this->fiberStackSize;
+    }
+
+    /**
+     * The stack in bytes that the Fiber runner serves each connection on, whatever PHP itself is configured with.
+     */
+    public function setFiberStackSize(int $bytes): self
+    {
+        if ($bytes < self::MIN_FIBER_STACK_SIZE) {
+            throw new InvalidArgumentException(sprintf(
+                'The fiber stack size must be at least %d bytes.',
+                self::MIN_FIBER_STACK_SIZE,
+            ));
+        }
+        $this->fiberStackSize = $bytes;
 
         return $this;
     }

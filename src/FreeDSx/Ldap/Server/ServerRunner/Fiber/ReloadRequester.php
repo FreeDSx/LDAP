@@ -15,7 +15,8 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
 
 use Closure;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
-use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\WaitingTask;
 
 /**
  * Has the server reload in a task of its own, one reload at a time.
@@ -31,18 +32,21 @@ class ReloadRequester implements ReloadRequesterInterface
      */
     private ?Closure $reload = null;
 
+    private ?WaitingTask $task = null;
+
     private bool $isRequested = false;
 
-    private bool $isReloading = false;
-
-    public function __construct(private readonly TaskSpawnerInterface $tasks) {}
+    public function __construct(private readonly EventLoopTaskSpawner $tasks) {}
 
     /**
+     * Starts the task that reloads, before a full server leaves no memory for it.
+     *
      * @param Closure(): void $reload
      */
-    public function reloadWith(Closure $reload): void
+    public function start(Closure $reload): void
     {
         $this->reload = $reload;
+        $this->task = $this->tasks->spawnWaiting();
     }
 
     /**
@@ -50,24 +54,22 @@ class ReloadRequester implements ReloadRequesterInterface
      */
     public function request(): void
     {
-        $this->isRequested = true;
-        if ($this->isReloading) {
+        if ($this->task === null || $this->isRequested) {
             return;
         }
 
-        $this->isReloading = true;
-        $this->tasks->spawn($this->reloadWhileRequested(...));
+        $this->isRequested = true;
+        $this->task->run($this->reload(...));
     }
 
-    private function reloadWhileRequested(): void
+    public function stop(): void
     {
-        try {
-            while ($this->isRequested) {
-                $this->isRequested = false;
-                $this->reload?->__invoke();
-            }
-        } finally {
-            $this->isReloading = false;
-        }
+        $this->task?->stop();
+    }
+
+    private function reload(): void
+    {
+        $this->isRequested = false;
+        $this->reload?->__invoke();
     }
 }

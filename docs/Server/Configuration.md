@@ -268,6 +268,20 @@ See [Sizing](Sizing.md) for what to set it to and what it leaves out.
 
 **Default**: `null`
 
+#### setFiberStackSize
+
+The stack, in bytes, that each connection runs on. Only the Fiber runner uses it, in place of PHP's `fiber.stack_size`.
+A reload does not change it.
+
+```php
+RunnerConfig::forFiber()->setFiberStackSize(1_048_576);
+```
+
+The default leaves plenty of room for the server itself. Raise it only if your own code, such as an authenticator, nests
+hundreds of calls through built-in PHP functions. The smallest size allowed is `131072` (128 KiB).
+
+**Default**: `262144` (256 KiB)
+
 ### Choosing a runner
 
 |                                     | PCNTL                                              | Swoole                                                               | Fiber                                              |

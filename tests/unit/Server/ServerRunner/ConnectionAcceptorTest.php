@@ -19,12 +19,15 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\ServedConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -35,12 +38,14 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Swoole\Coroutine;
+use Swoole\Coroutine\Channel;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\ScriptedSocketServer;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\LateTaskSpawner;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\LimitedTaskSpawner;
 
 final class ConnectionAcceptorTest extends TestCase
 {
@@ -52,6 +57,8 @@ final class ConnectionAcceptorTest extends TestCase
     private const CONNECTION_HOLD_SECONDS = 5.0;
 
     private RecordingLogger $logger;
+
+    private MetricsRecorderInterface&MockObject $metrics;
 
     private ServerProtocolFactoryInterface&MockObject $protocolFactory;
 
@@ -71,6 +78,7 @@ final class ConnectionAcceptorTest extends TestCase
         $this->requireSwoole();
 
         $this->logger = new RecordingLogger();
+        $this->metrics = $this->createMock(MetricsRecorderInterface::class);
         $this->protocolFactory = $this->createMock(ServerProtocolFactoryInterface::class);
         $this->options = TestServerOptions::defaults();
         $this->connectionSlots = new ConnectionSlots();
@@ -332,6 +340,225 @@ final class ConnectionAcceptorTest extends TestCase
         );
     }
 
+    public function test_a_client_without_memory_for_its_task_is_rejected_and_gives_its_slot_back(): void
+    {
+        $observed = [];
+        $this->metrics
+            ->method('record')
+            ->willReturnCallback(static function (MetricObservationInterface $observation) use (&$observed): void {
+                $observed[] = $observation;
+            });
+        $this->options->getNetworkConfig()->setMaxConnections(1);
+        $this->subject = $this->acceptorSpawningWith(new LimitedTaskSpawner(
+            new CoroutineTaskSpawner(),
+            0,
+        ));
+        $refused = [
+            $this->connectedSocket(),
+            $this->connectedSocket(),
+        ];
+        $server = new ScriptedSocketServer(
+            $refused,
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        $this->protocolFactory
+            ->expects(self::never())
+            ->method('make');
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['not_started', 'not_started'],
+            $this->rejectionReasons(),
+        );
+        self::assertSame(
+            [false, false],
+            [$refused[0]->isConnected(), $refused[1]->isConnected()],
+        );
+        self::assertSame(
+            [ConnectionObservation::Rejected, ConnectionObservation::Rejected],
+            array_slice(
+                $observed,
+                1,
+            ),
+        );
+        self::assertNotContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_client_without_memory_to_be_told_of_a_shutdown_is_closed_and_the_others_are_told(): void
+    {
+        $seen = new CallLog();
+        $told = $this->connectedSocket();
+        $closed = $this->connectedSocket();
+        $this->subject = $this->acceptorSpawningWith(new LimitedTaskSpawner(
+            new CoroutineTaskSpawner(),
+            3,
+        ));
+        $this->protocolFactory
+            ->method('make')
+            ->willReturnOnConsecutiveCalls(
+                $this->connectionHeldUntilShutdown(
+                    'told',
+                    0.001,
+                    $seen,
+                ),
+                $this->connectionHeldUntilClosed(
+                    $closed,
+                    $seen,
+                ),
+            );
+        $server = new ScriptedSocketServer(
+            [$told, $closed],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertEqualsCanonicalizing(
+            ['told', 'closed'],
+            $seen->entries,
+        );
+        self::assertContains(
+            ServerEvent::ClientNotifyFailed->value,
+            $this->logger->events(),
+        );
+        self::assertNotContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_client_is_told_of_a_shutdown_once_there_is_memory_for_it_again(): void
+    {
+        $told = new CallLog();
+        $this->subject = $this->acceptorSpawningWith(new LimitedTaskSpawner(
+            new CoroutineTaskSpawner(),
+            1,
+            refusals: 1,
+        ));
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilShutdown(
+                'client',
+                0.001,
+                $told,
+            ));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['client'],
+            $told->entries,
+        );
+        self::assertNotContains(
+            ServerEvent::ClientNotifyFailed->value,
+            $this->logger->events(),
+        );
+    }
+
+    public function test_a_client_that_leaves_while_another_waits_for_memory_to_be_told_is_not_told(): void
+    {
+        $told = new CallLog();
+        $isWaiting = new Channel(1);
+        $sleeper = $this->createMock(StoppableSleeperInterface::class);
+        $sleeper
+            ->method('sleep')
+            ->willReturnCallback(static function () use ($isWaiting): void {
+                $isWaiting->close();
+                Coroutine::sleep(0.001);
+            });
+        $this->subject = $this->acceptorSpawningWith(
+            new LimitedTaskSpawner(
+                new CoroutineTaskSpawner(),
+                2,
+                refusals: 1,
+            ),
+            $sleeper,
+        );
+        $leaving = $this->createMock(ServerProtocolHandler::class);
+        $leaving
+            ->method('handle')
+            ->willReturnCallback(static function () use ($isWaiting): ?ConnectionObservation {
+                $isWaiting->pop(self::CONNECTION_HOLD_SECONDS);
+
+                return null;
+            });
+        $leaving
+            ->expects(self::never())
+            ->method('shutdown');
+        $this->protocolFactory
+            ->method('make')
+            ->willReturnOnConsecutiveCalls(
+                $this->connectionHeldUntilShutdown(
+                    'staying',
+                    0.001,
+                    $told,
+                ),
+                $leaving,
+            );
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket(), $this->connectedSocket()],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['staying'],
+            $told->entries,
+        );
+    }
+
+    public function test_a_shutdown_without_memory_for_its_timer_still_closes_a_client_that_stays(): void
+    {
+        $this->options->getNetworkConfig()->setShutdownTimeout(0);
+        $seen = new CallLog();
+        $socket = $this->connectedSocket();
+        $this->subject = $this->acceptorSpawningWith(new LimitedTaskSpawner(
+            new CoroutineTaskSpawner(),
+            2,
+        ));
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilClosed(
+                $socket,
+                $seen,
+            ));
+        $server = new ScriptedSocketServer(
+            [$socket],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['told while open', 'closed'],
+            $seen->entries,
+        );
+        self::assertContains(
+            ServerEvent::ShutdownForced->value,
+            $this->logger->events(),
+        );
+    }
+
     public function test_a_drain_ends_without_forcing_anything_once_the_last_connection_closes(): void
     {
         $this->options->getNetworkConfig()->setShutdownTimeout(60);
@@ -492,8 +719,10 @@ final class ConnectionAcceptorTest extends TestCase
         self::assertFalse($this->subject->isRetired());
     }
 
-    private function acceptorSpawningWith(TaskSpawnerInterface $spawner): ConnectionAcceptor
-    {
+    private function acceptorSpawningWith(
+        TaskSpawnerInterface $spawner,
+        StoppableSleeperInterface $sleeper = new CoroutineStoppableSleeper(),
+    ): ConnectionAcceptor {
         return new ConnectionAcceptor(
             new ServedConfiguration(
                 $this->options,
@@ -506,7 +735,8 @@ final class ConnectionAcceptorTest extends TestCase
             false,
             $this->connectionSlots,
             $spawner,
-            new CoroutineStoppableSleeper(),
+            $sleeper,
+            $this->metrics,
         );
     }
 

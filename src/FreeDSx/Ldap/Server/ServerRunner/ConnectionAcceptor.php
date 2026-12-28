@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ServerTransition;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskNotStartedException;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Socket\Exception\AcceptException;
 use FreeDSx\Socket\SocketInterface;
@@ -40,6 +41,11 @@ use Throwable;
  */
 class ConnectionAcceptor
 {
+    /**
+     * Seconds that let every other task have a turn.
+     */
+    private const MEMORY_PAUSE = 0.001;
+
     private SocketServerInterface $server;
 
     private bool $isShuttingDown = false;
@@ -213,19 +219,41 @@ class ConnectionAcceptor
         // A task may start only later, and a shutdown before then still has to close its socket.
         $this->activeSockets[$socketId] = $socket;
 
-        $this->spawner->spawn(function () use ($socket, $socketId): void {
-            try {
-                $this->metricsRecorder->record(ConnectionObservation::Opened);
-                $this->handleClient($socket, $socketId);
-            } finally {
-                unset($this->activeSockets[$socketId]);
-                unset($this->activeHandlers[$socketId]);
+        try {
+            $this->spawner->spawn(function () use ($socket, $socketId): void {
+                try {
+                    $this->metricsRecorder->record(ConnectionObservation::Opened);
+                    $this->handleClient($socket, $socketId);
+                } finally {
+                    unset($this->activeSockets[$socketId]);
+                    unset($this->activeHandlers[$socketId]);
 
-                $this->connectionSlots->release();
-                $this->endDrainOnceEmpty();
-                $this->metricsRecorder->record(ConnectionObservation::Closed);
-            }
-        });
+                    $this->connectionSlots->release();
+                    $this->endDrainOnceEmpty();
+                    $this->metricsRecorder->record(ConnectionObservation::Closed);
+                }
+            });
+        } catch (TaskNotStartedException $e) {
+            $this->refuseUnstartedClient(
+                $socket,
+                $e,
+            );
+        }
+    }
+
+    private function refuseUnstartedClient(
+        SocketInterface $socket,
+        TaskNotStartedException $failure,
+    ): void {
+        unset($this->activeSockets[spl_object_id($socket)]);
+        $this->connectionSlots->release();
+        $this->metricsRecorder->record(ConnectionObservation::Rejected);
+        $this->configuration->record(
+            ServerEvent::ClientRejected,
+            [EventContext::REASON => 'not_started'] + ConnectionContext::forSocket($socket)->toLogContext(),
+            cause: $failure,
+        );
+        $socket->close();
     }
 
     private function handleClient(
@@ -322,30 +350,81 @@ class ConnectionAcceptor
      */
     private function endSessions(Closure $endSession): void
     {
-        foreach ($this->activeHandlers as $handler) {
-            $this->spawner->spawn(function () use ($handler, $endSession): void {
-                try {
-                    $endSession($handler);
-                } catch (Throwable $e) {
-                    $this->configuration->record(
-                        ServerEvent::ClientNotifyFailed,
-                        cause: $e,
-                    );
-                }
-            });
+        foreach ($this->activeHandlers as $socketId => $handler) {
+            // A session may end while the ones before it wait for memory.
+            if (!isset($this->activeHandlers[$socketId])) {
+                continue;
+            }
+
+            try {
+                $this->spawnOnceMemoryIsFree(fn() => $this->endSession(
+                    $handler,
+                    $endSession,
+                ));
+            } catch (TaskNotStartedException $e) {
+                $this->recordNotifyFailed($e);
+                ($this->activeSockets[$socketId] ?? null)?->close();
+            }
         }
+    }
+
+    /**
+     * @param Closure(ServerProtocolHandler): void $endSession
+     */
+    private function endSession(
+        ServerProtocolHandler $handler,
+        Closure $endSession,
+    ): void {
+        try {
+            $endSession($handler);
+        } catch (Throwable $e) {
+            $this->recordNotifyFailed($e);
+        }
+    }
+
+    private function recordNotifyFailed(Throwable $cause): void
+    {
+        $this->configuration->record(
+            ServerEvent::ClientNotifyFailed,
+            cause: $cause,
+        );
     }
 
     private function startDrainTimeout(): void
     {
-        $this->spawner->spawn(function (): void {
-            if ($this->activeSockets === []) {
-                return;
-            }
+        try {
+            $this->spawnOnceMemoryIsFree($this->drain(...));
+        } catch (TaskNotStartedException) {
+            $this->drain();
+        }
+    }
 
-            $this->sleeper->sleep($this->configuration->shutdownTimeout());
-            $this->closeLingering();
-        });
+    /**
+     * @param Closure(): void $task
+     * @throws TaskNotStartedException when there is no memory for it even then.
+     */
+    private function spawnOnceMemoryIsFree(Closure $task): void
+    {
+        try {
+            $this->spawner->spawn($task);
+
+            return;
+        } catch (TaskNotStartedException) {
+            // The tasks started so far end meanwhile and give their memory back.
+            $this->sleeper->sleep(self::MEMORY_PAUSE);
+        }
+
+        $this->spawner->spawn($task);
+    }
+
+    private function drain(): void
+    {
+        if ($this->activeSockets === []) {
+            return;
+        }
+
+        $this->sleeper->sleep($this->configuration->shutdownTimeout());
+        $this->closeLingering();
     }
 
     private function closeLingering(): void

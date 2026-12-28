@@ -247,6 +247,15 @@ final class ServerInitializationTest extends TestCase
         );
     }
 
+    public function test_starting_limits_the_stacks_of_fibers(): void
+    {
+        $this->memory
+            ->expects(self::once())
+            ->method('limitFiberStacks');
+
+        $this->subject->start();
+    }
+
     public function test_starting_leaves_the_arguments_of_calls_out_of_exception_traces(): void
     {
         $this->memory

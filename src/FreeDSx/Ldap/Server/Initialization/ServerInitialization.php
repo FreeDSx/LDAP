@@ -48,6 +48,7 @@ readonly class ServerInitialization
             $this->assertRequirementsMet();
             $this->memory->omitTraceArguments();
             $this->memory->limitProcess();
+            $this->memory->limitFiberStacks();
             $this->directory->prepareToServe();
             $this->memory->recordBaseline();
             $this->memoryHeadroom->assertMet();

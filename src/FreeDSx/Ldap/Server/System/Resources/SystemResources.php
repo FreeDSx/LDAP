@@ -13,15 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Resources;
 
-use function filter_var;
+use Exception;
+use Fiber;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
+
+use function array_pop;
 use function function_exists;
 use function gc_collect_cycles;
-use function ini_get;
-use function ini_set;
 use function memory_get_usage;
 use function opcache_get_status;
-
-use const FILTER_VALIDATE_BOOL;
+use function str_repeat;
 
 /**
  * The resources this process may use.
@@ -32,6 +33,23 @@ use const FILTER_VALIDATE_BOOL;
  */
 class SystemResources
 {
+    /**
+     * More bytes than PHP needs of its own memory to start a fiber.
+     */
+    private const FIBER_START = 65_536;
+
+    /**
+     * The bytes PHP uses when no size is configured (2 MiB).
+     */
+    private const UNSET_FIBER_STACK_SIZE = '2097152';
+
+    /**
+     * Freed while asking for more memory, when PHP may be unable to get any for itself.
+     *
+     * @var list<string>
+     */
+    private array $setAside = [];
+
     private ?int $cpuCount = null;
 
     private readonly OpenFileLimit $openFileLimit;
@@ -48,9 +66,10 @@ class SystemResources
         ?MemoryLimit $memoryLimit = null,
         private readonly string $osFamily = PHP_OS_FAMILY,
         ?bool $isCodeShared = null,
+        private readonly PhpIni $ini = new PhpIni(),
     ) {
         $this->openFileLimit = $openFileLimit ?? OpenFileLimit::ofThisProcess();
-        $this->memoryLimit = $memoryLimit ?? MemoryLimit::ofThisProcess();
+        $this->memoryLimit = $memoryLimit ?? MemoryLimit::ofThisProcess($ini);
         $this->isCodeShared = $isCodeShared ?? self::hasOpcache();
     }
 
@@ -77,14 +96,58 @@ class SystemResources
      */
     public function limitMemory(int $bytes): void
     {
-        // Undefined when disabled in the configuration.
-        if (function_exists('ini_set')) {
-            @ini_set(
-                'memory_limit',
-                (string) $bytes,
+        $this->ini->set(
+            'memory_limit',
+            (string) $bytes,
+        );
+        $this->memoryLimit = MemoryLimit::ofThisProcess($this->ini);
+    }
+
+    /**
+     * Sets the stack size in bytes of the fibers started from now on.
+     */
+    public function limitFiberStacks(int $bytes): void
+    {
+        $this->ini->set(
+            'fiber.stack_size',
+            (string) $bytes,
+        );
+    }
+
+    /**
+     * Whether the system would still give this process the given bytes.
+     */
+    public function canAllocate(int $bytes): bool
+    {
+        if (!$this->ini->canSet()) {
+            return true;
+        }
+
+        $stackSize = $this->ini->get('fiber.stack_size');
+
+        // A stack is the one large request that PHP survives being refused.
+        $fiber = new Fiber(static function (): void {});
+        array_pop($this->setAside);
+        $this->limitFiberStacks($bytes);
+
+        try {
+            $fiber->start();
+        } catch (Exception) {
+            return false;
+        } finally {
+            $this->ini->set(
+                'fiber.stack_size',
+                $stackSize === ''
+                    ? self::UNSET_FIBER_STACK_SIZE
+                    : $stackSize,
+            );
+            $this->setAside[] = str_repeat(
+                "\0",
+                self::FIBER_START,
             );
         }
-        $this->memoryLimit = MemoryLimit::ofThisProcess();
+
+        return true;
     }
 
     /**
@@ -92,12 +155,7 @@ class SystemResources
      */
     public function omitTraceArguments(): void
     {
-        if (function_exists('ini_set')) {
-            ini_set(
-                'zend.exception_ignore_args',
-                '1',
-            );
-        }
+        $this->ini->enable('zend.exception_ignore_args');
     }
 
     /**
@@ -105,10 +163,7 @@ class SystemResources
      */
     public function hasTraceArguments(): bool
     {
-        return !filter_var(
-            ini_get('zend.exception_ignore_args'),
-            FILTER_VALIDATE_BOOL,
-        );
+        return !$this->ini->isEnabled('zend.exception_ignore_args');
     }
 
     /**
@@ -137,6 +192,17 @@ class SystemResources
         return $limit === null
             ? null
             : $limit - $this->baseline;
+    }
+
+    /**
+     * Whether the memory limit still leaves this process the given bytes.
+     */
+    public function hasUnusedMemory(int $bytes): bool
+    {
+        $limit = $this->memoryLimit->getBytes();
+
+        return $limit === null
+            || $limit - memory_get_usage() >= $bytes;
     }
 
     /**

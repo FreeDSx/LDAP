@@ -208,6 +208,8 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStra
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskNotStartedException;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
@@ -1073,6 +1075,45 @@ class ContainerTest extends TestCase
                 ->get(ServerMemory::class)
                 ->processShare(),
         );
+    }
+
+    public function test_only_the_fiber_runner_applies_the_configured_fiber_stack_size(): void
+    {
+        ini_set(
+            'fiber.stack_size',
+            '1M',
+        );
+        $sizes = [];
+
+        try {
+            foreach ([RunnerConfig::forPcntl(), RunnerConfig::forFiber()] as $runnerConfig) {
+                $this->containerFor(TestServerOptions::defaults()
+                    ->setRunnerConfig($runnerConfig->setFiberStackSize(524_288)))
+                    ->get(ServerMemory::class)
+                    ->limitFiberStacks();
+                $sizes[] = ini_get('fiber.stack_size');
+            }
+        } finally {
+            ini_restore('fiber.stack_size');
+        }
+
+        self::assertSame(
+            ['1M', '524288'],
+            $sizes,
+        );
+    }
+
+    public function test_the_fiber_runner_starts_no_task_once_the_memory_limit_is_reached(): void
+    {
+        $container = $this->containerFor(
+            TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forFiber()),
+            new MemoryLimit(1_048_576),
+        );
+
+        $this->expectException(TaskNotStartedException::class);
+
+        $container->get(EventLoopTaskSpawner::class)
+            ->spawn(static fn(): null => null);
     }
 
     public function test_the_first_configuration_served_warns_of_a_confidentiality_requirement_it_cannot_satisfy(): void

@@ -44,8 +44,6 @@ class ServerRunner implements ServerRunnerInterface
 
     public function run(): void
     {
-        $this->reloads->reloadWith($this->reload(...));
-
         try {
             $this->tasks->runLoop($this->serve(...));
         } finally {
@@ -61,8 +59,12 @@ class ServerRunner implements ServerRunnerInterface
     private function serve(): void
     {
         $server = $this->socketServerFactory->makeAndBind();
+
+        // A full server may have no memory to start these once it needs them.
+        $shutdowns = $this->tasks->spawnWaiting();
+        $this->reloads->start($this->reload(...));
         $this->signals->listen(
-            fn(int $signal) => $this->shutdown(['signal' => $signal]),
+            fn(int $signal) => $shutdowns->run(fn() => $this->shutdown(['signal' => $signal])),
             $this->reloads->request(...),
         );
         $this->backgroundTasks->start();
@@ -70,6 +72,8 @@ class ServerRunner implements ServerRunnerInterface
 
         // The clients and background tasks would otherwise run on without a listener.
         $this->shutdown([EventContext::REASON => 'accept_failed']);
+        $shutdowns->stop();
+        $this->reloads->stop();
     }
 
     private function reload(): void
@@ -95,7 +99,9 @@ class ServerRunner implements ServerRunnerInterface
             ServerEvent::ShutdownStarted,
             $cause,
         );
-        $this->acceptor->shutdown();
+        $this->tasks->useMemoryReserve();
         $this->backgroundTasks->stop();
+        // Waits for the clients itself when there is no memory for a task that does.
+        $this->acceptor->shutdown();
     }
 }
