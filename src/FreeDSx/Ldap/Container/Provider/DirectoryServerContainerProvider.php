@@ -207,6 +207,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorGroupMembers;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
@@ -392,6 +393,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(AccessSection::class),
                     $c->get(AttributeTypeSpelling::class),
                     $c->get(WriterStanding::class),
+                    $c->get(AdministratorGroupMembers::class),
+                ),
+            AdministratorGroupMembers::class => static fn(Container $c): AdministratorGroupMembers
+                => new AdministratorGroupMembers(
+                    $c->get(ReadEntryInterface::class),
+                    $c->get(ServerOptions::class)->getSchema(),
+                    $c->get(AttributeTypeSpelling::class),
                 ),
             StoredSettingsGuard::class => static fn(Container $c): StoredSettingsGuard => new StoredSettingsGuard(
                 $c->get(SharedEntryRules::class),

@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use Closure;
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -56,6 +59,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private const ADMINS_DN = 'cn=directory admins,dc=foo,dc=bar';
 
     private const OPERATORS_DN = 'cn=operators,dc=foo,dc=bar';
+
+    private const KIOSKS_DN = 'ou=kiosks,dc=foo,dc=bar';
 
     private const LOCK = PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME;
 
@@ -270,65 +275,11 @@ abstract class AccessRulesTestCase extends ServerTestCase
 
     public function test_a_help_desk_managing_every_entry_cannot_become_an_administrator(): void
     {
-        $user = $this->openConnection(self::USER_DN);
+        $user = $this->openHelpDesk();
         $join = Change::add(
             'member',
             self::USER_DN,
         );
-        $this->asManager(static function (LdapClient $manager): void {
-            $manager->create(self::group(
-                self::GROUP_DN,
-                self::ADMIN_DN,
-            ));
-            $manager->create(self::group(
-                self::OPERATORS_DN,
-                self::ALICE_DN,
-            ));
-            $manager->create(self::group(
-                self::ADMINS_DN,
-                self::OPERATORS_DN,
-            ));
-            $manager->sendAndReceive(Operations::modify(
-                ConfigDn::Access->value,
-                Change::add(
-                    AccessSection::ADMINISTRATOR_GROUP,
-                    self::ADMINS_DN,
-                ),
-            ));
-        });
-        $before = self::changeResult(
-            $user,
-            self::GROUP_DN,
-            $join,
-        );
-        $this->addRule(AccessRuleFixture::allow(
-            'manage everything',
-            [
-                AccessRuleEntry::RIGHT => [],
-                AccessRuleEntry::PRESET => ['manageEntries'],
-                AccessRuleEntry::IDENTITY => [],
-                AccessRuleEntry::USER => [self::USER_DN],
-            ],
-        ));
-
-        self::assertSame(
-            [
-                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
-                ResultCode::SUCCESS,
-            ],
-            [
-                $before,
-                self::resultOnceChanged(
-                    static fn(): int => self::changeResult(
-                        $user,
-                        self::GROUP_DN,
-                        $join,
-                    ),
-                    $before,
-                ),
-            ],
-        );
-
         $writes = [
             'join the administrators' => Operations::modify(
                 self::ADMINS_DN,
@@ -374,6 +325,67 @@ abstract class AccessRulesTestCase extends ServerTestCase
                 $join,
             ),
         );
+    }
+
+    /**
+     * @param Closure(LdapClient, string): mixed $write
+     */
+    #[DataProvider('containerWriteProvider')]
+    public function test_a_help_desk_managing_every_entry_can_only_change_a_container_without_an_administrator(
+        Closure $write,
+    ): void {
+        $user = $this->openHelpDesk();
+
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                self::resultOf(static fn() => $write(
+                    $user,
+                    self::PEOPLE_DN,
+                )),
+                self::resultOf(static fn() => $write(
+                    $user,
+                    self::KIOSKS_DN,
+                )),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LdapClient, string): mixed}>
+     */
+    public static function containerWriteProvider(): iterable
+    {
+        yield 'a rename' => [
+            static fn(
+                LdapClient $client,
+                string $container,
+            ) => $client->rename(
+                $container,
+                'ou=renamed',
+            ),
+        ];
+        yield 'a move' => [
+            static fn(
+                LdapClient $client,
+                string $container,
+            ) => $client->move(
+                $container,
+                self::USER_DN,
+            ),
+        ];
+        yield 'a delete of the subtree' => [
+            static fn(
+                LdapClient $client,
+                string $container,
+            ) => $client->delete(
+                $container,
+                Controls::subtreeDelete(),
+            ),
+        ];
     }
 
     public function test_an_allow_of_every_attribute_leaves_the_protected_ones_out(): void
@@ -576,6 +588,83 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private function addRule(Entry $rule): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create($rule));
+    }
+
+    private function openHelpDesk(): LdapClient
+    {
+        $user = $this->openConnection(self::USER_DN);
+        $this->asManager(static function (LdapClient $manager): void {
+            $manager->create(self::group(
+                self::GROUP_DN,
+                self::ADMIN_DN,
+            ));
+            $manager->create(self::group(
+                self::OPERATORS_DN,
+                self::ALICE_DN,
+            ));
+            $manager->create(self::group(
+                self::ADMINS_DN,
+                self::OPERATORS_DN,
+            ));
+            $manager->create(Entry::fromArray(
+                self::KIOSKS_DN,
+                ['objectClass' => 'organizationalUnit'],
+            ));
+            $manager->create(Entry::fromArray(
+                'cn=kiosk,' . self::KIOSKS_DN,
+                ['objectClass' => 'device'],
+            ));
+            $manager->sendAndReceive(Operations::modify(
+                ConfigDn::Access->value,
+                Change::add(
+                    AccessSection::ADMINISTRATOR_GROUP,
+                    self::ADMINS_DN,
+                ),
+            ));
+        });
+        $this->addRule(AccessRuleFixture::allow(
+            'delete subtrees',
+            [
+                AccessRuleEntry::RIGHT => ['control'],
+                AccessRuleEntry::CONTROL_OID => [Control::OID_SUBTREE_DELETE],
+                AccessRuleEntry::IDENTITY => [],
+                AccessRuleEntry::USER => [self::USER_DN],
+            ],
+        ));
+        $joinGroup = static fn(): int => self::changeResult(
+            $user,
+            self::GROUP_DN,
+            Change::add(
+                'member',
+                self::USER_DN,
+            ),
+        );
+        $before = $joinGroup();
+        $this->addRule(AccessRuleFixture::allow(
+            'manage everything',
+            [
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['manageEntries'],
+                AccessRuleEntry::IDENTITY => [],
+                AccessRuleEntry::USER => [self::USER_DN],
+            ],
+        ));
+
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $before,
+                self::resultOnceChanged(
+                    $joinGroup,
+                    $before,
+                ),
+            ],
+        );
+
+        return $user;
     }
 
     private static function group(
