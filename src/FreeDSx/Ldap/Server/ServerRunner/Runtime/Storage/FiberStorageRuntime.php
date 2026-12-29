@@ -16,10 +16,11 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 use Closure;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\FiberPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionPool;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\WorkerPdoFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\EventLoopWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
@@ -34,7 +35,7 @@ use FreeDSx\Ldap\ServerOptions;
 use PDO;
 
 /**
- * Storage reached from a task for each client (a query blocks all of them unless it pauses or runs in another process).
+ * Storage reached from a task for each client (whatever could hold up the others for long runs in another process).
  *
  * @internal
  *
@@ -50,38 +51,55 @@ class FiberStorageRuntime implements StorageRuntimeInterface
         private readonly PhpRuntime $php,
     ) {}
 
-    public function readConnections(
+    public function connections(
         PdoConfig $config,
         PDO $initial,
         Closure $open,
-    ): PdoConnectionProviderInterface {
-        return new FiberPdoConnectionProvider(
-            new SharedPdoConnectionProvider(
-                $initial,
-                $open,
-            ),
-            new PdoConnectionPool(
-                $this->limits->areNeeded()
-                    ? $this->workers->opener(
-                        $config,
-                        $this->limits,
-                    )
-                    : $open,
-                $this->clock,
-            ),
-            $this->tasks,
+    ): StorageConnections {
+        $outsideTasks = new SharedPdoConnectionProvider(
+            $initial,
+            $open,
         );
+        $openInWorker = $this->workers->opener(
+            $config,
+            $this->limits,
+        );
+        $inWorkers = $this->byTask(
+            $outsideTasks,
+            $openInWorker,
+        );
+        $writes = new SharedPdoConnectionProvider(
+            null,
+            $openInWorker,
+        );
+
+        return $this->limits->takeEveryRead()
+            ? new StorageConnections(
+                $inWorkers,
+                $writes,
+            )
+            : new StorageConnections(
+                $this->byTask(
+                    $outsideTasks,
+                    $open,
+                ),
+                $writes,
+                $inWorkers,
+            );
     }
 
-    /**
-     * There is nothing to queue since one task at a time writes to SQLite, and MySQL takes several.
-     */
     public function writerQueue(
         PdoConfig $config,
         WriteScope $scope,
         Closure $inOneTransaction,
     ): WriterQueueInterface {
-        return new ImmediateWriterQueue();
+        return $config->getDriver()->serializesWrites()
+            ? new EventLoopWriterQueue(
+                $this->tasks,
+                $scope,
+                $inOneTransaction,
+            )
+            : new ImmediateWriterQueue();
     }
 
     public function checks(ServerOptions $options): ConfigurationChecks
@@ -92,5 +110,22 @@ class FiberStorageRuntime implements StorageRuntimeInterface
         }
 
         return new ConfigurationChecks($requirements);
+    }
+
+    /**
+     * @param Closure(): PDO $open
+     */
+    private function byTask(
+        SharedPdoConnectionProvider $outsideTasks,
+        Closure $open,
+    ): FiberPdoConnectionProvider {
+        return new FiberPdoConnectionProvider(
+            $outsideTasks,
+            new PdoConnectionPool(
+                $open,
+                $this->clock,
+            ),
+            $this->tasks,
+        );
     }
 }

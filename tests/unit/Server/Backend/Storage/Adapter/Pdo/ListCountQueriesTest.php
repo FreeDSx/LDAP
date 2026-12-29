@@ -62,6 +62,20 @@ final class ListCountQueriesTest extends TestCase
         );
     }
 
+    public function test_a_count_can_take_long(): void
+    {
+        $queries = self::queries(new SqliteDialect());
+
+        self::assertTrue($queries->listed(self::querySpec())->isLong);
+        self::assertTrue($queries->ahead(
+            self::querySpec(),
+            new SortBoundary(
+                self::spec(SortKey::ascending('sn')),
+                'smith',
+            ),
+        )->isLong);
+    }
+
     public function test_an_ahead_count_binds_the_list_then_the_key_then_the_boundary_and_orders_nothing(): void
     {
         $query = self::queries(new SqliteDialect())->ahead(

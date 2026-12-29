@@ -16,7 +16,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\WorkerPdoFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\EventLoopWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -29,6 +31,9 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Socket\Io\EventLoopIo;
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -71,15 +76,58 @@ final class FiberStorageRuntimeTest extends TestCase
         );
     }
 
-    public function test_it_writes_in_place_even_when_told_to_serialize_swoole_writes(): void
+    /**
+     * @return array<string, array{PdoConfig, class-string<WriterQueueInterface>}>
+     */
+    public static function writerQueuesProvider(): array
     {
+        return [
+            'SQLite, whatever Swoole is told to do' => [
+                PdoConfig::forSqlite('/var/lib/ldap.sqlite')->setSerializeSwooleWrites(false),
+                EventLoopWriterQueue::class,
+            ],
+            'MySQL, whatever Swoole is told to do' => [
+                self::mysql()->setSerializeSwooleWrites(true),
+                ImmediateWriterQueue::class,
+            ],
+        ];
+    }
+
+    /**
+     * @param class-string<WriterQueueInterface> $expected
+     */
+    #[DataProvider('writerQueuesProvider')]
+    public function test_writes_are_queued_only_where_the_database_makes_one_at_a_time(
+        PdoConfig $config,
+        string $expected,
+    ): void {
         self::assertInstanceOf(
-            ImmediateWriterQueue::class,
+            $expected,
             $this->subject->writerQueue(
-                PdoConfig::forSqlite('/var/lib/ldap.sqlite')->setSerializeSwooleWrites(true),
+                $config,
                 new WriteScope(),
                 static function (): void {},
             ),
+        );
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_long_reads_are_apart_only_when_the_workers_do_not_take_every_read(bool $takeEveryRead): void
+    {
+        $connections = $this->runtime(new WorkerLimits(
+            8,
+            1,
+            $takeEveryRead,
+        ))->connections(
+            PdoConfig::forSqlite('/var/lib/ldap.sqlite'),
+            new PDO('sqlite::memory:'),
+            static fn(): PDO => new PDO('sqlite::memory:'),
+        );
+
+        self::assertSame(
+            $takeEveryRead,
+            $connections->longReads === null,
         );
     }
 
@@ -101,6 +149,15 @@ final class FiberStorageRuntimeTest extends TestCase
                 new ScriptStarter(new EventLoopIo($loop)),
             ),
             $this->php,
+        );
+    }
+
+    private static function mysql(): PdoConfig
+    {
+        return PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'ldap',
+            'secret',
         );
     }
 }

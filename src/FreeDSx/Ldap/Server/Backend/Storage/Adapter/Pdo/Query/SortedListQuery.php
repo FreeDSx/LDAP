@@ -47,6 +47,7 @@ readonly class SortedListQuery
                 $count,
                 $offset,
             ],
+            isLong: true,
         );
     }
 }

@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer;
 
+use Fiber;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use Swoole\Coroutine;
+
+use function spl_object_id;
 
 /**
  * Tracks whether the caller is running inside the serialized writer's open transaction.
@@ -22,16 +26,20 @@ use Swoole\Coroutine;
  */
 final class WriteScope
 {
+    private const NO_TASK = -1;
+
     /**
-     * Coroutine that opened the outermost write, or null when none is open; -1 when there is no coroutine at all.
+     * The task that opened the outermost write, or null when none is open.
      */
     private ?int $owner = null;
 
     private int $depth = 0;
 
+    public function __construct(private readonly PhpRuntime $php = new PhpRuntime()) {}
+
     public function enter(): void
     {
-        $this->owner = Coroutine::getCid();
+        $this->owner = $this->currentTask();
         $this->depth++;
     }
 
@@ -45,11 +53,24 @@ final class WriteScope
     }
 
     /**
-     * True only on the coroutine holding the write, so a concurrent reader is never routed into its transaction.
+     * True only on the task holding the write, to keep a concurrent reader out of its transaction.
      */
     public function isActive(): bool
     {
         return $this->depth > 0
-            && $this->owner === Coroutine::getCid();
+            && $this->owner === $this->currentTask();
+    }
+
+    private function currentTask(): int
+    {
+        $fiber = Fiber::getCurrent();
+        if ($fiber !== null) {
+            return spl_object_id($fiber);
+        }
+
+        // Loaded or not, there is no coroutine under any other runner.
+        return $this->php->hasExtension('swoole')
+            ? Coroutine::getCid()
+            : self::NO_TASK;
     }
 }

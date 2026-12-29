@@ -17,8 +17,6 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryListDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 
 use function array_filter;
@@ -36,7 +34,6 @@ readonly class ScopedListQuery
         private PdoEntryListDialectInterface $dialect,
         private ListScopeConditions $conditions,
         private DescendantScope $subtreeScope = DescendantScope::ParentLinks,
-        private StatementPauseInterface $pause = new NoStatementPause(),
     ) {}
 
     /**
@@ -155,6 +152,7 @@ readonly class ScopedListQuery
             new SqlQuery(
                 $select . $where->sql,
                 $params,
+                $where->isLong,
             ),
             $spec,
             $children || $where->sql !== '',
@@ -166,16 +164,16 @@ readonly class ScopedListQuery
         $scope = $spec->scope->subtree && $spec->base() !== ''
             ? $this->conditions->namingContext($spec)
             : $this->conditions->excludedSuffixes($spec);
-        $conditions = $this->pause->before(implode(
-            ' AND ',
-            array_filter([
-                $this->rowFilter($spec),
-                $this->conditions->subentries($spec),
-                $scope->sql,
-            ]),
-        ));
+        $filter = $this->rowFilter($spec);
+        $conditions = array_filter([
+            $filter->sql === ''
+                ? ''
+                : "($filter->sql)",
+            $this->conditions->subentries($spec),
+            $scope->sql,
+        ]);
 
-        if ($conditions === '') {
+        if ($conditions === []) {
             return new SqlQuery('');
         }
         $prefix = $spec->scope->subtree
@@ -183,24 +181,25 @@ readonly class ScopedListQuery
             : ' AND ';
 
         return new SqlQuery(
-            $prefix . $conditions,
-            [...($spec->filter->params ?? []), ...$scope->params],
+            $prefix . implode(
+                ' AND ',
+                $conditions,
+            ),
+            [...$filter->params, ...$scope->params],
+            $filter->isLong,
         );
     }
 
-    private function rowFilter(ListQuerySpec $spec): string
+    private function rowFilter(ListQuerySpec $spec): SqlQuery
     {
-        $filter = $spec->filter;
-        if ($filter === null) {
-            return '';
+        if ($spec->filter === null) {
+            return new SqlQuery('');
         }
 
         // A correlated check can stop with the child scan instead of reading every match in the directory.
-        $sql = $spec->scope->subtree
-            ? $filter->sql
-            : $filter->correlatedSql ?? $filter->sql;
-
-        return "($sql)";
+        return $spec->scope->subtree
+            ? SqlQuery::matching($spec->filter)
+            : SqlQuery::matchingEach($spec->filter);
     }
 
     private function parentLinks(
@@ -215,16 +214,16 @@ readonly class ScopedListQuery
             [$spec->base()],
         );
 
-        $conditions = $this->pause->before($this->conditions->subentries($spec) ?? '');
+        $subentries = $this->conditions->subentries($spec);
 
-        if ($conditions !== '') {
-            $query = $query->appending(' WHERE ' . $conditions);
+        if ($subentries !== null) {
+            $query = $query->appending(' WHERE ' . $subentries);
         }
 
         return $this->appendSeek(
             $query,
             $spec,
-            $conditions !== '',
+            $subentries !== null,
         );
     }
 
@@ -235,26 +234,29 @@ readonly class ScopedListQuery
         $base = $spec->base();
         $select = $this->dialect->queryFetchAll($columns);
         $filter = $spec->filter === null
+            ? new SqlQuery('')
+            : SqlQuery::matching($spec->filter);
+        $filterClause = $filter->sql === ''
             ? ''
-            : '(' . $spec->filter->sql . ') AND';
+            : "($filter->sql) AND";
         $context = $this->conditions->namingContext($spec);
         $contextClause = $context->sql === ''
             ? ''
             : "AND $context->sql";
         $visibility = $this->visibilityClause($spec);
-        $matched = $this->pause->before("$filter (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')");
         $query = new SqlQuery(
             <<<SQL
-                $select WHERE $matched
+                $select WHERE $filterClause (lc_dn = ? OR lc_dn LIKE ? ESCAPE '!')
                 $contextClause
                 $visibility
                 SQL,
             [
-                ...($spec->filter->params ?? []),
+                ...$filter->params,
                 $base,
                 DescendantScope::DnSuffix->bindingFor($base),
                 ...$context->params,
             ],
+            $filter->isLong,
         );
 
         return $this->appendSeek(

@@ -55,10 +55,7 @@ readonly class EntryRows
     ): Generator {
         return yield from $this->decodeKeyed(
             new BatchedRows(
-                $this->connection->execute(
-                    $query->sql,
-                    $query->params,
-                )->rows(),
+                $this->connection->query($query)->rows(),
                 $bounds,
                 $yieldCap,
             ),

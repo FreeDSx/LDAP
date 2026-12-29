@@ -169,6 +169,34 @@ final class WorkerPdoTest extends TestCase
         });
     }
 
+    public function test_commands_can_begin_and_end_a_transaction_too(): void
+    {
+        $this->tasks->runLoop(function (): void {
+            $writer = ($this->open)();
+            $other = ($this->open)();
+            $writer->exec('BEGIN IMMEDIATE');
+            $writer
+                ->prepare('INSERT INTO things VALUES (1, NULL)')
+                ->execute();
+            $seen = [
+                $writer->inTransaction(),
+                $this->countThings($writer),
+                $this->countThings($other),
+            ];
+            $writer->exec('COMMIT');
+
+            self::assertSame(
+                [true, 1, 0],
+                $seen,
+            );
+            self::assertFalse($writer->inTransaction());
+            self::assertSame(
+                1,
+                $this->countThings($other),
+            );
+        });
+    }
+
     public function test_a_statement_that_fails_leaves_its_transaction_open(): void
     {
         $this->tasks->runLoop(function (): void {

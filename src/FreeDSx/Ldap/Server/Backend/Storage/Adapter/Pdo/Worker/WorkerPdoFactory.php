@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerStarter;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
@@ -37,6 +38,11 @@ use PDO;
  */
 readonly class WorkerPdoFactory
 {
+    /**
+     * A write is many statements that each take SQLite far less than this many microseconds, and others wait for it.
+     */
+    private const SQLITE_WRITE_WAIT = 500;
+
     public function __construct(
         private EventLoop $loop,
         private EventLoopTaskSpawner $tasks,
@@ -52,18 +58,27 @@ readonly class WorkerPdoFactory
         PdoConfig $config,
         WorkerLimits $limits,
     ): Closure {
-        $starter = new WorkerStarter(
-            ConnectionSettings::of($config),
-            $this->scripts,
-            $limits->memoryOfEach($this->runner->getMemoryLimit()),
-        );
+        $settings = ConnectionSettings::of($config);
+        $memoryLimit = $limits->memoryOfEach($this->runner->getMemoryLimit());
+
         // Reads have workers of their own since writes can hold theirs while waiting for a lock.
         $readers = $this->makePool(
-            $starter,
+            new WorkerStarter(
+                $settings,
+                $this->scripts,
+                $memoryLimit,
+            ),
             $limits->readers(),
         );
         $writers = $this->makePool(
-            $starter,
+            new WorkerStarter(
+                $settings,
+                $this->scripts,
+                $memoryLimit,
+                $config->getDriver() === PdoDriver::Sqlite
+                    ? self::SQLITE_WRITE_WAIT
+                    : 0,
+            ),
             $limits->writers(),
         );
         $errors = new PdoErrorFactory($config->getDriver());

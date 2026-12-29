@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
 use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
@@ -39,7 +37,6 @@ final readonly class LinkedFilterTranslator
     public function __construct(
         private LinkedAttributes $linked,
         private AttributeIndexForms $indexForms,
-        private StatementPauseInterface $pause = new NoStatementPause(),
     ) {}
 
     /**
@@ -239,12 +236,11 @@ final readonly class LinkedFilterTranslator
 
         // Only an asserted value is cheap to count because no index leads with the attribute.
         $shape = $target === null
-            ? FilterShape::opaque()
+            ? FilterShape::uncounted()
             : FilterShape::counted(new LeafRows(
                 "SELECT 1 FROM entry_attribute_links l $join WHERE $attrCondition$match",
                 $params,
             ));
-        $conditions = $this->pause->before($attrCondition . $match);
 
         return new SqlFilterResult(
             <<<SQL
@@ -252,7 +248,7 @@ final readonly class LinkedFilterTranslator
                     SELECT $selected
                     FROM entry_attribute_links l
                     $join
-                    WHERE $conditions)
+                    WHERE $attrCondition$match)
                 SQL,
             $params,
             shape: $shape,

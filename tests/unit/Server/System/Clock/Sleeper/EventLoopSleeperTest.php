@@ -94,30 +94,4 @@ final class EventLoopSleeperTest extends TestCase
             $log->entries,
         );
     }
-
-    public function test_another_task_runs_when_one_yields(): void
-    {
-        $log = new CallLog();
-
-        $this->tasks->runLoop(function () use ($log): void {
-            $this->tasks->spawn(static fn() => $log->record('other task'));
-            $this->subject->yield();
-            $log->record('yielding task');
-        });
-
-        self::assertSame(
-            ['other task', 'yielding task'],
-            $log->entries,
-        );
-    }
-
-    public function test_there_is_nothing_to_yield_to_outside_of_a_task(): void
-    {
-        $this->subject->yield();
-
-        self::assertSame(
-            [],
-            $this->outsideTasks->durations,
-        );
-    }
 }

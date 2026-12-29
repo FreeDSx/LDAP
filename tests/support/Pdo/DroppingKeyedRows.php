@@ -51,12 +51,14 @@ final readonly class DroppingKeyedRows extends KeyedRows
 
     /**
      * @param list<int> $keys
+     * @param positive-int $atOnce
      * @return Generator<int, array<array-key, mixed>>
      * @throws LogicException when a key is asked for again, as a read that stalls would otherwise never end.
      */
     public function rowsOf(
         ListQuerySpec $spec,
         array $keys,
+        int $atOnce = KeyedQueries::KEYS_PER_READ,
     ): Generator {
         foreach ($keys as $key) {
             if (isset($this->requested[$key])) {
@@ -70,6 +72,7 @@ final readonly class DroppingKeyedRows extends KeyedRows
         $rows = parent::rowsOf(
             $spec,
             $keys,
+            $atOnce,
         );
 
         foreach ($rows as $row) {

@@ -35,6 +35,10 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
+use function array_map;
+use function range;
+use function sprintf;
+
 /**
  * A store with its base entry to list from, recording the statements run against it.
  */
@@ -186,6 +190,41 @@ trait PdoListFixtureTrait
             new Dn($dn),
             ...$attributes,
         )));
+    }
+
+    private function storeUnsorted(
+        int $i,
+        Attribute ...$attributes,
+    ): void {
+        $this->store(
+            self::unsortedDn($i),
+            ...$attributes,
+        );
+    }
+
+    private static function unsortedDn(int $i): string
+    {
+        return sprintf(
+            'cn=e%05d,%s',
+            $i,
+            self::BASE,
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function unsortedRange(
+        int $from,
+        int $to,
+    ): array {
+        return array_map(
+            self::unsortedDn(...),
+            range(
+                $from,
+                $to,
+            ),
+        );
     }
 
     /**

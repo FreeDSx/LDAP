@@ -60,7 +60,7 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
     public function descriptorsPerClient(): int
     {
         // A query worker holds the connection to the database instead of this process.
-        return $this->queryWorkers->areNeeded()
+        return $this->queryWorkers->takeEveryRead()
             ? 1
             : 1 + $this->storageConfig()->descriptorsPerConnection();
     }

@@ -74,11 +74,7 @@ readonly class EntryLister implements ListEntryInterface
         $children = [];
 
         foreach (array_chunk($parents, self::DN_BATCH_SIZE) as $chunk) {
-            $query = $this->queries->childDNs($chunk);
-            $statement = $this->connection->execute(
-                $query->sql,
-                $query->params,
-            );
+            $statement = $this->connection->query($this->queries->childDNs($chunk));
 
             while (($lcDn = $statement->fetchStringColumn()) !== null) {
                 $children[] = $lcDn;

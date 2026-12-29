@@ -46,6 +46,15 @@ final class StorageOptionGroup implements StoragePreparingGroupInterface
     ];
 
     /**
+     * SQLite only keeps the last key of each table once a table has asked for it.
+     */
+    private const LARGE_DIRECTORY = <<<SQL
+        CREATE TABLE numbered (id INTEGER PRIMARY KEY AUTOINCREMENT);
+        DROP TABLE numbered;
+        INSERT INTO sqlite_sequence (name, seq) VALUES ('entries', 5000);
+        SQL;
+
+    /**
      * Each command keeps its SQLite database in a file of its own name.
      */
     public function __construct(
@@ -75,6 +84,12 @@ final class StorageOptionGroup implements StoragePreparingGroupInterface
                 null,
                 InputOption::VALUE_NONE,
                 'Keep the sqlite or mysql database a previous run left behind instead of starting from an empty one',
+            )
+            ->addOption(
+                'large-directory',
+                null,
+                InputOption::VALUE_NONE,
+                'Number the entries of an empty sqlite database from where the server takes a directory for a large one',
             );
         $this->tuning->define($command);
     }
@@ -105,6 +120,7 @@ final class StorageOptionGroup implements StoragePreparingGroupInterface
 
         if ($storageType === 'sqlite') {
             $this->removeSqliteFiles();
+            $this->numberEntries($input);
 
             return;
         }
@@ -190,6 +206,15 @@ final class StorageOptionGroup implements StoragePreparingGroupInterface
                 unlink($path);
             }
         }
+    }
+
+    private function numberEntries(InputInterface $input): void
+    {
+        if ($input->getOption('large-directory') !== true) {
+            return;
+        }
+
+        (new PDO('sqlite:' . $this->sqlitePath()))->exec(self::LARGE_DIRECTORY);
     }
 
     private function dropMysqlTables(PdoConfig $config): void

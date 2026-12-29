@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -62,6 +63,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
+use function microtime;
 use function stream_socket_pair;
 
 use const PHP_OS_FAMILY;
@@ -186,9 +188,10 @@ final class FiberSharedConnectionsTest extends TestCase
                     'wrong',
                 ),
             ));
-            for ($turn = 0; $turn < 1_000 && !$this->isFailureRecorded(); $turn++) {
-                $this->letTheOthersRun();
-            }
+            $this->waitFor(
+                10.0,
+                $this->isFailureRecorded(...),
+            );
 
             self::assertTrue($this->isFailureRecorded());
         });
@@ -204,12 +207,23 @@ final class FiberSharedConnectionsTest extends TestCase
 
         $this->container->get(EventLoopTaskSpawner::class)->runLoop(
             function () use ($session, &$before, &$after): void {
+                // A process started later would hold the end of the client open too.
+                $this->container->get(SerializedEntryWriter::class)->atomic(static fn() => null);
                 $before = $this->connectionLentNext();
                 $client = $this->connect();
-                $session($client);
-                $this->letTheOthersRun();
-                $after = $this->connectionLentNext();
-                $client->close();
+                try {
+                    $session($client);
+                    $this->waitFor(
+                        0.5,
+                        function () use ($before, &$after): bool {
+                            $after = $this->connectionLentNext();
+
+                            return $after === $before;
+                        },
+                    );
+                } finally {
+                    $client->close();
+                }
             },
         );
 
@@ -316,10 +330,17 @@ final class FiberSharedConnectionsTest extends TestCase
         $client->getMessage(1);
     }
 
-    private function letTheOthersRun(): void
-    {
-        for ($turn = 0; $turn < 5; $turn++) {
-            $this->container->get(EventLoop::class)->sleep(0.0);
+    /**
+     * @param Closure(): bool $isDone
+     */
+    private function waitFor(
+        float $seconds,
+        Closure $isDone,
+    ): void {
+        $end = microtime(true) + $seconds;
+
+        while (!$isDone() && microtime(true) < $end) {
+            $this->container->get(EventLoop::class)->sleep(0.001);
         }
     }
 }

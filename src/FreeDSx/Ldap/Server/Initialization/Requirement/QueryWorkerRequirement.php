@@ -47,7 +47,7 @@ readonly class QueryWorkerRequirement implements RequirementInterface
         }
 
         throw new RuntimeException(sprintf(
-            'The Fiber runner starts processes to query MySQL. Remove %s from disable_functions in your php.ini.',
+            'The Fiber runner starts processes to query the database. Remove %s from disable_functions in your php.ini.',
             implode(
                 ', ',
                 $missing,

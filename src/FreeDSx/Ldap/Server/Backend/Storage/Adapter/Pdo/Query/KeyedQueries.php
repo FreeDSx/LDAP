@@ -85,9 +85,11 @@ readonly class KeyedQueries
     ): SqlQuery {
         // Inexact filters are checked when the entry is read.
         if ($spec->filter?->isExact === true) {
-            $query = $query->appending(
-                ' AND (' . ($spec->filter->correlatedSql ?? $spec->filter->sql) . ')',
-                $spec->filter->params,
+            $check = SqlQuery::matchingEach($spec->filter);
+            $query = new SqlQuery(
+                "$query->sql AND ($check->sql)",
+                [...$query->params, ...$check->params],
+                $check->isLong,
             );
         }
         $subentryCondition = $this->conditions->subentries($spec);

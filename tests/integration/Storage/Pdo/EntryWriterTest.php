@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
@@ -572,10 +573,14 @@ final class EntryWriterTest extends TestCase
         $dialect = $this->createStub(PdoDialectInterface::class);
         $dialect->method('maxDnLength')
             ->willReturn(10);
+        $provider = new SharedPdoConnectionProvider($this->pdo);
         $subject = Container::forServer(
             TestServerOptions::sqlite(),
             [
-                PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($this->pdo),
+                StorageConnections::class => new StorageConnections(
+                    $provider,
+                    $provider,
+                ),
                 PdoDialectInterface::class => $dialect,
             ],
         )->get(EntryWriter::class);

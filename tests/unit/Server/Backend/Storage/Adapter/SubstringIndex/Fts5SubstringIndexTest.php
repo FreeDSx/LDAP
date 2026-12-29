@@ -82,6 +82,7 @@ final class Fts5SubstringIndexTest extends TestCase
             $result->sql,
         );
         self::assertFalse($result->isExact);
+        self::assertTrue($result->shape->readsWholeSets());
         self::assertSame(
             ['cn', '"smith" AND "jones"'],
             $result->params,

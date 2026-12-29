@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoJournalDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
@@ -56,6 +58,7 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
         private ReplicaId $origin = new ReplicaId(),
         private ClockInterface $clock = new SystemClock(),
         private SleeperInterface $sleeper = new BlockingSleeper(),
+        private WriterQueueInterface $writes = new ImmediateWriterQueue(),
     ) {}
 
     public function append(PendingChange $change): ChangeRecord
@@ -180,7 +183,9 @@ final readonly class PdoChangeJournal implements ChangeJournalInterface
                 $keepFrom,
                 $oldest + self::RECORDS_PER_PRUNE,
             );
-            $removed += $this->connection->atomic(fn(): int => $this->deleteBelow($batchEnd));
+            $removed += $this->writes->run(
+                fn(): int => $this->connection->atomic(fn(): int => $this->deleteBelow($batchEnd)),
+            );
             $this->sleeper->sleep(self::PRUNE_PAUSE_SECONDS);
         }
 

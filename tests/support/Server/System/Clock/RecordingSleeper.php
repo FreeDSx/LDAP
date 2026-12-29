@@ -13,27 +13,20 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\System\Clock;
 
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\YieldingSleeperInterface;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 
 /**
- * Test sleeper that records every requested duration and yield instead of pausing.
+ * Test sleeper that records every requested duration instead of pausing.
  */
-final class RecordingSleeper implements YieldingSleeperInterface
+final class RecordingSleeper implements SleeperInterface
 {
     /**
      * @var list<float>
      */
     public array $durations = [];
 
-    public int $yields = 0;
-
     public function sleep(float $seconds): void
     {
         $this->durations[] = $seconds;
-    }
-
-    public function yield(): void
-    {
-        $this->yields++;
     }
 }

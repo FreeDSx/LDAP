@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\MessageBuffer
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Reply;
+use FreeDSx\Ldap\Server\System\Process\Script\BlockingWait;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\SocketInterface;
 use SensitiveParameter;
@@ -52,8 +53,10 @@ class WorkerConnection
 
     private bool $isInTransaction = false;
 
-    public function __construct(private readonly SocketInterface $socket)
-    {
+    public function __construct(
+        private readonly SocketInterface $socket,
+        private readonly BlockingWait $blockingWait,
+    ) {
         $this->received = new MessageBuffer();
     }
 
@@ -168,6 +171,7 @@ class WorkerConnection
     private function receive(): Message
     {
         while (($message = $this->received->take()) === null) {
+            $this->blockingWait->forOutput();
             $bytes = $this->socket->read();
             if ($bytes === false) {
                 throw new QueryException(

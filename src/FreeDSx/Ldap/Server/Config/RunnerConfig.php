@@ -164,7 +164,7 @@ final class RunnerConfig
     }
 
     /**
-     * The most processes that the Fiber runner reads from MySQL with at once.
+     * The most processes that the Fiber runner reads from a database with at once.
      */
     public function getMaxQueryWorkers(): int
     {
@@ -172,7 +172,7 @@ final class RunnerConfig
     }
 
     /**
-     * The most processes that the Fiber runner reads from MySQL with at once, besides up to four for writes.
+     * The most processes that the Fiber runner reads from a database with at once, besides up to four for writes.
      */
     public function setMaxQueryWorkers(int $maxQueryWorkers): self
     {

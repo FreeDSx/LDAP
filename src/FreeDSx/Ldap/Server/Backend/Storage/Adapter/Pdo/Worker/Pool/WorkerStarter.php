@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Resources;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\DriverErrorInfo;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\MysqlError;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\SqliteError;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Client\WorkerConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
@@ -49,15 +50,18 @@ readonly class WorkerStarter
 
     /**
      * @param int|null $memoryLimit The bytes each process may use, or null for the limit of this one.
+     * @param int $blockingWait The microseconds every client waits for an answer before the others go on without it.
      */
     public function __construct(
         private ConnectionSettings $settings,
         private ScriptStarter $scripts,
         private ?int $memoryLimit = null,
+        private int $blockingWait = 0,
     ) {
         // Reporting a process that cannot start must not have to load a class once no descriptor is free.
         class_exists(DriverErrorInfo::class);
         class_exists(MysqlError::class);
+        class_exists(SqliteError::class);
         class_exists(QueryException::class);
         class_exists(StorageIoException::class);
     }
@@ -82,7 +86,10 @@ readonly class WorkerStarter
                 $e,
             );
         }
-        $connection = new WorkerConnection($process->socket());
+        $connection = new WorkerConnection(
+            $process->socket(),
+            $process->blockingWait($this->blockingWait),
+        );
         // Sent since other users of the system could read a command line.
         $connection->tell(
             Operation::Configure,

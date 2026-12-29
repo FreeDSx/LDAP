@@ -27,8 +27,7 @@ use PDO;
 class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
 {
     public function __construct(
-        private readonly PdoConnectionProviderInterface $reads,
-        private readonly PdoConnectionProviderInterface $writes,
+        private readonly StorageConnections $connections,
         private readonly WriteScope $scope,
     ) {}
 
@@ -44,14 +43,15 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
 
     public function onConnectionClosed(Closure $listener): void
     {
-        $this->reads->onConnectionClosed($listener);
-        $this->writes->onConnectionClosed($listener);
+        $this->connections->reads->onConnectionClosed($listener);
+        $this->connections->writes->onConnectionClosed($listener);
     }
 
     public function reset(): void
     {
-        $this->reads->reset();
-        $this->writes->reset();
+        $this->connections->reads->reset();
+        $this->connections->writes->reset();
+        $this->connections->longReads?->reset();
     }
 
     public function discard(): void
@@ -67,6 +67,7 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
     public function release(): void
     {
         $this->route()->release();
+        $this->connections->longReads?->release();
     }
 
     /**
@@ -75,7 +76,7 @@ class RoutingPdoConnectionProvider implements PdoConnectionProviderInterface
     private function route(): PdoConnectionProviderInterface
     {
         return $this->scope->isActive()
-            ? $this->writes
-            : $this->reads;
+            ? $this->connections->writes
+            : $this->connections->reads;
     }
 }

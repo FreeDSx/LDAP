@@ -39,7 +39,8 @@ final class PdoSessionStatementsTest extends TestCase
         $config = PdoConfig::forSqlite(':memory:')
             ->setSqliteBusyTimeout(1234)
             ->setSqliteMmapSize(0)
-            ->setSqliteDurableCommits(false);
+            ->setSqliteDurableCommits(false)
+            ->setSqliteHeapLimit(67_108_864);
 
         self::assertSame(
             [
@@ -49,6 +50,7 @@ final class PdoSessionStatementsTest extends TestCase
                 'PRAGMA journal_mode = WAL',
                 'PRAGMA foreign_keys = ON',
                 'PRAGMA temp_store = MEMORY',
+                'PRAGMA hard_heap_limit = 67108864',
             ],
             (new PdoSessionStatements($config))->all(),
         );

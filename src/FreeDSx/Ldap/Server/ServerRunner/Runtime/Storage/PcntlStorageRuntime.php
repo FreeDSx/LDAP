@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
 use Closure;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
@@ -34,14 +34,20 @@ use PDO;
  */
 class PcntlStorageRuntime implements StorageRuntimeInterface
 {
-    public function readConnections(
+    public function connections(
         PdoConfig $config,
         PDO $initial,
         Closure $open,
-    ): PdoConnectionProviderInterface {
-        return new SharedPdoConnectionProvider(
-            $initial,
-            $open,
+    ): StorageConnections {
+        return new StorageConnections(
+            reads: new SharedPdoConnectionProvider(
+                $initial,
+                $open,
+            ),
+            writes: new SharedPdoConnectionProvider(
+                null,
+                $open,
+            ),
         );
     }
 

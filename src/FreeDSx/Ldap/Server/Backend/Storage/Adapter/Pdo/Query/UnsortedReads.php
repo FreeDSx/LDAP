@@ -48,6 +48,11 @@ readonly class UnsortedReads
     private const FETCH_BATCH_SIZE = 1000;
 
     /**
+     * Any of the entries held in memory at once can have a large value.
+     */
+    private const MATCHES_AT_ONCE = 64;
+
+    /**
      * @param int $keysPerWalk The most keys one walk of a subtree's parent links reads.
      */
     public function __construct(
@@ -103,15 +108,40 @@ readonly class UnsortedReads
             $options->filter,
             $namingContext?->key,
         );
-        $probe = $filter !== null && $this->shouldProbeOr(
-            $filter,
+        $checksEachMatch = self::checksScopeOfEachMatch(
             $options->scope,
             $namingContext,
         );
-        if (!$probe) {
+        if ($filter === null || !$checksEachMatch) {
             return $filter;
         }
+        if ($filter->sidecarCondition === null) {
+            return $this->withoutBroadSeeks(
+                $filter,
+                $namingContext,
+            );
+        }
 
+        $takesLong = $this->selectivity->takesLong(
+            $filter,
+            $namingContext?->key,
+        );
+
+        return $takesLong
+            ? $filter->asBroad()
+            : $filter;
+    }
+
+    /**
+     * A broad OR arm can revisit every match outside the subtree on each page.
+     */
+    private function withoutBroadSeeks(
+        SqlFilterResult $filter,
+        ?NamingContextScope $namingContext,
+    ): SqlFilterResult {
+        if (!$this->queries->seeksEach($filter)) {
+            return $filter;
+        }
         $matches = $this->selectivity->countTogether(
             $filter->sidecarSeeks,
             self::COMPOSED_DRIVER_PROBE_LIMIT,
@@ -123,19 +153,13 @@ readonly class UnsortedReads
             : $filter->withoutSeeks();
     }
 
-    /**
-     * A broad OR arm can revisit every match outside the subtree on each page.
-     */
-    private function shouldProbeOr(
-        SqlFilterResult $filter,
+    private static function checksScopeOfEachMatch(
         ListScope $scope,
         ?NamingContextScope $namingContext,
     ): bool {
-        return $filter->sidecarCondition === null
-            && $scope->subtree
+        return $scope->subtree
             && $namingContext?->wholeContext !== true
-            && (!$scope->baseDn->isRootDse() || $scope->excludedSuffixes !== [])
-            && $this->queries->seeksEach($filter);
+            && (!$scope->baseDn->isRootDse() || $scope->excludedSuffixes !== []);
     }
 
     /**
@@ -183,9 +207,8 @@ readonly class UnsortedReads
         return EntryStream::positioned(
             $walk === null
                 ? $this->generateBatches(
-                    $this->queries->entries($spec),
-                    $options,
                     $spec,
+                    $options,
                     $maxRows,
                 )
                 : $this->generateWalkedBatches(
@@ -298,9 +321,8 @@ readonly class UnsortedReads
      * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
      */
     private function generateBatches(
-        SqlQuery $query,
-        StorageListOptions $options,
         ListQuerySpec $spec,
+        StorageListOptions $options,
         ?int $maxRows,
     ): Generator {
         $bounds = $options->bounds;
@@ -312,10 +334,9 @@ readonly class UnsortedReads
             $remaining = $limit === null
                 ? null
                 : $limit - $read;
-            $batch = yield from $this->rows->read(
-                $query,
-                $bounds,
-                $options->projection,
+            $batch = yield from $this->generateMatches(
+                $spec,
+                $options,
                 $remaining,
             );
             $read += $batch->rows;
@@ -340,7 +361,73 @@ readonly class UnsortedReads
                     $read,
                 ),
             );
-            $query = $this->queries->entries($spec);
+        }
+    }
+
+    /**
+     * One batch of the matches, their keys read first when a single query for them would hold them all in memory.
+     *
+     * @return Generator<int, FetchedEntry, mixed, FetchedBatch>
+     */
+    private function generateMatches(
+        ListQuerySpec $spec,
+        StorageListOptions $options,
+        ?int $cap,
+    ): Generator {
+        $query = $this->queries->entries($spec);
+        if (!$this->keyedRows->readsKeysFirst($query)) {
+            return yield from $this->rows->read(
+                $query,
+                $options->bounds,
+                $options->projection,
+                $cap,
+            );
+        }
+
+        return yield from $this->rows->decodeKeyed(
+            new BatchedRows(
+                $this->rowsByKey(
+                    $spec,
+                    $spec->limit ?? self::FETCH_BATCH_SIZE,
+                ),
+                $options->bounds,
+                $cap,
+            ),
+            $options->projection,
+        );
+    }
+
+    /**
+     * As many rows as wanted unless the matches run out, even when some are gone once their keys were read.
+     *
+     * @return Generator<int, array<array-key, mixed>>
+     */
+    private function rowsByKey(
+        ListQuerySpec $spec,
+        int $wanted,
+    ): Generator {
+        while ($wanted > 0) {
+            $keys = $this->keyedRows->keysOf($this->queries->keys(
+                $spec,
+                $wanted,
+            ));
+            $resultIsExhausted = count($keys) < $wanted;
+            $rows = $this->keyedRows->rowsOf(
+                $spec,
+                $keys,
+                self::MATCHES_AT_ONCE,
+            );
+
+            foreach ($rows as $row) {
+                $wanted--;
+
+                yield $row;
+            }
+
+            if ($resultIsExhausted) {
+                return;
+            }
+            $spec = $spec->resumingAfter(PageCursor::afterEntry($keys[count($keys) - 1]));
         }
     }
 
@@ -439,18 +526,22 @@ readonly class UnsortedReads
             $remaining = $limit === null
                 ? null
                 : $limit - $read;
-            $batch = yield from $this->rows->read(
-                $walking
-                    ? $this->walks->entries(
+            $batch = $walking
+                ? yield from $this->rows->read(
+                    $this->walks->entries(
                         $walk->check,
                         $resumed,
                         $boundary,
-                    )
-                    : $this->queries->entries($resumed),
-                $bounds,
-                $options->projection,
-                $remaining,
-            );
+                    ),
+                    $bounds,
+                    $options->projection,
+                    $remaining,
+                )
+                : yield from $this->generateMatches(
+                    $resumed,
+                    $options,
+                    $remaining,
+                );
             $read += $batch->rows;
             $cursor = $batch->cursor ?? $cursor;
             $isFull = $batch->rows >= $resumed->limit;

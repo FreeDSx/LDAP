@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 
 use Closure;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -32,16 +32,16 @@ use PDO;
 interface StorageRuntimeInterface
 {
     /**
-     * The connections used outside of write transactions, for a database that more than one connection can open.
+     * How the clients reach a database that more than one connection can open.
      *
      * @param PDO $initial The connection opened to prepare the database.
      * @param Closure(): PDO $open
      */
-    public function readConnections(
+    public function connections(
         PdoConfig $config,
         PDO $initial,
         Closure $open,
-    ): PdoConnectionProviderInterface;
+    ): StorageConnections;
 
     /**
      * @param Closure(Closure(): void): void $inOneTransaction Runs a batch of writes as one transaction.

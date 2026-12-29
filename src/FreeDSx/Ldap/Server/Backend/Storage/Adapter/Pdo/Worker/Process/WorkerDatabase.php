@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
@@ -77,7 +78,14 @@ class WorkerDatabase
 
     public function isInTransaction(): bool
     {
-        return $this->connection?->inTransaction() === true;
+        if ($this->connection === null) {
+            return false;
+        }
+
+        // Before PHP 8.4 the driver for SQLite does not know of a transaction that a command began.
+        return self::isSqlite($this->connection)
+            ? !(new SqliteDialect())->isOutsideTransaction($this->connection)
+            : $this->connection->inTransaction();
     }
 
     /**
@@ -160,7 +168,7 @@ class WorkerDatabase
      */
     private function withoutBuffer(PDO $connection): PDO
     {
-        if ($connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+        if (!self::isSqlite($connection)) {
             $connection->setAttribute(
                 $this->php->hasPdoDriverClasses()
                     ? Mysql::ATTR_USE_BUFFERED_QUERY
@@ -170,5 +178,10 @@ class WorkerDatabase
         }
 
         return $connection;
+    }
+
+    private static function isSqlite(PDO $connection): bool
+    {
+        return $connection->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
     }
 }

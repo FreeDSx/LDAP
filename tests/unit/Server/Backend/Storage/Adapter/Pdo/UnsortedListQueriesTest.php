@@ -129,6 +129,24 @@ final class UnsortedListQueriesTest extends TestCase
         );
     }
 
+    public function test_a_streaming_query_can_take_long_when_its_filter_matches_many_entries(): void
+    {
+        $filter = $this->sidecarLeaf();
+        $queries = self::queries(new SqliteDialect());
+
+        self::assertSame(
+            [false, true],
+            array_map(
+                static fn(SqlFilterResult $filter): bool => $queries->entries(self::querySpec(
+                    scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
+                    filter: $filter,
+                    limit: 500,
+                ))->isLong,
+                [$filter, $filter->asBroad()],
+            ),
+        );
+    }
+
     public function test_mysql_produces_the_same_streaming_shape(): void
     {
         $query = self::queries(new MysqlDialect())->entries(self::querySpec(
@@ -490,6 +508,27 @@ final class UnsortedListQueriesTest extends TestCase
             ],
             $query->params,
         );
+    }
+
+    public function test_the_keys_of_a_streaming_list_are_its_candidates_alone(): void
+    {
+        $query = self::queries(new SqliteDialect())->keys(
+            self::querySpec(
+                scope: self::subtreeOf('ou=people,dc=foo,dc=bar'),
+                filter: $this->sidecarLeaf()->asBroad(),
+            ),
+            500,
+        );
+
+        self::assertStringStartsWith(
+            'SELECT DISTINCT s.owner_entry_id AS d',
+            $query->sql,
+        );
+        self::assertSame(
+            ['smith', 'ou=people,dc=foo,dc=bar', '%,ou=people,dc=foo,dc=bar', 500],
+            $query->params,
+        );
+        self::assertTrue($query->isLong);
     }
 
     public function test_a_subtree_walked_by_its_parent_links_is_not_read_with_its_entries(): void

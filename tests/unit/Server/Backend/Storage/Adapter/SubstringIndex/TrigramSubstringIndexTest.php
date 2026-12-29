@@ -261,6 +261,7 @@ final class TrigramSubstringIndexTest extends TestCase
             $result->params,
         );
         self::assertFalse($result->isExact);
+        self::assertTrue($result->shape->readsWholeSets());
     }
 
     public function test_build_substring_predicate_narrows_by_trigrams(): void
@@ -293,6 +294,7 @@ final class TrigramSubstringIndexTest extends TestCase
             $result->sql,
         );
         self::assertFalse($result->isExact);
+        self::assertTrue($result->shape->readsWholeSets());
         self::assertSame(
             ['cn', 'smi', 'mit', 'ith', 'cn', "\x01"],
             $result->params,

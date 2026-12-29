@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Schema\Text;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\DriverErrorInfo;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\SqliteError;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use PDO;
@@ -257,6 +258,7 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
             ),
             [$attributeLower, implode(' AND ', $terms)],
             isExact: false,
+            shape: FilterShape::uncounted(),
         );
     }
 }

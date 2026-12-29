@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\MessageBuffer
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Reply;
+use FreeDSx\Ldap\Server\System\Process\Script\BlockingWait;
 use FreeDSx\Socket\Io\EventLoopIo;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketOptions;
@@ -64,10 +65,16 @@ final class WorkerConnectionTest extends TestCase
             5,
         );
         $this->loop = EventLoop::create();
-        $this->subject = new WorkerConnection(new Socket(
-            $pair[0],
-            (new SocketOptions())->setIo(new EventLoopIo($this->loop)),
-        ));
+        $this->subject = new WorkerConnection(
+            new Socket(
+                $pair[0],
+                (new SocketOptions())->setIo(new EventLoopIo($this->loop)),
+            ),
+            new BlockingWait(
+                $pair[0],
+                0,
+            ),
+        );
     }
 
     public function test_an_operation_without_an_answer_is_sent_ahead_of_the_next_one(): void

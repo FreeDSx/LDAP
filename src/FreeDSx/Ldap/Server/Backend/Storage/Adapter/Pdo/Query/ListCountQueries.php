@@ -45,6 +45,7 @@ readonly class ListCountQueries
         return new SqlQuery(
             "SELECT COUNT(*) FROM ($query->sql) listed",
             $query->params,
+            isLong: true,
         );
     }
 
@@ -67,6 +68,7 @@ readonly class ListCountQueries
                 $boundary->key->attributeLower,
                 $boundary->value,
             ],
+            isLong: true,
         );
     }
 }

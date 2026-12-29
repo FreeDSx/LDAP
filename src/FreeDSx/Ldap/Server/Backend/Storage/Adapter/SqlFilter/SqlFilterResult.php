@@ -40,6 +40,7 @@ final class SqlFilterResult
      * @param ?string $valuesOf The attribute of a leaf matching on its params alone, which an OR merges by attribute.
      * @param list<SidecarLeaf> $sidecarSeeks Independent equality seeks that together cover the filter.
      * @param ?int $namingContextId The context the list it was translated for prunes to, or null when that list spans all.
+     * @param bool $isBroad Whether it is known to match many entries.
      */
     public function __construct(
         public readonly string $sql,
@@ -51,6 +52,7 @@ final class SqlFilterResult
         public readonly ?string $valuesOf = null,
         public readonly array $sidecarSeeks = [],
         public readonly ?int $namingContextId = null,
+        public readonly bool $isBroad = false,
     ) {
         $this->correlatedSql = $correlatedSql
             ?? ($sidecarCondition !== null ? self::correlatedLeaf($sidecarCondition) : null);
@@ -99,6 +101,19 @@ final class SqlFilterResult
     }
 
     /**
+     * The same filter, recorded as one that matches many entries.
+     */
+    public function asBroad(): self
+    {
+        return $this->copiedWith(
+            $this->isExact,
+            $this->namingContextId,
+            $this->sidecarSeeks,
+            true,
+        );
+    }
+
+    /**
      * The same filter checked only by its set form, leaving a sidecar leaf's cheap per-row form in place.
      */
     public function withoutCorrelated(): self
@@ -141,6 +156,7 @@ final class SqlFilterResult
         bool $isExact,
         ?int $namingContextId,
         array $sidecarSeeks,
+        bool $isBroad = false,
     ): self {
         return new self(
             $this->sql,
@@ -152,6 +168,7 @@ final class SqlFilterResult
             valuesOf: $this->valuesOf,
             sidecarSeeks: $sidecarSeeks,
             namingContextId: $namingContextId,
+            isBroad: $isBroad || $this->isBroad,
         );
     }
 }
