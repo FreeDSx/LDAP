@@ -13,13 +13,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\BindException;
-use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 use function strtolower;
 
@@ -28,10 +25,6 @@ use function strtolower;
  */
 final class LdapExternalSaslProxyServerTest extends ServerTestCase
 {
-    private const CLIENT_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-client.crt';
-
-    private const CLIENT_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-client.key';
-
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
@@ -50,7 +43,7 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
 
     public function testItProxiesToAnotherIdentityWhenGranted(): void
     {
-        $client = $this->clientWithCertificate();
+        $client = $this->certificateClient();
 
         $client->bindSasl(
             (new ExternalOptions())->setAuthzId('dn:cn=user,dc=foo,dc=bar'),
@@ -65,7 +58,7 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
 
     public function testItBindsAsSelfWhenTheAuthzIdNamesTheCertificateIdentity(): void
     {
-        $client = $this->clientWithCertificate();
+        $client = $this->certificateClient();
 
         $client->bindSasl(
             (new ExternalOptions())->setAuthzId('dn:cn=extuser,dc=foo,dc=bar'),
@@ -80,27 +73,13 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
 
     public function testItDeniesProxyingToAnUnresolvableIdentity(): void
     {
-        $client = $this->clientWithCertificate();
+        $client = $this->certificateClient();
 
         $this->expectException(BindException::class);
 
         $client->bindSasl(
             (new ExternalOptions())->setAuthzId('dn:cn=ghost,dc=foo,dc=bar'),
             MechanismName::EXTERNAL,
-        );
-    }
-
-    private function clientWithCertificate(): LdapClient
-    {
-        return $this->getClient(
-            (new ClientOptions())
-                ->setServers(['127.0.0.1'])
-                ->setPort(TestWorker::port())
-                ->setTransport('tcp')
-                ->setUseSsl(true)
-                ->setSslValidateCert(false)
-                ->setSslCert(self::CLIENT_CERT)
-                ->setSslCertKey(self::CLIENT_KEY),
         );
     }
 }

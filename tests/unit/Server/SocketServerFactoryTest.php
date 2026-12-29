@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server;
 
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -30,6 +31,7 @@ use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Io\EventLoopIo;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
 use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
@@ -141,7 +143,6 @@ final class SocketServerFactoryTest extends TestCase
                 ->setPort(3393)
                 ->setMinTlsVersion(TlsVersion::Tls1_3)
                 ->setSslCiphers('ECDHE-RSA-AES128-GCM-SHA256')
-                ->setSslValidateCert(true)
                 ->setSslCaCert('/path/to/ca.pem'),
             new PcntlSocketRuntime(),
         );
@@ -156,11 +157,60 @@ final class SocketServerFactoryTest extends TestCase
             'ECDHE-RSA-AES128-GCM-SHA256',
             $options->getSslCiphers(),
         );
-        self::assertTrue($options->isSslValidateCert());
         self::assertSame(
             '/path/to/ca.pem',
             $options->getSslCaCert(),
         );
+        self::assertSame(
+            '',
+            $options->getSslCaPath(),
+        );
+    }
+
+    #[DataProvider('clientCertificatesProvider')]
+    public function test_it_asks_clients_for_a_certificate_as_configured(
+        ClientCertificates $clientCertificates,
+        bool $isValidated,
+        bool $isRequired,
+    ): void {
+        $subject = new SocketServerFactory(
+            (new NetworkConfig())
+                ->setPort(3393)
+                ->setClientCertificates($clientCertificates),
+            new PcntlSocketRuntime(),
+        );
+
+        $options = $subject->makeAndBind()->getOptions();
+
+        self::assertSame(
+            [$isValidated, $isRequired],
+            [
+                $options->isSslValidateCert(),
+                $options->isSslRequirePeerCert(),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{ClientCertificates, bool, bool}>
+     */
+    public static function clientCertificatesProvider(): iterable
+    {
+        yield 'none' => [
+            ClientCertificates::None,
+            false,
+            false,
+        ];
+        yield 'optional' => [
+            ClientCertificates::Optional,
+            true,
+            false,
+        ];
+        yield 'required' => [
+            ClientCertificates::Required,
+            true,
+            true,
+        ];
     }
 
     public function test_it_defers_the_tls_handshake_to_the_connection_handler_for_the_pcntl_runner(): void

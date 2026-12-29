@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -176,7 +177,9 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
             $queue,
             new ServerOptions(
                 TestServerOptions::database(TestServerOptions::transientStorage()),
-                networkConfig: (new NetworkConfig())->setSslValidateCert($validateCert),
+                networkConfig: (new NetworkConfig())->setClientCertificates(
+                    $validateCert ? ClientCertificates::Optional : ClientCertificates::None,
+                ),
             ),
             $mapper,
             $this->authzIdResolver,

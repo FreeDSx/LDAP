@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -169,7 +170,7 @@ final class ReloadCoordinator
     }
 
     /**
-     * Refuses a reload that changes the naming contexts or the replication role, of the new options or the running ones.
+     * Refuses a reload that changes a setting fixed when the server started, of the new options or the running ones.
      *
      * @throws Throwable
      */
@@ -182,6 +183,7 @@ final class ReloadCoordinator
         $declared = $database->getNamingContexts();
         $namingContexts = self::namingContextsOf($current);
         $replication = $current->getReplicationConfig();
+        $network = clone $current->getNetworkConfig();
 
         try {
             $reloaded = $reloader->reload($current);
@@ -195,11 +197,16 @@ final class ReloadCoordinator
                     $replication->isConsumer(),
                     $options,
                 );
+                self::assertSameClientCertificates(
+                    $network,
+                    $options->getNetworkConfig(),
+                );
             }
         } catch (Throwable $e) {
-            // The running options keep the database config, naming contexts and replication they started with.
+            // The running options keep the database, naming contexts, replication and network they started with.
             $current->setDatabaseConfig($database->setNamingContexts($declared));
             $current->setReplicationConfig($replication);
+            $current->setNetworkConfig($network);
 
             throw $e;
         }
@@ -221,6 +228,26 @@ final class ReloadCoordinator
         }
 
         throw new RuntimeException('The replication role cannot change on a reload; restart the server to change it.');
+    }
+
+    /**
+     * The listener keeps asking for certificates the way it did when the server started.
+     *
+     * @throws RuntimeException
+     */
+    private static function assertSameClientCertificates(
+        NetworkConfig $started,
+        NetworkConfig $network,
+    ): void {
+        $isSame = $started->getClientCertificates() === $network->getClientCertificates()
+            && $started->getSslCaCert() === $network->getSslCaCert();
+        if ($isSame) {
+            return;
+        }
+
+        throw new RuntimeException(
+            'The client certificate settings cannot change on a reload; restart the server to change them.',
+        );
     }
 
     /**

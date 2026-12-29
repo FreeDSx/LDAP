@@ -46,7 +46,7 @@ readonly class OfferedSaslMechanisms
         return new self(array_values(array_filter(
             $settings->getSaslMechanisms(),
             static fn(SaslMechanism $mechanism): bool => $mechanism !== SaslMechanism::External
-                || $network->isSslValidateCert(),
+                || $network->getClientCertificates()->areVerified(),
         )));
     }
 

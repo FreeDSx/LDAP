@@ -13,11 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ConnectionException;
-use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -29,34 +27,13 @@ use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 use function strtolower;
 
 final class LdapExternalSaslServerTest extends ServerTestCase
 {
     use RawClientQueueTrait;
-
-    /**
-     * Client cert with subject "/DC=bar/DC=foo/CN=extuser" -> maps to the seeded cn=extuser,dc=foo,dc=bar.
-     */
-    private const CLIENT_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-client.crt';
-
-    private const CLIENT_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-client.key';
-
-    /**
-     * Client cert whose subject maps to cn=nobody,dc=foo,dc=bar, which is not seeded.
-     */
-    private const NOBODY_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-nobody.crt';
-
-    private const NOBODY_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-nobody.key';
-
-    /**
-     * Self-signed client cert with the same subject as the trusted one, which no CA the server trusts issued.
-     */
-    private const SELF_SIGNED_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-self-signed.crt';
-
-    private const SELF_SIGNED_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-self-signed.key';
 
     public function setUp(): void
     {
@@ -75,10 +52,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
 
     public function testItBindsViaSaslExternalAsTheCertificateIdentity(): void
     {
-        $client = $this->clientWithCertificate(
-            self::CLIENT_CERT,
-            self::CLIENT_KEY,
-        );
+        $client = $this->certificateClient();
 
         $response = $client
             ->bindSasl(new ExternalOptions(), MechanismName::EXTERNAL)
@@ -100,10 +74,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
 
     public function testTheRootDseAdvertisesTheExternalMechanism(): void
     {
-        $client = $this->clientWithCertificate(
-            self::CLIENT_CERT,
-            self::CLIENT_KEY,
-        );
+        $client = $this->certificateClient();
         $client->bindSasl(new ExternalOptions(), MechanismName::EXTERNAL);
 
         $rootDse = $client->read(
@@ -134,10 +105,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         );
         $allowed = $this->externalBindFailure();
 
-        $manager = $this->clientWithCertificate(
-            self::CLIENT_CERT,
-            self::CLIENT_KEY,
-        );
+        $manager = $this->certificateClient();
         $manager->bind(
             AuthOptionGroup::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,
@@ -174,10 +142,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
 
     public function testAnUnmappedCertificateIsRejected(): void
     {
-        $client = $this->clientWithCertificate(
-            self::NOBODY_CERT,
-            self::NOBODY_KEY,
-        );
+        $client = $this->certificateClient(TestCertificate::Nobody);
 
         $this->expectException(BindException::class);
 
@@ -186,10 +151,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
 
     public function testASelfSignedCertificateNamingAnEntryIsRefused(): void
     {
-        $client = $this->clientWithCertificate(
-            self::SELF_SIGNED_CERT,
-            self::SELF_SIGNED_KEY,
-        );
+        $client = $this->certificateClient(TestCertificate::SelfSigned);
 
         $this->expectException(ConnectionException::class);
 
@@ -232,10 +194,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
     private function externalBindFailure(): ?int
     {
         try {
-            $this->clientWithCertificate(
-                self::CLIENT_CERT,
-                self::CLIENT_KEY,
-            )->bindSasl(
+            $this->certificateClient()->bindSasl(
                 new ExternalOptions(),
                 MechanismName::EXTERNAL,
             );
@@ -244,21 +203,5 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         } catch (BindException $e) {
             return $e->getCode();
         }
-    }
-
-    private function clientWithCertificate(
-        string $cert,
-        string $key,
-    ): LdapClient {
-        return $this->getClient(
-            (new ClientOptions())
-                ->setServers(['127.0.0.1'])
-                ->setPort(TestWorker::port())
-                ->setTransport('tcp')
-                ->setUseSsl(true)
-                ->setSslValidateCert(false)
-                ->setSslCert($cert)
-                ->setSslCertKey($key),
-        );
     }
 }

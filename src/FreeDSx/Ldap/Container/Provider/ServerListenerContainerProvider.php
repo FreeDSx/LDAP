@@ -47,6 +47,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
+use FreeDSx\Ldap\Server\Initialization\Requirement\ClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\MemoryHeadroomRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
@@ -555,7 +556,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $contributor = $container->get(ListenerContributorInterface::class);
 
         $listenerChecks = new ConfigurationChecks(
-            $container->get(RuntimeInterface::class)->requirements($options),
+            [
+                ...$container->get(RuntimeInterface::class)->requirements($options),
+                new ClientCertificatesRequirement($options->getNetworkConfig()),
+            ],
             $this->makeListenerAdvisories($container),
             [
                 new ServerMemoryLimitAdvisory(

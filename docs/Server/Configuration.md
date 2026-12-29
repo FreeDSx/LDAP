@@ -28,7 +28,7 @@ LDAP Server Configuration
         * [NetworkConfig:setSslCertPassphrase](#setsslcertpassphrase)
         * [NetworkConfig:setMinTlsVersion](#setmintlsversion)
         * [NetworkConfig:setSslCiphers](#setsslciphers)
-        * [NetworkConfig:setSslValidateCert](#setsslvalidatecert)
+        * [NetworkConfig:setClientCertificates](#setclientcertificates)
         * [NetworkConfig:setSslCaCert](#setsslcacert)
         * [NetworkConfig:setSslHandshakeTimeout](#setsslhandshaketimeout)
 * [Request Limits](#request-limits)
@@ -682,19 +682,39 @@ The OpenSSL cipher list (in OpenSSL cipher-string format) offered during the TLS
 **Default**: `DEFAULT`
 
 ------------------
-#### setSslValidateCert
+#### setClientCertificates
 
-Whether the server requires and verifies a client certificate (mutual TLS). When enabled, provide the trust anchors via
-`setSslCaCert` so client certificates can be validated.
+Whether clients that connect over TLS are asked for a certificate.
+
+| Value      | Effect                                                                   |
+|------------|--------------------------------------------------------------------------|
+| `None`     | Clients are never asked for a certificate.                               |
+| `Optional` | A client can connect without a certificate. An untrusted one is refused. |
+| `Required` | Only a client with a trusted certificate can connect.                    |
+
+```php
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
+use FreeDSx\Ldap\Server\Config\NetworkConfig;
+
+$network = (new NetworkConfig())
+    ->setClientCertificates(ClientCertificates::Optional)
+    ->setSslCaCert('/path/to/client-ca.pem');
+```
 
 Clients can then log in with their certificate, as `EXTERNAL` is one of the default [saslMechanisms](#saslmechanisms).
 
-**Default**: `false`
+> [!NOTE]
+> `Required` does not refuse unencrypted connections. Use [requireConfidentiality](#requireconfidentiality) for that.
+>
+> The Swoole runner only supports `None`.
+
+**Default**: `ClientCertificates::None`
 
 ------------------
 #### setSslCaCert
 
-Path to a CA certificate bundle used to verify client certificates when `setSslValidateCert` is enabled.
+Path to the CA certificates that client certificates are verified with. The server does not start without it when
+[setClientCertificates](#setclientcertificates) is `Optional` or `Required`.
 
 To test with a self-signed client certificate, create one and use it as the bundle. The subject is the entry's DN in
 reverse order:
@@ -1870,9 +1890,9 @@ on your backend. See [Authentication](General-Usage.md#authentication) for detai
 protected by TLS (via StartTLS or `setUseSsl`).
 
 **Note**: The `EXTERNAL` mechanism authenticates from the verified TLS client certificate rather than `getSaslIdentity()`.
-It is only offered with client-certificate validation on (`setSslValidateCert(true)` with `setSslCaCert()`), and the bind
-is rejected on a connection without TLS. By default, the certificate subject DN is resolved via the identity resolver
-chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
+It is only offered when [setClientCertificates](#setclientcertificates) is `Optional` or `Required`, and the bind is
+rejected on a connection without TLS or a certificate. By default, the certificate subject DN is resolved via the identity
+resolver chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
 
 See [SASL Authentication](General-Usage.md#sasl-authentication) for full usage details.
 

@@ -50,6 +50,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
@@ -257,6 +258,7 @@ use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\FindsPolicyChangesTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 use function array_map;
 use function str_repeat;
@@ -1530,6 +1532,21 @@ class ContainerTest extends TestCase
         $container->get(ServerInitialization::class)->start();
     }
 
+    public function test_a_proxy_that_asks_for_client_certificates_is_refused_without_a_ca_file(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $container = Container::forProxy(new ProxyOptions(
+            (new ProxyServerOptions())
+                ->setNetworkConfig((new NetworkConfig())->setClientCertificates(ClientCertificates::Optional)),
+        ));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Client certificates cannot be verified.');
+
+        $container->get(ServerInitialization::class)->start();
+    }
+
     public function test_a_proxy_requiring_upstream_confidentiality_starts_with_an_upstream_using_start_tls(): void
     {
         $this->requirePcntl();
@@ -1700,7 +1717,7 @@ class ContainerTest extends TestCase
             )],
             'sasl plain' => [TestServerOptions::withSaslMechanisms(SaslMechanism::Plain)],
             'sasl external' => [TestServerOptions::withSaslMechanisms(SaslMechanism::External)
-                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true))],
+                ->setNetworkConfig((new NetworkConfig())->setClientCertificates(ClientCertificates::Required))],
             'manager' => [TestServerOptions::withManagerPassword('{SHA}aGFzaA==')],
             'monitor' => [TestServerOptions::defaults()->setMonitorEnabled(true)],
             'replica' => [(new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))))
@@ -2023,7 +2040,7 @@ class ContainerTest extends TestCase
         $container = $this->containerFor(
             (TestServerOptions::defaults())
                 ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole))
-                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true)),
+                ->setNetworkConfig((new NetworkConfig())->setClientCertificates(ClientCertificates::Required)),
         );
 
         $this->expectException(RuntimeException::class);
@@ -2039,7 +2056,11 @@ class ContainerTest extends TestCase
 
         $container = $this->containerFor(
             TestServerOptions::forStorage($this->sharedStorage())
-                ->setNetworkConfig((new NetworkConfig())->setSslValidateCert(true)),
+                ->setNetworkConfig(
+                    (new NetworkConfig())
+                        ->setClientCertificates(ClientCertificates::Required)
+                        ->setSslCaCert(TestCertificate::CA),
+                ),
         );
         $container->get(ServerInitialization::class)->start();
 
@@ -2047,6 +2068,22 @@ class ContainerTest extends TestCase
             PcntlServerRunner::class,
             $container->get(ServerRunnerInterface::class),
         );
+    }
+
+    public function test_a_server_that_asks_for_client_certificates_is_refused_without_a_ca_file(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+
+        $container = $this->containerFor(
+            TestServerOptions::defaults()
+                ->setNetworkConfig((new NetworkConfig())->setClientCertificates(ClientCertificates::Optional)),
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Client certificates cannot be verified.');
+
+        $container->get(ServerInitialization::class)->start();
     }
 
     public function test_several_workers_build_the_pooled_runner_for_shared_storage(): void

@@ -275,11 +275,12 @@ the running options untouched until the reload succeeds.
 **What does not reload.** These keep the values the server started with:
 
 * Bind IP, port, transport, unix socket path, and the runner
-* The naming contexts, the replication role and, with in-memory storage, the linked, back-link and bind name
-  attributes; a reload that changes any of them is refused
+* The naming contexts, the replication role, the client certificate mode and its CA file and, with in-memory storage, the
+  linked, back-link and bind name attributes; a reload that changes any of them is refused
+* The other TLS settings
 * A replica's consumer settings and the schema its data sync writes with
 
-A StartTLS certificate change applies to new connections only.
+A certificate file replaced at the same path is used for new connections without a reload.
 
 **On failure:** if the reloader throws, the error is logged and the server keeps its current configuration. The bad
 reload is discarded rather than taking the server down. A reloaded configuration the server would refuse to start with

@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
@@ -346,6 +347,76 @@ final class ReloadCoordinatorTest extends TestCase
             (TestServerOptions::defaults())->setConfigReloader($reloader),
             fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
         ));
+    }
+
+    /**
+     * @param Closure(ServerOptions): ServerOptions $reload
+     */
+    #[DataProvider('clientCertificatesChangeProvider')]
+    public function test_a_reload_changing_the_client_certificates_is_refused_and_undone(Closure $reload): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturnCallback($reload);
+        $running = TestServerOptions::defaults()
+            ->setConfigReloader($reloader)
+            ->setNetworkConfig(
+                (new NetworkConfig())
+                    ->setClientCertificates(ClientCertificates::Optional)
+                    ->setSslCaCert('/path/to/ca.pem'),
+            );
+
+        $result = $this->subject->reload(
+            $running,
+            fn(ServerListenerOptionsInterface $options) => $this->reloadedFactory,
+        );
+
+        self::assertSame(
+            [
+                null,
+                ClientCertificates::Optional,
+                '/path/to/ca.pem',
+            ],
+            [
+                $result,
+                $running->getNetworkConfig()->getClientCertificates(),
+                $running->getNetworkConfig()->getSslCaCert(),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ServerOptions): ServerOptions}>
+     */
+    public static function clientCertificatesChangeProvider(): iterable
+    {
+        yield 'another mode' => [
+            static function (ServerOptions $current): ServerOptions {
+                $reloaded = clone $current;
+                $reloaded->getNetworkConfig()->setClientCertificates(ClientCertificates::Required);
+
+                return $reloaded;
+            },
+        ];
+        yield 'another CA file' => [
+            static function (ServerOptions $current): ServerOptions {
+                $reloaded = clone $current;
+                $reloaded->getNetworkConfig()->setSslCaCert('/path/to/another-ca.pem');
+
+                return $reloaded;
+            },
+        ];
+        yield 'another mode, in place' => [
+            static function (ServerOptions $current): ServerOptions {
+                $current->getNetworkConfig()->setClientCertificates(ClientCertificates::None);
+
+                return $current;
+            },
+        ];
+        yield 'another network config, in place' => [
+            static fn(ServerOptions $current): ServerOptions => $current->setNetworkConfig(new NetworkConfig()),
+        ];
     }
 
     public function test_options_with_a_config_reloader_can_reload(): void

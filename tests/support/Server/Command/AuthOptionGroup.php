@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
 use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
@@ -16,11 +17,13 @@ use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\SingleCertificateMapper;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 use function is_string;
 
@@ -58,8 +61,6 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     private const CONTENT_DN = 'dc=foo,dc=bar';
 
-    private const EXTERNAL_CA_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-ca.crt';
-
     public function define(Command $command): void
     {
         $command
@@ -93,6 +94,13 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_NONE,
                 'Enable SASL EXTERNAL with client-certificate validation (implies TLS)',
+            )
+            ->addOption(
+                'client-certificates',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Whether an EXTERNAL server requires a client certificate: optional or required',
+                'required',
             )
             ->addOption(
                 'external-allow-proxy',
@@ -264,9 +272,14 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
         InputInterface $input,
         ServerOptions $options,
     ): void {
+        $clientCertificates = match ($input->getOption('client-certificates')) {
+            'optional' => ClientCertificates::Optional,
+            'required' => ClientCertificates::Required,
+            default => throw new InvalidOptionException('The client-certificates option is optional or required.'),
+        };
         $options->getNetworkConfig()
-            ->setSslValidateCert(true)
-            ->setSslCaCert(self::EXTERNAL_CA_CERT);
+            ->setClientCertificates($clientCertificates)
+            ->setSslCaCert(TestCertificate::CA);
 
         $identity = $input->getOption('external-identity');
         if (is_string($identity)) {
