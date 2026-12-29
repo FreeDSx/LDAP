@@ -71,7 +71,7 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             ['memberOf;range=1-*'],
-            $this->backlinkNamesOf($entry),
+            $this->attributeNamesOf($entry),
         );
         self::assertCount(
             2,
@@ -85,7 +85,10 @@ trait BacklinkAttributeTestsTrait
 
         self::assertSame(
             ['memberOf'],
-            $this->backlinkNamesOf($this->ldapClient()->read($member, ['MEMBEROF'])),
+            $this->attributeNamesOf($this->ldapClient()->read(
+                $member,
+                ['MEMBEROF'],
+            )),
         );
     }
 
@@ -589,7 +592,7 @@ trait BacklinkAttributeTestsTrait
             ],
             [
                 $this->memberOfValues($member),
-                $this->backlinkNamesOf($this->ldapClient()->read(
+                $this->attributeNamesOf($this->ldapClient()->read(
                     $member,
                     ['memberOf;range=0-0'],
                 )),
@@ -694,6 +697,11 @@ trait BacklinkAttributeTestsTrait
     }
 
     /**
+     * @return list<string>
+     */
+    abstract private function attributeNamesOf(?Entry $entry): array;
+
+    /**
      * Members stored apart from one another, each with a group of its own, so a sort returns them with scattered ids.
      *
      * @return array<string, list<string>> Each member's DN, to its group.
@@ -755,20 +763,6 @@ trait BacklinkAttributeTestsTrait
                     ->useBaseScope(),
             )
             ->count();
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function backlinkNamesOf(?Entry $entry): array
-    {
-        $names = [];
-
-        foreach ($entry?->getAttributes() ?? [] as $attribute) {
-            $names[] = $attribute->getDescription();
-        }
-
-        return $names;
     }
 
     /**

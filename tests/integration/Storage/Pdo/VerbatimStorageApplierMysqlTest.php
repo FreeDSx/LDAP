@@ -21,14 +21,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
-use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Sync\VerbatimStorageApplierTests;
@@ -38,22 +37,12 @@ use Tests\Support\FreeDSx\Ldap\Sync\VerbatimStorageApplierTests;
  */
 final class VerbatimStorageApplierMysqlTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use ServerContainerTrait;
     use VerbatimStorageApplierTests;
 
-    private ?ThrowawayMysqlDatabase $database = null;
-
-    private PdoConfig $storage;
-
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
-        $this->storage = $database->config();
         $lister = $this->fromContainer(ListEntryInterface::class);
         $this->reader = $this->fromContainer(ReadEntryInterface::class);
         $this->writer = $this->fromContainer(WriteEntryInterface::class);
@@ -79,13 +68,8 @@ final class VerbatimStorageApplierMysqlTest extends TestCase
         );
     }
 
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
-    }
-
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::replicaOn($this->storage);
+        return TestServerOptions::replicaOn($this->database->config());
     }
 }

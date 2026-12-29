@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -28,6 +29,8 @@ use function usleep;
 trait ReplicaServingTrait
 {
     abstract protected function asManager(callable $work): mixed;
+
+    abstract protected function tryReadFromReplica(string $dn): ?Entry;
 
     protected function waitForReplicaServing(float $timeoutSeconds = 15.0): void
     {
@@ -60,24 +63,12 @@ trait ReplicaServingTrait
         }
     }
 
-    /**
-     * @param callable(): bool $condition
-     */
-    protected function pollUntil(
-        callable $condition,
-        float $timeoutSeconds = 25.0,
-    ): bool {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            if ($condition()) {
-                return true;
-            }
-
-            usleep(200_000);
-        } while (microtime(true) < $deadline);
-
-        return false;
+    protected function waitForReplica(string $dn): ?Entry
+    {
+        return self::pollFor(
+            fn(): ?Entry => $this->tryReadFromReplica($dn),
+            static fn(?Entry $entry): bool => $entry !== null,
+        );
     }
 
     /**

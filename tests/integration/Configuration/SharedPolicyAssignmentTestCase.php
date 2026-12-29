@@ -13,12 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
-use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\BindException;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -26,6 +23,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
@@ -33,6 +31,8 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class SharedPolicyAssignmentTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const STAFF_DN = 'cn=staff,' . ConfigDn::PasswordPolicies->value;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -43,14 +43,7 @@ abstract class SharedPolicyAssignmentTestCase extends ServerTestCase
 
         parent::setUp();
 
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--password-policy=standard',
-                '--manager',
-            ],
-        );
+        $this->startServer('--password-policy=standard');
         $this->managerResult(Operations::add(Entry::fromArray(
             self::STAFF_DN,
             [
@@ -171,13 +164,6 @@ abstract class SharedPolicyAssignmentTestCase extends ServerTestCase
         yield 'a tree delete' => [true];
     }
 
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
     protected static function assign(string $policy): RequestInterface
     {
         return Operations::modify(
@@ -202,31 +188,5 @@ abstract class SharedPolicyAssignmentTestCase extends ServerTestCase
             self::USER_DN,
             $password,
         ));
-    }
-
-    private function managerResult(
-        RequestInterface $request,
-        Control ...$controls,
-    ): int {
-        return self::resultOf(fn() => $this->asManager(
-            static fn(LdapClient $manager) => $manager->sendAndReceive(
-                $request,
-                ...$controls,
-            ),
-        ));
-    }
-
-    /**
-     * The result code the work is answered with, success when it throws nothing.
-     */
-    private static function resultOf(callable $work): int
-    {
-        try {
-            $work();
-
-            return ResultCode::SUCCESS;
-        } catch (BindException|OperationException $e) {
-            return $e->getCode();
-        }
     }
 }

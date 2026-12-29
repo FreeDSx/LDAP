@@ -20,33 +20,21 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\NamingContextScopingContractTests;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 final class MysqlNamingContextScopingTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use NamingContextScopingContractTests;
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(EntryLister::class);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_an_or_below_the_context_root_probes_only_values_in_that_context(): void

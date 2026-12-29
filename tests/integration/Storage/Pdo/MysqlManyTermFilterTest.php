@@ -25,8 +25,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 use function array_map;
 use function count;
@@ -39,6 +39,7 @@ use function str_contains;
  */
 final class MysqlManyTermFilterTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use PdoListFixtureTrait;
 
     private const TERMS = 40;
@@ -67,31 +68,18 @@ final class MysqlManyTermFilterTest extends TestCase
         ],
     ];
 
-    private ?ThrowawayMysqlDatabase $database = null;
-
     private EntryLister $subject;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(EntryLister::class);
         $this->storeNumberedPeople();
         $this->pdo->forget();
         $this->failSlowReadsFast();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_a_one_level_list_of_many_ordering_terms_is_planned_promptly(): void

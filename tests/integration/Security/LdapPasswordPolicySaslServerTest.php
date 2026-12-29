@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
-use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
@@ -94,7 +93,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
 
         $this->assertSame(
             ResultCode::UNAVAILABLE_CRITICAL_EXTENSION,
-            $this->resultCodeOf($message),
+            $this->bindResultCodeOf($message),
         );
     }
 
@@ -108,7 +107,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
 
         $this->assertSame(
             ResultCode::SUCCESS,
-            $this->resultCodeOf($message),
+            $this->bindResultCodeOf($message),
         );
         $this->assertInstanceOf(
             PwdPolicyResponseControl::class,
@@ -334,7 +333,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
 
         self::assertSame(
             ResultCode::INVALID_CREDENTIALS,
-            $this->resultCodeOf($message),
+            $this->bindResultCodeOf($message),
         );
         self::assertSame(
             PwdPolicyError::ACCOUNT_LOCKED,
@@ -386,7 +385,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
 
         self::assertSame(
             ResultCode::INVALID_CREDENTIALS,
-            $this->resultCodeOf($message),
+            $this->bindResultCodeOf($message),
         );
         self::assertSame(
             PwdPolicyError::CHANGE_AFTER_RESET,
@@ -587,7 +586,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         $queue->close();
 
         return [
-            $this->resultCodeOf($message),
+            $this->bindResultCodeOf($message),
             $message->controls()->getByClass(PwdPolicyResponseControl::class)?->getError(),
         ];
     }
@@ -604,7 +603,7 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         ));
         $this->assertSame(
             ResultCode::SASL_BIND_IN_PROGRESS,
-            $this->resultCodeOf($queue->getMessage(1)),
+            $this->bindResultCodeOf($queue->getMessage(1)),
             'PLAIN without credentials should ask for them.',
         );
 
@@ -620,16 +619,5 @@ final class LdapPasswordPolicySaslServerTest extends ServerTestCase
         $queue->close();
 
         return $message;
-    }
-
-    private function resultCodeOf(LdapMessageResponse $message): int
-    {
-        $response = $message->getResponse();
-        self::assertInstanceOf(
-            BindResponse::class,
-            $response,
-        );
-
-        return $response->getResultCode();
     }
 }

@@ -13,49 +13,18 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SwooleRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedValueAsWrittenTestsTrait;
 
 /**
  * Runs the full LdapBackendStorageTestCase suite against the SwooleServerRunner.
- *
- * Every test shares a single Swoole server process started in setUpBeforeClass().
  *
  * Skipped automatically when the swoole extension is not loaded.
  */
 final class LdapBackendStorageSwooleTest extends LdapBackendStorageTestCase
 {
     use LinkedValueAsWrittenTestsTrait;
-
-    /**
-     * Start a single shared Swoole server instead of the PCNTL server that
-     * LdapBackendStorageTestCase::setUpBeforeClass() would launch.
-     */
-    public static function setUpBeforeClass(): void
-    {
-        // Intentionally skip parent::setUpBeforeClass() to avoid starting the
-        // shared PCNTL server that LdapBackendStorageTestCase would launch.
-        if (!extension_loaded('swoole')) {
-            return;
-        }
-
-        static::initSharedServer(
-            'ldap-backend-storage',
-            'tcp',
-            static::storageExtraArgs(),
-        );
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        static::tearDownSharedServer();
-    }
-
-    public function setUp(): void
-    {
-        $this->requireSwoole();
-
-        parent::setUp();
-    }
+    use SwooleRunnerTrait;
 
     /**
      * In-memory storage is stated rather than inherited: Swoole shares one process, which is the only runner it is
@@ -63,7 +32,7 @@ final class LdapBackendStorageSwooleTest extends LdapBackendStorageTestCase
      */
     protected static function storageExtraArgs(): array
     {
-        return [...parent::storageExtraArgs(), '--storage=memory', '--runner=swoole'];
+        return [...parent::storageExtraArgs(), '--storage=memory', ...self::runnerArgs()];
     }
 
     protected static function countsVlvLists(): bool

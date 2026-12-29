@@ -17,16 +17,16 @@ use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 
 /**
  * Seeds a fresh database the way a restored dump would, before the server has ever built cn=config.
  */
 final class ServerOwnedLinkSeedSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const LINKING_LDIF = <<<LDIF
         dn: dc=foo,dc=bar
         objectClass: domain
@@ -53,22 +53,10 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
         -
         LDIF;
 
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
-
     public function test_seeding_an_entry_linking_into_the_configuration_tree_is_refused_naming_the_attribute(): void
     {
         try {
-            (new LdapServer($this->options()))->seed(new StringLdifLoader(self::LINKING_LDIF));
+            (new LdapServer($this->defaultOptions()))->seed(new StringLdifLoader(self::LINKING_LDIF));
             self::fail('Seeding a link into the configuration tree should have been refused.');
         } catch (RecordRefusedException $e) {
             self::assertSame(
@@ -87,17 +75,12 @@ final class ServerOwnedLinkSeedSqliteTest extends TestCase
 
     public function test_an_offline_replay_putting_a_user_under_the_managers_policy_is_refused(): void
     {
-        (new LdapServer($this->options()))->seed(new StringLdifLoader(self::USER_LDIF));
+        (new LdapServer($this->defaultOptions()))->seed(new StringLdifLoader(self::USER_LDIF));
 
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
         $this->expectExceptionMessage('freeDSxPasswordPolicy');
 
-        (new LdapServer($this->options()))->applyChanges(new StringLdifLoader(self::MANAGER_POLICY_LDIF));
-    }
-
-    private function options(): ServerOptions
-    {
-        return new ServerOptions(TestServerOptions::database($this->database->config()));
+        $this->replay(self::MANAGER_POLICY_LDIF);
     }
 }

@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Security;
 
-use DateInterval;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Control\PwdPolicyError;
 use FreeDSx\Ldap\Control\PwdPolicyResponseControl;
@@ -25,10 +24,7 @@ use FreeDSx\Ldap\Operation\Response\PasswordModifyResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Factory\ProtocolHandlerProvider;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
-use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
@@ -36,17 +32,17 @@ use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\StorageReadBackend;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
-use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\PolicyClockTrait;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\PolicyResponseTrait;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -56,6 +52,8 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
  */
 final class PasswordPolicyChangeEnforcementTest extends TestCase
 {
+    use PolicyClockTrait;
+    use PolicyResponseTrait;
     use ServerContainerTrait;
 
     private const NOW = '2026-05-20T12:00:00Z';
@@ -66,13 +64,7 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
 
     private const OLD_PASSWORD = '12345';
 
-    private FrozenClock $clock;
-
     private StorageReadBackend $backend;
-
-    private PasswordPolicyContext $context;
-
-    private ?LdapMessageResponse $response = null;
 
     protected function setUp(): void
     {
@@ -458,24 +450,6 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
         )));
     }
 
-    private function handle(
-        ServerProtocolHandlerInterface $handler,
-        LdapMessageRequest $request,
-        TokenInterface $token,
-    ): void {
-        $stream = $handler->handleRequest($request, $token);
-        $messages = [...$stream->messages];
-        self::assertCount(1, $messages);
-        $this->response = (new PasswordPolicyResponseInterceptor($this->context))->intercept($messages[0]);
-    }
-
-    private function handledResponse(): LdapMessageResponse
-    {
-        self::assertNotNull($this->response);
-
-        return $this->response;
-    }
-
     private function request(
         ?string $oldPassword,
         string $newPassword,
@@ -499,23 +473,6 @@ final class PasswordPolicyChangeEnforcementTest extends TestCase
     private function adminToken(): BindToken
     {
         return BindToken::fromDn(self::ADMIN_DN);
-    }
-
-    private function minutesAgo(int $minutes): string
-    {
-        return GeneralizedTime::format(
-            $this->clock
-                ->now()
-                ->sub(new DateInterval(sprintf('PT%dM', $minutes))),
-        );
-    }
-
-    private function historyValue(string $plaintext): string
-    {
-        return HistoryEntry::forStoredPassword(
-            $this->clock->now(),
-            '{BCRYPT}' . password_hash($plaintext, PASSWORD_BCRYPT, ['cost' => 4]),
-        )->encode();
     }
 
     private function assertResultCode(int $expected): void

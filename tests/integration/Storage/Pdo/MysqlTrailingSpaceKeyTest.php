@@ -17,40 +17,28 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 /**
  * Holds MySQL to removing an index key without the one beside it that differs only by trailing spaces, gated on MYSQL_DSN.
  */
 final class MysqlTrailingSpaceKeyTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use PdoListFixtureTrait;
 
     private const HOLDER = 'cn=holder,dc=example,dc=com';
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     private EntryLister $subject;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(EntryLister::class);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_removing_values_keeps_those_that_only_add_a_trailing_space(): void

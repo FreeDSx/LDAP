@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\Protocol\MalformedBindRequest;
+use Tests\Support\FreeDSx\Ldap\Protocol\SearchFixture;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 final class LdapCancelServerTest extends ServerTestCase
@@ -167,7 +168,7 @@ final class LdapCancelServerTest extends ServerTestCase
 
         try {
             $queue->sendMessage(...[
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 ...$this->whoAmIs(
                     3,
                     122,
@@ -204,7 +205,7 @@ final class LdapCancelServerTest extends ServerTestCase
 
         try {
             $queue->sendMessage(...[
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 ...$this->whoAmIs(
                     3,
                     132,
@@ -243,7 +244,7 @@ final class LdapCancelServerTest extends ServerTestCase
 
         try {
             $queue->sendMessage(
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 new LdapMessageRequest(
                     3,
                     Operations::cancel(2),
@@ -279,8 +280,8 @@ final class LdapCancelServerTest extends ServerTestCase
 
         try {
             $queue->sendMessage(
-                $this->searchOfEveryEntry(2),
-                $this->searchOfEveryEntry(3),
+                SearchFixture::everyEntry(2),
+                SearchFixture::everyEntry(3),
                 new LdapMessageRequest(
                     4,
                     Operations::cancel(3),
@@ -311,7 +312,7 @@ final class LdapCancelServerTest extends ServerTestCase
         try {
             $queue->sendMessage(...[
                 ...array_map(
-                    $this->searchOfEveryEntry(...),
+                    SearchFixture::everyEntry(...),
                     range(
                         2,
                         $canceled,
@@ -349,7 +350,7 @@ final class LdapCancelServerTest extends ServerTestCase
 
         try {
             $queue->sendMessage(...[
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 ...array_map(
                     static fn(int $messageId): LdapMessageRequest => new LdapMessageRequest(
                         $messageId,
@@ -384,16 +385,6 @@ final class LdapCancelServerTest extends ServerTestCase
         } finally {
             $queue->close();
         }
-    }
-
-    private function searchOfEveryEntry(int $messageId): LdapMessageRequest
-    {
-        return new LdapMessageRequest(
-            $messageId,
-            Operations::search(Filters::present('objectClass'))
-                ->base('dc=foo,dc=bar')
-                ->useSubtreeScope(),
-        );
     }
 
     /**

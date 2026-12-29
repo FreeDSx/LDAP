@@ -353,7 +353,7 @@ trait ConnectionTestsTrait
 
         self::assertSame(
             '1',
-            $this->readTimeoutsCountedWithin(5.0),
+            $this->waitForCountedReadTimeouts(),
         );
     }
 
@@ -376,26 +376,19 @@ trait ConnectionTestsTrait
     /**
      * The read timeouts cn=monitor counts once one shows, since a closed connection is folded in at the next sweep.
      */
-    private function readTimeoutsCountedWithin(float $seconds): ?string
+    private function waitForCountedReadTimeouts(): ?string
     {
-        $deadline = microtime(true) + $seconds;
-
-        do {
-            $counted = $this->ldapClient()
+        return self::pollFor(
+            fn(): ?string => $this->ldapClient()
                 ->readOrFail(
                     'cn=monitor',
                     ['connectionsReadTimeouts'],
                 )
                 ->get('connectionsReadTimeouts')
-                ?->firstValue();
-
-            if ($counted !== '0') {
-                return $counted;
-            }
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $counted;
+                ?->firstValue(),
+            static fn(?string $counted): bool => $counted !== '0',
+            timeoutSeconds: 5.0,
+        );
     }
 
     /**

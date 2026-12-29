@@ -106,23 +106,18 @@ abstract class LdapAuditJournalTestCase extends ServerTestCase
     /**
      * The sink writes from the server process, so the record may not have landed the moment the write returns.
      */
-    private function readAuditLog(float $timeoutSeconds = 5.0): string
+    private function readAuditLog(): string
     {
-        $deadline = microtime(true) + $timeoutSeconds;
+        return self::pollFor(
+            static function (): string {
+                clearstatcache();
 
-        do {
-            clearstatcache();
-            $contents = file_exists(self::$auditLog)
-                ? (string) file_get_contents(self::$auditLog)
-                : '';
-
-            if ($contents !== '') {
-                return $contents;
-            }
-
-            usleep(25_000);
-        } while (microtime(true) < $deadline);
-
-        return '';
+                return file_exists(self::$auditLog)
+                    ? (string) file_get_contents(self::$auditLog)
+                    : '';
+            },
+            static fn(string $contents): bool => $contents !== '',
+            timeoutSeconds: 5.0,
+        );
     }
 }

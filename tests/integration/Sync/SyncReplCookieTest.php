@@ -13,24 +13,24 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
-use FreeDSx\Ldap\Sync\SyncRepl;
 use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ScriptedProviderTrait;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DeletesInIdSetScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\EmptyCookieScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PersistStateCookiesScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\RefreshRequiredScenario;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
  * The cookie a sync client saves, against a provider scripted to send what other directory servers send.
  */
 final class SyncReplCookieTest extends ServerTestCase
 {
+    use ScriptedProviderTrait;
+
     /**
      * @var list<string>
      */
@@ -144,17 +144,6 @@ final class SyncReplCookieTest extends ServerTestCase
         );
     }
 
-    /**
-     * @param class-string $scenario
-     */
-    private function startProvider(string $scenario): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            ['--scenario=' . $scenario],
-        );
-    }
-
     private function listenFromSavedCookie(callable $idSetHandler): void
     {
         $this->syncRepl()
@@ -162,16 +151,6 @@ final class SyncReplCookieTest extends ServerTestCase
             ->useCookieHandler($this->recordCookie(...))
             ->useIdSetHandler($idSetHandler(...))
             ->listen();
-    }
-
-    private function syncRepl(): SyncRepl
-    {
-        return $this->getClient(
-            (new ClientOptions())
-                ->setPort(TestWorker::port())
-                ->setServers(['127.0.0.1'])
-                ->setBaseDn('dc=foo,dc=bar'),
-        )->syncRepl();
     }
 
     private function recordCookie(string $cookie): void

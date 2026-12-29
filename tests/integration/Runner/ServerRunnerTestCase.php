@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RunnerArgsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 use function array_diff;
@@ -32,6 +33,8 @@ use function sprintf;
  */
 abstract class ServerRunnerTestCase extends ServerTestCase
 {
+    use RunnerArgsTrait;
+
     /**
      * Enough files to start and serve a few clients, and far fewer than the clients a test opens.
      */
@@ -59,26 +62,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         $this->setServerMode('ldap-server');
 
         parent::setUp();
-    }
-
-    /**
-     * Appends the runner selection to every server this suite starts, including the per-test ones.
-     *
-     * @param list<string> $extraArgs
-     * @param list<string> $phpArgs
-     */
-    protected function createServerProcess(
-        string $transport,
-        array $extraArgs = [],
-        ?int $openFileLimit = null,
-        array $phpArgs = [],
-    ): string {
-        return parent::createServerProcess(
-            $transport,
-            [...$extraArgs, ...static::runnerArgs()],
-            $openFileLimit,
-            $phpArgs,
-        );
     }
 
     /**
@@ -129,16 +112,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     {
         $this->requestServerReload();
         $this->waitForServerOutput('Server configuration reloaded');
-    }
-
-    /**
-     * Hook for subclasses to name the runner the server runs under.
-     *
-     * @return list<string>
-     */
-    protected static function runnerArgs(): array
-    {
-        return [];
     }
 
     protected function bindsUser(LdapClient $client): bool

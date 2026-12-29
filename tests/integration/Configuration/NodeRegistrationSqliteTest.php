@@ -13,24 +13,19 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
-use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
 use FreeDSx\Ldap\Server\Config\PasswordHashLimits;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 /**
@@ -38,6 +33,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
  */
 final class NodeRegistrationSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_LDIF = <<<LDIF
@@ -80,24 +77,16 @@ final class NodeRegistrationSqliteTest extends TestCase
         -
         LDIF;
 
-    private ThrowawaySqliteDatabase $database;
-
     protected function setUp(): void
     {
-        $this->database = ThrowawaySqliteDatabase::create();
-        $this->start('dc1');
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
+        $this->start($this->options('dc1'));
     }
 
     public function test_a_node_registered_offline_is_kept_by_the_next_start(): void
     {
-        $this->replay(self::NODE_LDIF);
+        $this->replayOnProvider(self::NODE_LDIF);
 
-        $this->start('dc1');
+        $this->start($this->options('dc1'));
 
         self::assertSame(
             ['read-only'],
@@ -107,10 +96,10 @@ final class NodeRegistrationSqliteTest extends TestCase
 
     public function test_registering_a_node_offline_and_changing_its_password_each_record_the_change(): void
     {
-        $this->replay(self::NODE_LDIF);
+        $this->replayOnProvider(self::NODE_LDIF);
         $registered = $this->changedTime();
 
-        $this->replay(self::NEW_PASSWORD_LDIF);
+        $this->replayOnProvider(self::NEW_PASSWORD_LDIF);
 
         self::assertNotNull($registered);
         self::assertGreaterThan(
@@ -132,10 +121,10 @@ final class NodeRegistrationSqliteTest extends TestCase
         $this->expectException(RecordRefusedException::class);
         $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
 
-        (new LdapServer(new ServerOptions(
-            databaseConfig: TestServerOptions::database($this->database->config()),
-            replicationConfig: TestServerOptions::replicaRole(),
-        )))->applyChanges(new StringLdifLoader(self::NODE_LDIF));
+        $this->replay(
+            self::NODE_LDIF,
+            $this->defaultOptions()->setReplicationConfig(TestServerOptions::replicaRole()),
+        );
     }
 
     public function test_a_node_registered_offline_with_a_pre_hashed_password_is_refused(): void
@@ -144,7 +133,7 @@ final class NodeRegistrationSqliteTest extends TestCase
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
         $this->expectExceptionMessage('A node password cannot be supplied pre-hashed');
 
-        $this->replay(self::PRE_HASHED_LDIF);
+        $this->replayOnProvider(self::PRE_HASHED_LDIF);
     }
 
     public function test_a_node_registered_offline_with_a_password_shorter_than_a_node_secret_is_refused(): void
@@ -153,19 +142,22 @@ final class NodeRegistrationSqliteTest extends TestCase
         $this->expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
         $this->expectExceptionMessage('A node password must be at least 32 characters');
 
-        $this->replay(self::SHORT_PASSWORD_LDIF);
+        $this->replayOnProvider(self::SHORT_PASSWORD_LDIF);
     }
 
     public function test_a_node_stored_below_the_minimum_hash_cost_keeps_taking_unrelated_changes(): void
     {
-        (new LdapServer($this->options(
-            'dc1',
-            new PasswordHashLimits(minBcryptCost: 4),
-            PasswordStorage::bcrypt(4),
-        )))->applyChanges(new StringLdifLoader(self::NODE_LDIF));
+        $this->replay(
+            self::NODE_LDIF,
+            $this->options(
+                'dc1',
+                new PasswordHashLimits(minBcryptCost: 4),
+                PasswordStorage::bcrypt(4),
+            ),
+        );
         $stored = $this->stored(self::NODE_DN)?->get('userPassword')?->getValues();
 
-        $this->replay(self::NEW_DESCRIPTION_LDIF);
+        $this->replayOnProvider(self::NEW_DESCRIPTION_LDIF);
 
         $node = $this->stored(self::NODE_DN);
         self::assertNotNull($node);
@@ -181,7 +173,7 @@ final class NodeRegistrationSqliteTest extends TestCase
 
     public function test_a_provider_given_another_id_is_registered_beside_its_old_one(): void
     {
-        $this->start('dc2');
+        $this->start($this->options('dc2'));
 
         self::assertSame(
             [true, true],
@@ -192,28 +184,17 @@ final class NodeRegistrationSqliteTest extends TestCase
         );
     }
 
-    private function start(string $id): void
+    private function replayOnProvider(string $ldif): void
     {
-        Container::forServer($this->options($id))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
-    }
-
-    private function replay(string $ldif): void
-    {
-        (new LdapServer($this->options('dc1')))->applyChanges(new StringLdifLoader($ldif));
+        $this->replay(
+            $ldif,
+            $this->options('dc1'),
+        );
     }
 
     private function changedTime(): ?string
     {
         return $this->stored(self::NODE_DN)?->get('pwdChangedTime')?->firstValue();
-    }
-
-    private function stored(string $dn): ?Entry
-    {
-        return Container::forServer($this->options('dc1'))
-            ->get(ReadEntryInterface::class)
-            ->find((new Dn($dn))->normalize());
     }
 
     private function options(

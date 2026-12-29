@@ -36,22 +36,6 @@ final class LdapBackendSqliteStorageTest extends LdapBackendStorageTestCase
     use LinkedReferenceTestsTrait;
     use PcntlRunnerTrait;
 
-    public static function setUpBeforeClass(): void
-    {
-        // Intentionally skip LdapBackendStorageTestCase::setUpBeforeClass() to
-        // avoid starting the InMemory server. Start the SQLite-storage server.
-        static::initSharedServer(
-            'ldap-backend-storage',
-            'tcp',
-            static::storageExtraArgs(),
-        );
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        LdapBackendSqliteStorageTest::tearDownSharedServer();
-    }
-
     public function testWritesPersistAcrossConnections(): void
     {
         $this->authenticateAdmin();

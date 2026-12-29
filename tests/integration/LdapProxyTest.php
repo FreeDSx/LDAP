@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -30,6 +29,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+use Tests\Support\FreeDSx\Ldap\Protocol\SearchFixture;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
@@ -229,7 +229,7 @@ final class LdapProxyTest extends ServerTestCase
         try {
             $queue->sendMessage(new LdapMessageRequest(
                 1,
-                self::searchPastTheAnonymousSize(),
+                SearchFixture::pastTheAnonymousSize(),
             ));
             $queue->getMessage();
             self::fail('The connection ended without a notice of disconnection.');
@@ -260,7 +260,7 @@ final class LdapProxyTest extends ServerTestCase
 
             $queue->sendMessage(new LdapMessageRequest(
                 2,
-                self::searchPastTheAnonymousSize(),
+                SearchFixture::pastTheAnonymousSize(),
             ));
             self::assertSame(
                 [2 => ResultCode::SUCCESS],
@@ -458,21 +458,5 @@ final class LdapProxyTest extends ServerTestCase
         }
 
         usleep(300_000);
-    }
-
-    /**
-     * A base search a little over the 256 KiB a session without a bind may send, matching nothing.
-     */
-    private static function searchPastTheAnonymousSize(): SearchRequest
-    {
-        return Operations::search(Filters::equal(
-            'jpegPhoto',
-            str_repeat(
-                'x',
-                300_000,
-            ),
-        ))
-            ->base('dc=foo,dc=bar')
-            ->useBaseScope();
     }
 }

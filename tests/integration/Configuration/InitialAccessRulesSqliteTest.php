@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
@@ -24,10 +22,9 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_column;
@@ -38,29 +35,19 @@ use function array_values;
  */
 final class InitialAccessRulesSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const DELETE_RESETS = <<<LDIF
         dn: cn=resets,cn=access,cn=shared
         changetype: delete
         LDIF;
 
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
-
     public function test_the_first_start_stores_the_configured_rules(): void
     {
-        $this->start(
+        $this->start($this->options(
             self::resets(),
             self::hiding('hide phones'),
-        );
+        ));
 
         self::assertSame(
             ['hide phones', 'resets'],
@@ -70,16 +57,14 @@ final class InitialAccessRulesSqliteTest extends TestCase
 
     public function test_a_rule_deleted_from_the_directory_stays_deleted_after_a_restart(): void
     {
-        $this->start(
+        $options = $this->options(
             self::resets(),
             self::hiding('hide phones'),
         );
-        (new LdapServer($this->options()))->applyChanges(new StringLdifLoader(self::DELETE_RESETS));
+        $this->start($options);
+        $this->replay(self::DELETE_RESETS);
 
-        $this->start(
-            self::resets(),
-            self::hiding('hide phones'),
-        );
+        $this->start($options);
 
         self::assertSame(
             ['hide phones'],
@@ -91,9 +76,7 @@ final class InitialAccessRulesSqliteTest extends TestCase
     {
         $this->start();
 
-        Container::forServer($this->options(self::resets())->setReplicationConfig(TestServerOptions::replicaRole()))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
+        $this->start($this->options(self::resets())->setReplicationConfig(TestServerOptions::replicaRole()));
 
         self::assertSame(
             [],
@@ -124,19 +107,12 @@ final class InitialAccessRulesSqliteTest extends TestCase
             ->forAttributes('telephoneNumber');
     }
 
-    private function start(AccessRule ...$rules): void
-    {
-        Container::forServer($this->options(...$rules))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
-    }
-
     /**
      * @return list<string>
      */
     private function servedNames(): array
     {
-        $settings = Container::forServer($this->options())
+        $settings = Container::forServer($this->defaultOptions())
             ->get(StoredAccessSettings::class)
             ->current();
 

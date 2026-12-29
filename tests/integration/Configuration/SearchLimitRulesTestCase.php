@@ -13,9 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
-use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
@@ -24,16 +22,17 @@ use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
-
-use function array_values;
 
 /**
  * Serves search limit rules the manager changes, over more entries than each rule lets a search return.
  */
 abstract class SearchLimitRulesTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
@@ -51,7 +50,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     public function test_a_rule_added_changed_and_deleted_applies_to_the_next_connection(): void
     {
-        $this->startServer();
+        $this->startSeededServer();
         $alreadyOpen = $this->openConnection(self::USER_DN);
         $results = ['before' => $this->searchResultOf(self::USER_DN)];
 
@@ -84,7 +83,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     public function test_only_the_lowest_order_that_matches_applies_and_a_cap_it_leaves_out_is_the_server_wide_one(): void
     {
-        $this->startServer('--max-search-size=3');
+        $this->startSeededServer('--max-search-size=3');
         $this->addRule(LimitRuleFixture::entry(
             'everyone',
             [
@@ -123,7 +122,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
         array $subject,
         ?string $limitedDn,
     ): void {
-        $this->startServer('--allow-anonymous-writes');
+        $this->startSeededServer('--allow-anonymous-writes');
         $this->asManager(static fn(LdapClient $manager) => $manager->create(Entry::fromArray(
             self::GROUP_DN,
             [
@@ -168,10 +167,10 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     public function test_the_rules_are_served_after_a_restart(): void
     {
-        $this->startServer();
+        $this->startSeededServer();
         $this->addRule(LimitRuleFixture::entry('a rule'));
 
-        $this->startServer('--keep-db');
+        $this->startSeededServer('--keep-db');
 
         self::assertSame(
             ResultCode::SIZE_LIMIT_EXCEEDED,
@@ -182,13 +181,13 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
     public function test_a_configured_rule_is_stored_once_and_stays_deleted_after_a_restart(): void
     {
         $configured = '--' . self::CONFIGURED_RULE . '=1000';
-        $this->startServer($configured);
+        $this->startSeededServer($configured);
         $isStored = $this->isStored(self::CONFIGURED_RULE);
         $this->asManager(
             static fn(LdapClient $manager) => $manager->delete(LimitRuleFixture::dn(self::CONFIGURED_RULE)),
         );
 
-        $this->startServer(
+        $this->startSeededServer(
             $configured,
             '--keep-db',
         );
@@ -208,7 +207,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
     #[DataProvider('unusableRuleProvider')]
     public function test_a_rule_the_server_could_not_hold_to_is_refused(array $attributes): void
     {
-        $this->startServer();
+        $this->startSeededServer();
         $refusedCode = self::resultOf(fn() => $this->asManager(
             static fn(LdapClient $manager) => $manager->create(LimitRuleFixture::entry(
                 'unusable',
@@ -236,7 +235,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     public function test_an_administrator_can_neither_read_nor_add_a_rule(): void
     {
-        $this->startServer();
+        $this->startSeededServer();
         $this->addRule(LimitRuleFixture::entry('a rule'));
         $admin = $this->openConnection(self::ADMIN_DN);
 
@@ -254,7 +253,7 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     public function test_a_change_to_a_rule_is_logged_with_its_name(): void
     {
-        $this->startServer();
+        $this->startSeededServer();
 
         $this->asManager(static fn(LdapClient $manager) => $manager->create(LimitRuleFixture::entry('a rule')));
 
@@ -264,24 +263,12 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
         );
     }
 
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
-    private function startServer(string ...$extraArgs): void
+    private function startSeededServer(string ...$extraArgs): void
     {
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--manager',
-                '--log',
-                '--seed-entries=5',
-                ...array_values($extraArgs),
-            ],
+        $this->startServer(
+            '--log',
+            '--seed-entries=5',
+            ...$extraArgs,
         );
     }
 
@@ -293,19 +280,11 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
 
     private function changeSize(string $size): void
     {
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+        $this->changeSetting(
             LimitRuleFixture::dn('a rule'),
-            Change::replace(
-                LimitRuleFixture::SIZE,
-                $size,
-            ),
-        )));
-        $this->waitForReload();
-    }
-
-    private function waitForReload(): void
-    {
-        $this->waitForServerOutput('Server configuration reloaded');
+            LimitRuleFixture::SIZE,
+            $size,
+        );
     }
 
     private function isStored(string $rule): bool
@@ -313,20 +292,6 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
         return $this->asManager(
             static fn(LdapClient $manager): bool => $manager->read(LimitRuleFixture::dn($rule)) !== null,
         );
-    }
-
-    private function openConnection(?string $dn): LdapClient
-    {
-        $client = $this->buildClient('tcp');
-
-        if ($dn !== null) {
-            $client->bind(
-                $dn,
-                '12345',
-            );
-        }
-
-        return $client;
     }
 
     /**
@@ -351,19 +316,5 @@ abstract class SearchLimitRulesTestCase extends ServerTestCase
                 'Seeded',
             ))->base('dc=foo,dc=bar'),
         ));
-    }
-
-    /**
-     * @param callable(): mixed $work
-     */
-    private static function resultOf(callable $work): int
-    {
-        try {
-            $work();
-
-            return ResultCode::SUCCESS;
-        } catch (OperationException $e) {
-            return $e->getCode();
-        }
     }
 }

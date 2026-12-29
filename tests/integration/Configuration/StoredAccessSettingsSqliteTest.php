@@ -29,7 +29,7 @@ use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PDOStatement;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -41,11 +41,11 @@ use function array_column;
  */
 final class StoredAccessSettingsSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const FIRST = 'cn=first,dc=foo,dc=bar';
 
     private const SECOND = 'cn=second,dc=foo,dc=bar';
-
-    private ThrowawaySqliteDatabase $database;
 
     private Container $container;
 
@@ -53,7 +53,6 @@ final class StoredAccessSettingsSqliteTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->database = ThrowawaySqliteDatabase::create();
         $this->container = Container::forServer($this->options());
         $this->container->get(DirectoryPreparationInterface::class)->prepareToServe();
         $this->subject = $this->container->get(StoredAccessSettings::class);
@@ -66,7 +65,6 @@ final class StoredAccessSettingsSqliteTest extends TestCase
             $this->subject,
             $this->container,
         );
-        $this->database->drop();
     }
 
     public function test_a_change_is_seen_midway_through_a_search_that_began_before_it(): void

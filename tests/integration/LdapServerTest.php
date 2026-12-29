@@ -2281,15 +2281,11 @@ final class LdapServerTest extends ServerTestCase
         string $attribute,
         array $expected,
     ): array {
-        $deadline = microtime(true) + 5.0;
-        $values = $this->monitorValues($attribute);
-
-        while ($values !== $expected && microtime(true) < $deadline) {
-            usleep(100_000);
-            $values = $this->monitorValues($attribute);
-        }
-
-        return $values;
+        return self::pollFor(
+            fn(): array => $this->monitorValues($attribute),
+            static fn(array $values): bool => $values === $expected,
+            timeoutSeconds: 5.0,
+        );
     }
 
     private static function addedRoot(): Entry

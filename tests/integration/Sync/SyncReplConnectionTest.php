@@ -13,19 +13,19 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Exception\ConnectionException;
-use FreeDSx\Ldap\Sync\SyncRepl;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ScriptedProviderTrait;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\EmptyCookieScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\PersistStateCookiesScenario;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
  * How a sync client's connection ends when it is closed, against a provider scripted to keep it open.
  */
 final class SyncReplConnectionTest extends ServerTestCase
 {
+    use ScriptedProviderTrait;
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-sync-provider');
@@ -57,26 +57,5 @@ final class SyncReplConnectionTest extends ServerTestCase
         $this->expectExceptionMessage('The connection was closed for good and is not reopened.');
 
         $syncRepl->poll();
-    }
-
-    /**
-     * @param class-string $scenario
-     */
-    private function startProvider(string $scenario): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            ['--scenario=' . $scenario],
-        );
-    }
-
-    private function syncRepl(): SyncRepl
-    {
-        return $this->getClient(
-            (new ClientOptions())
-                ->setPort(TestWorker::port())
-                ->setServers(['127.0.0.1'])
-                ->setBaseDn('dc=foo,dc=bar'),
-        )->syncRepl();
     }
 }

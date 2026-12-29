@@ -14,28 +14,16 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Storage\SubtreeMoveJournalContractTests;
 
 final class MysqlSubtreeMoveJournalTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use SubtreeMoveJournalContractTests;
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
-        $this->openDirectory($database->config());
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
+        $this->openDirectory($this->database->config());
     }
 }

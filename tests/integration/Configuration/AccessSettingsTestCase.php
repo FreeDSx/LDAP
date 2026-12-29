@@ -18,13 +18,13 @@ use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Seed\BackendSeedGrants;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
@@ -34,6 +34,8 @@ use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
  */
 abstract class AccessSettingsTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const ACCESS_DN = ConfigDn::Access->value;
 
     private const ADMINISTRATOR = 'freeDSxAccessAdministrator';
@@ -49,8 +51,6 @@ abstract class AccessSettingsTestCase extends ServerTestCase
     private const GROUP_DN = 'cn=admins,dc=foo,dc=bar';
 
     private const UNUSED_DN = 'cn=unused,dc=foo,dc=bar';
-
-    private const FOLLOW_SECONDS = 15.0;
 
     public function setUp(): void
     {
@@ -330,7 +330,7 @@ abstract class AccessSettingsTestCase extends ServerTestCase
             [
                 $whileNamed,
                 self::resultOnceChanged(
-                    static fn() => $take($client),
+                    static fn(): int => self::resultOf(static fn() => $take($client)),
                     $whileNamed,
                 ),
             ],
@@ -369,25 +369,6 @@ abstract class AccessSettingsTestCase extends ServerTestCase
         );
     }
 
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
-    private function startServer(string ...$extraArgs): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--manager',
-                ...array_values($extraArgs),
-            ],
-        );
-    }
-
     private static function person(
         string $dn,
         string ...$passwords,
@@ -405,17 +386,6 @@ abstract class AccessSettingsTestCase extends ServerTestCase
         );
     }
 
-    private function openConnection(string $dn): LdapClient
-    {
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            $dn,
-            '12345',
-        );
-
-        return $client;
-    }
-
     private function changeAccess(Change ...$changes): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
@@ -429,16 +399,11 @@ abstract class AccessSettingsTestCase extends ServerTestCase
      */
     private static function resetResult(LdapClient $client): int
     {
-        return self::resultOf(static fn() => self::resetPassword($client));
-    }
-
-    private static function resetPassword(LdapClient $client): void
-    {
-        $client->sendAndReceive(new PasswordModifyRequest(
+        return self::resultOf(static fn() => $client->sendAndReceive(new PasswordModifyRequest(
             self::ALICE_DN,
             null,
             'a-reset-password',
-        ));
+        )));
     }
 
     private static function resetResultOnceChanged(
@@ -446,46 +411,8 @@ abstract class AccessSettingsTestCase extends ServerTestCase
         int $before,
     ): int {
         return self::resultOnceChanged(
-            static fn() => self::resetPassword($client),
+            static fn(): int => self::resetResult($client),
             $before,
         );
-    }
-
-    /**
-     * Retries until the result differs, since an open connection follows a change only after the modify is answered.
-     *
-     * @param callable(): mixed $work
-     */
-    private static function resultOnceChanged(
-        callable $work,
-        int $before,
-    ): int {
-        $deadline = microtime(true) + self::FOLLOW_SECONDS;
-
-        do {
-            $result = self::resultOf($work);
-
-            if ($result !== $before) {
-                return $result;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $result;
-    }
-
-    /**
-     * @param callable(): mixed $work
-     */
-    private static function resultOf(callable $work): int
-    {
-        try {
-            $work();
-
-            return ResultCode::SUCCESS;
-        } catch (OperationException $e) {
-            return $e->getCode();
-        }
     }
 }

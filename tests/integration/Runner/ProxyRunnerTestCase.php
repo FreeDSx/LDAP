@@ -31,6 +31,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RequestBudgetTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RunnerArgsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
@@ -51,6 +52,7 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
     use DripsRequestsTrait;
     use PcntlRunnerTrait;
     use RequestBudgetTestsTrait;
+    use RunnerArgsTrait;
 
     public static function setUpBeforeClass(): void
     {
@@ -305,36 +307,6 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
             $search->getEntries(),
         );
         self::assertFalse($response->controls()->has(Control::OID_SYNC_DONE));
-    }
-
-    /**
-     * Appends the runner selection to every proxy this suite starts, including the per-test ones.
-     *
-     * @param list<string> $extraArgs
-     * @param list<string> $phpArgs
-     */
-    protected function createServerProcess(
-        string $transport,
-        array $extraArgs = [],
-        ?int $openFileLimit = null,
-        array $phpArgs = [],
-    ): string {
-        return parent::createServerProcess(
-            $transport,
-            [...$extraArgs, ...static::runnerArgs()],
-            $openFileLimit,
-            $phpArgs,
-        );
-    }
-
-    /**
-     * Hook for subclasses to name the runner the proxy runs under.
-     *
-     * @return list<string>
-     */
-    protected static function runnerArgs(): array
-    {
-        return [];
     }
 
     /**

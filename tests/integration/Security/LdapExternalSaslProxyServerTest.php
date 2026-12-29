@@ -20,7 +20,6 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
-use Throwable;
 
 use function strtolower;
 
@@ -32,11 +31,6 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
     private const CLIENT_CERT = __DIR__ . '/../../resources/cert/test-cases/ext-client.crt';
 
     private const CLIENT_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-client.key';
-
-    /**
-     * @var LdapClient[]
-     */
-    private array $certificateClients = [];
 
     public function setUp(): void
     {
@@ -52,20 +46,6 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
                 '--external-allow-proxy',
             ],
         );
-    }
-
-    public function tearDown(): void
-    {
-        foreach ($this->certificateClients as $client) {
-            try {
-                $client->unbind();
-            } catch (Throwable) {
-                // The connection may already be closed; ignore unbind failures.
-            }
-        }
-        $this->certificateClients = [];
-
-        parent::tearDown();
     }
 
     public function testItProxiesToAnotherIdentityWhenGranted(): void
@@ -112,7 +92,7 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
 
     private function clientWithCertificate(): LdapClient
     {
-        $client = new LdapClient(
+        return $this->getClient(
             (new ClientOptions())
                 ->setServers(['127.0.0.1'])
                 ->setPort(TestWorker::port())
@@ -122,8 +102,5 @@ final class LdapExternalSaslProxyServerTest extends ServerTestCase
                 ->setSslCert(self::CLIENT_CERT)
                 ->setSslCertKey(self::CLIENT_KEY),
         );
-        $this->certificateClients[] = $client;
-
-        return $client;
     }
 }

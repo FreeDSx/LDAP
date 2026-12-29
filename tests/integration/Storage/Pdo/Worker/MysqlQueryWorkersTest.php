@@ -22,8 +22,8 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\QueryWorkerProcesses;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 use function array_column;
@@ -34,7 +34,7 @@ use function iterator_to_array;
  */
 final class MysqlQueryWorkersTest extends TestCase
 {
-    private ?ThrowawayMysqlDatabase $database = null;
+    use MysqlDatabaseTrait;
 
     private EventLoop $loop;
 
@@ -44,11 +44,6 @@ final class MysqlQueryWorkersTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->database = ThrowawayMysqlDatabase::create();
-
-        if ($this->database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
         $container = Container::forServer(
             TestServerOptions::forStorage($this->database->config())
                 ->setRunnerConfig(RunnerConfig::forFiber()),
@@ -60,19 +55,14 @@ final class MysqlQueryWorkersTest extends TestCase
         $this->connection->execute('INSERT INTO things VALUES (1, 0), (2, 0)');
     }
 
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
-    }
-
     public function test_another_task_reads_while_a_write_waits_for_a_lock_inside_the_database(): void
     {
         $log = new CallLog();
 
         $this->tasks->runLoop(function () use ($log): void {
-            $holder = $this->database?->recordingConnection();
-            $holder?->beginTransaction();
-            $holder?->exec('UPDATE things SET total = 1 WHERE id = 1');
+            $holder = $this->database->recordingConnection();
+            $holder->beginTransaction();
+            $holder->exec('UPDATE things SET total = 1 WHERE id = 1');
             $this->tasks->spawn(function () use ($log): void {
                 $this->connection->atomic(fn() => $this->add(1));
                 $log->record('written');
@@ -85,7 +75,7 @@ final class MysqlQueryWorkersTest extends TestCase
             );
 
             $log->record('read');
-            $holder?->commit();
+            $holder->commit();
         });
 
         self::assertSame(
@@ -172,7 +162,7 @@ final class MysqlQueryWorkersTest extends TestCase
                 $this->connection->atomic(function (): void {
                     $this->add(1);
                     $this->database
-                        ?->recordingConnection()
+                        ->recordingConnection()
                         ->exec('KILL ' . $this->connectionId());
 
                     try {

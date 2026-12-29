@@ -1140,6 +1140,24 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
     }
 
+    protected function tryReadFromReplica(string $dn): ?Entry
+    {
+        $client = $this->buildClient('tcp');
+
+        try {
+            $client->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            );
+
+            return $client->read($dn);
+        } catch (Throwable) {
+            return null;
+        } finally {
+            $this->quietUnbind($client);
+        }
+    }
+
     private function createAccountOnProvider(string $dn): string
     {
         $this->writeToProvider(static function (LdapClient $provider) use ($dn): void {
@@ -1393,25 +1411,6 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         );
     }
 
-    private function waitForReplica(
-        string $dn,
-        float $timeoutSeconds = 15.0,
-    ): ?Entry {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $entry = $this->tryReadFromReplica($dn);
-
-            if ($entry !== null) {
-                return $entry;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return null;
-    }
-
     private function waitForReplicaToCatchUp(string $dn): bool
     {
         $marker = 'caught up ' . bin2hex(random_bytes(4));
@@ -1428,24 +1427,6 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
         return $this->pollUntil(
             fn(): bool => $this->tryReadFromReplica($dn)?->get('description')?->firstValue() === $marker,
         );
-    }
-
-    private function tryReadFromReplica(string $dn): ?Entry
-    {
-        $client = $this->buildClient('tcp');
-
-        try {
-            $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
-            );
-
-            return $client->read($dn);
-        } catch (Throwable) {
-            return null;
-        } finally {
-            $this->quietUnbind($client);
-        }
     }
 
     private function unlockOnProvider(string $dn): void

@@ -20,8 +20,6 @@ use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_values;
-use function microtime;
-use function usleep;
 
 use const PHP_OS_FAMILY;
 use const SIGTERM;
@@ -64,7 +62,10 @@ final class ServerRunnerFiberTest extends ServerRunnerLimitsTestCase
             'dn:cn=user,dc=foo,dc=bar',
             $identity,
         );
-        self::assertTrue($this->bindsNewClientWithin(5.0));
+        self::assertTrue($this->pollUntil(
+            fn(): bool => $this->bindsUser($this->buildClient('tcp')),
+            timeoutSeconds: 5.0,
+        ));
     }
 
     public function testAServerWithoutMemoryForMoreClientsStillReloadsAndShutsDown(): void
@@ -105,19 +106,5 @@ final class ServerRunnerFiberTest extends ServerRunnerLimitsTestCase
                 ...array_values($args),
             ],
         );
-    }
-
-    private function bindsNewClientWithin(float $seconds): bool
-    {
-        $deadline = microtime(true) + $seconds;
-
-        do {
-            if ($this->bindsUser($this->buildClient('tcp'))) {
-                return true;
-            }
-            usleep(50_000);
-        } while (microtime(true) < $deadline);
-
-        return false;
     }
 }

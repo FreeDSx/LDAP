@@ -16,7 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\EntryLinkReadContractTests;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 
 /**
  * Holds MySQL to the entry link read contract, in a database of its own per test and gated on MYSQL_DSN.
@@ -24,26 +24,14 @@ use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 final class MysqlEntryLinkReadsTest extends TestCase
 {
     use EntryLinkReadContractTests;
-
-    private ?ThrowawayMysqlDatabase $database = null;
+    use MysqlDatabaseTrait;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(EntryReader::class);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 }

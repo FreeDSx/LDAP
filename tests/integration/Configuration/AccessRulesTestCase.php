@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -32,6 +31,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 
@@ -39,14 +39,14 @@ use function array_fill_keys;
 use function array_keys;
 use function array_map;
 use function array_values;
-use function microtime;
-use function usleep;
 
 /**
  * Serves access rules the manager changes while connections are open.
  */
 abstract class AccessRulesTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
@@ -64,8 +64,6 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private const KIOSKS_DN = 'ou=kiosks,dc=foo,dc=bar';
 
     private const LOCK = PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME;
-
-    private const FOLLOW_SECONDS = 15.0;
 
     public function setUp(): void
     {
@@ -556,36 +554,6 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
-    private function startServer(string ...$extraArgs): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--manager',
-                ...array_values($extraArgs),
-            ],
-        );
-    }
-
-    private function openConnection(string $dn): LdapClient
-    {
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            $dn,
-            '12345',
-        );
-
-        return $client;
-    }
-
     private function addRule(Entry $rule): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create($rule));
@@ -692,21 +660,6 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
-    private static function sees(
-        LdapClient $client,
-        string $dn,
-    ): bool {
-        try {
-            return $client->read($dn) !== null;
-        } catch (OperationException $e) {
-            if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS) {
-                throw $e;
-            }
-
-            return false;
-        }
-    }
-
     private static function seesAliceOnceChanged(
         LdapClient $client,
         bool $before,
@@ -787,46 +740,5 @@ abstract class AccessRulesTestCase extends ServerTestCase
         RequestInterface $request,
     ): int {
         return self::resultOf(static fn() => $client->sendAndReceive($request));
-    }
-
-    /**
-     * @template T
-     *
-     * @param callable(): T $decide
-     * @param T $before
-     *
-     * @return T
-     */
-    private static function resultOnceChanged(
-        callable $decide,
-        mixed $before,
-    ): mixed {
-        $deadline = microtime(true) + self::FOLLOW_SECONDS;
-
-        do {
-            $result = $decide();
-
-            if ($result !== $before) {
-                return $result;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $result;
-    }
-
-    /**
-     * @param callable(): mixed $work
-     */
-    private static function resultOf(callable $work): int
-    {
-        try {
-            $work();
-
-            return ResultCode::SUCCESS;
-        } catch (OperationException $e) {
-            return $e->getCode();
-        }
     }
 }

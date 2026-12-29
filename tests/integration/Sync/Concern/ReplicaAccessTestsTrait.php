@@ -40,6 +40,7 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use FreeDSx\Sasl\Options\PlainOptions;
 use FreeDSx\Sasl\Options\ScramOptions;
+use Tests\Integration\FreeDSx\Ldap\Concern\ClientSessionTrait;
 use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
@@ -57,6 +58,8 @@ use Tests\Support\FreeDSx\Ldap\TestWorker;
  */
 trait ReplicaAccessTestsTrait
 {
+    use ClientSessionTrait;
+
     private const EDGE_PASSWORD = 'an-edge-secret-long-enough-for-a-node';
 
     private const POLICY_ACCOUNT = 'cn=user,dc=foo,dc=bar';
@@ -497,7 +500,7 @@ trait ReplicaAccessTestsTrait
     public function test_a_rule_stored_on_the_provider_hides_entries_the_replica_still_holds(): void
     {
         self::assertNotNull($this->waitForReplica(self::ADMITTED_ACCOUNT));
-        $user = $this->openConnectionToReplica();
+        $user = $this->openConnection(self::POLICY_ACCOUNT);
         $isVisible = self::sees(
             $user,
             self::ADMITTED_ACCOUNT,
@@ -571,7 +574,7 @@ trait ReplicaAccessTestsTrait
         );
         $this->waitForReplicaServing();
         $this->waitForReplicaReady();
-        $user = $this->openConnectionToReplica();
+        $user = $this->openConnection(self::POLICY_ACCOUNT);
         $before = self::readResult($user);
 
         $this->storeOnReplica(AccessRuleFixture::deny(
@@ -600,7 +603,7 @@ trait ReplicaAccessTestsTrait
         );
         $this->waitForReplicaServing();
         $this->waitForReplicaReady();
-        $user = $this->openConnectionToReplica();
+        $user = $this->openConnection(self::POLICY_ACCOUNT);
 
         $this->storeOnReplica(AccessRuleFixture::allow(
             'from a later version',
@@ -691,17 +694,6 @@ trait ReplicaAccessTestsTrait
         });
     }
 
-    private function openConnectionToReplica(): LdapClient
-    {
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            self::POLICY_ACCOUNT,
-            '12345',
-        );
-
-        return $client;
-    }
-
     /**
      * The result of a search for more than one entry on a new connection to the replica.
      */
@@ -737,21 +729,6 @@ trait ReplicaAccessTestsTrait
         }
 
         return ResultCode::SUCCESS;
-    }
-
-    private static function sees(
-        LdapClient $client,
-        string $dn,
-    ): bool {
-        try {
-            return $client->read($dn) !== null;
-        } catch (OperationException $e) {
-            if ($e->getCode() !== ResultCode::INSUFFICIENT_ACCESS_RIGHTS) {
-                throw $e;
-            }
-
-            return false;
-        }
     }
 
     private function replicaHolds(string $dn): bool
