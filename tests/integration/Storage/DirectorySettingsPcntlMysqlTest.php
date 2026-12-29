@@ -25,6 +25,7 @@ final class DirectorySettingsPcntlMysqlTest extends DirectorySettingsTestCase
 
     public function setUp(): void
     {
+        $this->requirePcntl();
         $this->database = ThrowawayMysqlDatabase::create();
 
         if ($this->database === null) {

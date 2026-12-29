@@ -460,9 +460,8 @@ A MySQL/MariaDB-backed `PdoStorage`. Requires MySQL 8.0+ or MariaDB 10.6+.
 
 Pass a `DatabaseConfig::forMysql()` to `ServerOptions`. The container builds the storage to match the configured runner.
 
-On the Fiber runner every other client waits while one connects to the database or runs a query. Use a database on the
-same host or network. The `mysqlnd.net_read_timeout` PHP setting limits how long the server waits for a database that
-stops answering.
+The Fiber runner starts [processes that run the queries](Configuration.md#setmaxqueryworkers), which needs PHP's
+`proc_open()`.
 
 ```php
 use FreeDSx\Ldap\LdapServer;

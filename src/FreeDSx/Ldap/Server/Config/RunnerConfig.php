@@ -41,6 +41,8 @@ final class RunnerConfig
 
     private int $fiberStackSize = 262_144;
 
+    private int $maxQueryWorkers = 8;
+
     public function __construct(
         private RunnerMode $mode = RunnerMode::Pcntl,
         int $workers = 1,
@@ -157,6 +159,27 @@ final class RunnerConfig
             ));
         }
         $this->fiberStackSize = $bytes;
+
+        return $this;
+    }
+
+    /**
+     * The most processes that the Fiber runner reads from MySQL with at once.
+     */
+    public function getMaxQueryWorkers(): int
+    {
+        return $this->maxQueryWorkers;
+    }
+
+    /**
+     * The most processes that the Fiber runner reads from MySQL with at once, besides up to four for writes.
+     */
+    public function setMaxQueryWorkers(int $maxQueryWorkers): self
+    {
+        if ($maxQueryWorkers < 1) {
+            throw new InvalidArgumentException('At least one query worker is needed.');
+        }
+        $this->maxQueryWorkers = $maxQueryWorkers;
 
         return $this;
     }

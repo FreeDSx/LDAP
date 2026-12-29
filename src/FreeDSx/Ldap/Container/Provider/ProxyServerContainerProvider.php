@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Container\Contributor\ProxyListenerContributor;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
@@ -45,6 +46,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),
             HeldRequestSize::class => static fn(): HeldRequestSize => new HeldRequestSize(preparesValues: false),
             AuthSettings::class => $this->makeAuthSettings(...),
+            WorkerLimits::class => static fn(): WorkerLimits => new WorkerLimits(),
         ];
     }
 

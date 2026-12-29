@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool;
+
+use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
+use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
+use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+
+use function intdiv;
+use function max;
+
+/**
+ * The most query workers a server runs, and the part of its memory that they may use.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class WorkerLimits
+{
+    /**
+     * Writes to the same rows wait for each other, however many workers there are.
+     */
+    private const MAX_WRITERS = 4;
+
+    /**
+     * One part in this many of the server's memory is kept for the workers.
+     */
+    private const MEMORY_PARTS = 4;
+
+    /**
+     * What a worker needs for the largest entry allowed by default, in bytes (64 MiB).
+     */
+    private const MIN_MEMORY = 67_108_864;
+
+    public function __construct(
+        private int $readers = 0,
+        private int $writers = 0,
+    ) {}
+
+    public static function of(
+        RunnerConfig $runner,
+        StorageConfigInterface $storage,
+    ): self {
+        $isNeeded = $runner->getMode() === RunnerMode::Fiber
+            && $storage instanceof PdoConfig
+            && $storage->getDriver() === PdoDriver::Mysql;
+
+        return $isNeeded
+            ? new self(
+                $runner->getMaxQueryWorkers(),
+                self::MAX_WRITERS,
+            )
+            : new self();
+    }
+
+    public function areNeeded(): bool
+    {
+        return $this->total() > 0;
+    }
+
+    public function readers(): int
+    {
+        return $this->readers;
+    }
+
+    public function writers(): int
+    {
+        return $this->writers;
+    }
+
+    public function total(): int
+    {
+        return $this->readers + $this->writers;
+    }
+
+    /**
+     * The bytes each worker may use, or null without a limit.
+     */
+    public function memoryOfEach(?int $serverMemory): ?int
+    {
+        return $serverMemory === null || !$this->areNeeded()
+            ? null
+            : max(
+                self::MIN_MEMORY,
+                intdiv(
+                    $serverMemory,
+                    self::MEMORY_PARTS * $this->total(),
+                ),
+            );
+    }
+
+    /**
+     * The bytes of the server's memory that are not kept for the workers, or null without a limit.
+     */
+    public function memoryLeft(?int $serverMemory): ?int
+    {
+        return $serverMemory === null || !$this->areNeeded()
+            ? $serverMemory
+            : $serverMemory - intdiv(
+                $serverMemory,
+                self::MEMORY_PARTS,
+            );
+    }
+}

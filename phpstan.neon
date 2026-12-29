@@ -7,6 +7,7 @@ services:
 parameters:
     level: 10
     paths:
+        - %currentWorkingDirectory%/resources/scripts
         - %currentWorkingDirectory%/src
         - %currentWorkingDirectory%/tests
     scanDirectories:

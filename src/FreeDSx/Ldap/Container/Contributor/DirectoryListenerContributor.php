@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Container\Contributor;
 
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
@@ -43,6 +44,7 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
         private AccessControlReloader $accessControlReloader,
         private ConfigurationChecks $checks,
         private DirectorySettingsInterface $directorySettings,
+        private WorkerLimits $queryWorkers,
     ) {}
 
     public function forkResettable(): ResettableInterface
@@ -57,7 +59,10 @@ final readonly class DirectoryListenerContributor implements ListenerContributor
 
     public function descriptorsPerClient(): int
     {
-        return 1 + $this->storageConfig()->descriptorsPerConnection();
+        // A query worker holds the connection to the database instead of this process.
+        return $this->queryWorkers->areNeeded()
+            ? 1
+            : 1 + $this->storageConfig()->descriptorsPerConnection();
     }
 
     public function reloadInstances(): array

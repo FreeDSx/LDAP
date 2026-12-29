@@ -17,6 +17,7 @@ use function filter_var;
 use function ini_get;
 use function ini_parse_quantity;
 use function ini_set;
+use function php_ini_loaded_file;
 
 use const FILTER_VALIDATE_BOOL;
 
@@ -30,6 +31,14 @@ use const FILTER_VALIDATE_BOOL;
 class PhpIni
 {
     public function __construct(private readonly PhpRuntime $runtime = new PhpRuntime()) {}
+
+    /**
+     * The path of the configuration file, or null when none was loaded.
+     */
+    public function file(): ?string
+    {
+        return php_ini_loaded_file() ?: null;
+    }
 
     /**
      * The value of the setting, or an empty string when it has none.

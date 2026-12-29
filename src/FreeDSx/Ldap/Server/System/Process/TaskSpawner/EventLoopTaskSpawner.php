@@ -42,6 +42,11 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
      */
     private array $endings = [];
 
+    /**
+     * @var list<Closure(): void>
+     */
+    private array $loopEndings = [];
+
     public function __construct(
         private readonly EventLoop $loop,
         private readonly EventLogger $events = new EventLogger(null),
@@ -61,7 +66,23 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
      */
     public function runLoop(Closure $first): void
     {
-        $this->loop->run(fn() => $this->run($first));
+        try {
+            $this->loop->run(fn() => $this->run($first));
+        } finally {
+            foreach ($this->loopEndings as $ending) {
+                $ending();
+            }
+        }
+    }
+
+    /**
+     * Runs something each time the loop has ended, whether or not a task failed.
+     *
+     * @param Closure(): void $ending
+     */
+    public function onLoopEnd(Closure $ending): void
+    {
+        $this->loopEndings[] = $ending;
     }
 
     /**

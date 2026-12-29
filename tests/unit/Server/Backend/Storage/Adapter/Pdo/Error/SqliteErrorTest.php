@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\DriverErrorInfo;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\SqliteError;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 
@@ -63,6 +64,16 @@ final class SqliteErrorTest extends TestCase
     {
         self::assertTrue($this->errorWithDriverCode(10)->isConnectionLost());
         self::assertTrue($this->errorWithDriverCode(14)->isConnectionLost());
+    }
+
+    public function test_the_loss_of_a_process_that_runs_the_statements_is_a_lost_connection(): void
+    {
+        $error = new SqliteError(DriverErrorInfo::of(new QueryException(
+            'The process has ended.',
+            [QueryException::CONNECTION_FAILED],
+        )));
+
+        self::assertTrue($error->isConnectionLost());
     }
 
     public function test_a_busy_database_is_not_a_lost_connection(): void

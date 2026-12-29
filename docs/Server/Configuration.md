@@ -258,7 +258,8 @@ RunnerConfig::forSwoole()->setMemoryLimit(2_147_483_648);
 
 * **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit. It limits PHP's own
   memory, and connections hold more outside of it.
-* **Fiber:** the same, with all of it given to the one process.
+* **Fiber:** the same for its one process, with a quarter kept for the [query workers](#setmaxqueryworkers) that MySQL
+  storage uses.
 * **PCNTL:** the server accepts only as many connections as fit, even when
   [setMaxConnections](#setmaxconnections) is higher. At the defaults, 2 GiB fits about 115, or about 170 with opcache
   turned on (`opcache.enable_cli=1`).
@@ -284,6 +285,19 @@ On Windows every connection takes its whole stack at once, and a smaller size le
 
 **Default**: `262144` (256 KiB)
 
+#### setMaxQueryWorkers
+
+The most processes that read from MySQL at the same time. Only the Fiber runner uses them, to serve other clients while a
+query runs. They start when needed. A query waits when all of them are busy.
+
+```php
+RunnerConfig::forFiber()->setMaxQueryWorkers(16);
+```
+
+Writes run on up to 4 more. A reload does not change either number.
+
+**Default**: `8`
+
 ### Choosing a runner
 
 |                                     | PCNTL                                              | Swoole                                                               | Fiber                                              |
@@ -299,8 +313,8 @@ On Windows every connection takes its whole stack at once, and a smaller size le
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
 or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries. On
-the Fiber runner every query to SQLite or MySQL counts as one too, since other clients wait until it returns (except for
-a long sorted search on SQLite).
+the Fiber runner every query to SQLite counts as one too, since other clients wait until it returns (except for a long
+sorted search).
 
 Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or bcrypt, or when a steady response time
 for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,

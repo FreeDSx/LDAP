@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Container\Contributor;
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -125,8 +126,26 @@ final class DirectoryListenerContributorTest extends TestCase
         );
     }
 
-    private function contributing(ServedSettings $settings): DirectoryListenerContributor
+    public function test_each_client_holds_only_its_socket_when_query_workers_hold_the_storage_connections(): void
     {
+        $subject = $this->contributing(
+            new ServedSettings(access: $this->access),
+            new WorkerLimits(
+                8,
+                4,
+            ),
+        );
+
+        self::assertSame(
+            1,
+            $subject->descriptorsPerClient(),
+        );
+    }
+
+    private function contributing(
+        ServedSettings $settings,
+        WorkerLimits $queryWorkers = new WorkerLimits(),
+    ): DirectoryListenerContributor {
         return new DirectoryListenerContributor(
             new NonResettable(),
             [],
@@ -135,6 +154,7 @@ final class DirectoryListenerContributorTest extends TestCase
             $this->accessControlReloader,
             $this->checks,
             $this->directorySettings,
+            $queryWorkers,
         );
     }
 }

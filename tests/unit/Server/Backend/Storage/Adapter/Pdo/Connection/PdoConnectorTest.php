@@ -15,8 +15,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionExcept
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -120,10 +121,11 @@ final class PdoConnectorTest extends TestCase
     {
         return new PdoConnector(
             $config,
-            new PdoSessionStatements($config),
+            ConnectionSettings::of($config),
             $this->schema,
             $this->errors,
             new SqliteHeapReading(),
+            new PhpRuntime(),
         );
     }
 }

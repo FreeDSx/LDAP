@@ -188,4 +188,22 @@ final class RunnerConfigTest extends TestCase
 
         $this->subject->setFiberStackSize(131_071);
     }
+
+    public function test_it_reads_with_several_query_workers_unless_told_otherwise(): void
+    {
+        self::assertSame(
+            [8, 1],
+            [
+                $this->subject->getMaxQueryWorkers(),
+                $this->subject->setMaxQueryWorkers(1)->getMaxQueryWorkers(),
+            ],
+        );
+    }
+
+    public function test_it_rejects_having_no_query_worker(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->setMaxQueryWorkers(0);
+    }
 }

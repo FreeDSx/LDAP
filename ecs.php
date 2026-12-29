@@ -11,6 +11,7 @@ use Symplify\EasyCodingStandard\Config\ECSConfig;
 
 return ECSConfig::configure()
     ->withPaths([
+        __DIR__ . '/resources/scripts',
         __DIR__ . '/src',
         __DIR__ . '/tests',
     ])

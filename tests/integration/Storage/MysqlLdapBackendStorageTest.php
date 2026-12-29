@@ -13,22 +13,25 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
-use PDO;
-use PDOException;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\ConnectionLossTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 /**
  * Re-runs the backend storage suite against real MySQL. Gated on MYSQL_DSN.
  */
-final class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
+class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
 {
     use ConnectionLossTestsTrait;
     use LinkedReferenceTestsTrait;
 
+    private static ?ThrowawayMysqlDatabase $database = null;
+
     public static function setUpBeforeClass(): void
     {
-        if (!self::isMysqlAvailable()) {
+        self::$database = ThrowawayMysqlDatabase::create();
+
+        if (self::$database === null) {
             return;
         }
 
@@ -42,11 +45,14 @@ final class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
     public static function tearDownAfterClass(): void
     {
         static::tearDownSharedServer();
+
+        self::$database?->drop();
+        self::$database = null;
     }
 
     public function setUp(): void
     {
-        if (!self::isMysqlAvailable()) {
+        if (self::$database === null) {
             self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
         }
 
@@ -58,35 +64,15 @@ final class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
      */
     protected static function storageExtraArgs(): array
     {
-        return [...parent::storageExtraArgs(), '--storage=mysql'];
+        return [
+            ...parent::storageExtraArgs(),
+            '--storage=mysql',
+            '--mysql-dsn=' . self::databaseDsn(),
+        ];
     }
 
-    private static function isMysqlAvailable(): bool
+    protected static function databaseDsn(): string
     {
-        if (!extension_loaded('pdo_mysql')) {
-            return false;
-        }
-
-        $dsn = getenv('MYSQL_DSN');
-
-        if ($dsn === false || $dsn === '') {
-            return false;
-        }
-
-        try {
-            new PDO(
-                $dsn,
-                getenv('MYSQL_USER') ?: 'root',
-                getenv('MYSQL_PASSWORD') ?: 'root',
-                [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_TIMEOUT => 2,
-                ],
-            );
-        } catch (PDOException) {
-            return false;
-        }
-
-        return true;
+        return (string) self::$database?->dsn();
     }
 }

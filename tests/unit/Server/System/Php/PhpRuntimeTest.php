@@ -16,6 +16,8 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\System\Php;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PHPUnit\Framework\TestCase;
 
+use function class_exists;
+
 final class PhpRuntimeTest extends TestCase
 {
     private PhpRuntime $subject;
@@ -60,6 +62,14 @@ final class PhpRuntimeTest extends TestCase
         self::assertSame(
             DIRECTORY_SEPARATOR === '\\',
             $this->subject->receivesConsoleEvents(),
+        );
+    }
+
+    public function test_it_tells_whether_pdo_has_a_class_for_each_driver(): void
+    {
+        self::assertSame(
+            class_exists('Pdo\Sqlite'),
+            $this->subject->hasPdoDriverClasses(),
         );
     }
 }
