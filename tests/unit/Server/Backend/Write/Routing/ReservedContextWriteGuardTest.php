@@ -102,6 +102,7 @@ final class ReservedContextWriteGuardTest extends TestCase
     {
         yield 'a password policy' => [self::POLICY_DN];
         yield 'an access rule' => ['cn=a rule,' . ConfigDn::Access->value];
+        yield 'a search limit rule' => ['cn=a rule,' . ConfigDn::Limits->value];
     }
 
     #[DataProvider('reservedWriteProvider')]
@@ -141,7 +142,7 @@ final class ReservedContextWriteGuardTest extends TestCase
             new DeleteRequest('CN = Config'),
         ];
         yield 'add beneath a section the directory owns' => [
-            new AddRequest(Entry::create('cn=extra,' . ConfigDn::Limits->value)),
+            new AddRequest(Entry::create('cn=extra,' . ConfigDn::Password->value)),
         ];
         yield 'delete a section the directory owns' => [
             new DeleteRequest(ConfigDn::Limits->value),

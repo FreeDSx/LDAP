@@ -20,10 +20,9 @@ use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\SearchCapAttributes;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
-
-use function array_keys;
 
 /**
  * The search and entry limits held in a cn=shared entry, where an absent one takes its default.
@@ -35,20 +34,6 @@ use function array_keys;
 readonly class LimitsSection implements ConfigSectionInterface
 {
     private const OBJECT_CLASS = 'freeDSxLimits';
-
-    /**
-     * Each search cap's attribute, mapped to the search limits setting it holds.
-     */
-    private const SEARCH_CAPS = [
-        'freeDSxLimitSize' => 'maxSearchSize',
-        'freeDSxLimitTime' => 'maxSearchTimeLimit',
-        'freeDSxLimitPageSize' => 'maxSearchPageSize',
-        'freeDSxLimitLookthrough' => 'maxSearchLookthrough',
-        'freeDSxLimitPagedLookthrough' => 'maxSearchPagedLookthrough',
-        'freeDSxLimitVlvLookthrough' => 'maxSearchVlvLookthrough',
-        'freeDSxLimitPagingSessions' => 'maxPagingSessions',
-        'freeDSxLimitLinkedValues' => 'maxLinkedValues',
-    ];
 
     private const ATTRIBUTE_VALUES = 'freeDSxLimitAttributeValues';
 
@@ -74,7 +59,7 @@ readonly class LimitsSection implements ConfigSectionInterface
     public function settings(): array
     {
         return [
-            ...array_keys(self::SEARCH_CAPS),
+            ...SearchCapAttributes::names(),
             self::ATTRIBUTE_VALUES,
             self::VALUE_BYTES,
             self::ENTRY_BYTES,
@@ -97,7 +82,7 @@ readonly class LimitsSection implements ConfigSectionInterface
                     self::OBJECT_CLASS,
                 ],
                 'cn' => ['limits'],
-                ...self::searchCapsOf($settings->searchLimits),
+                ...SearchCapAttributes::of($settings->searchLimits->toSearchLimits()),
                 self::ATTRIBUTE_VALUES => [(string) $settings->entryLimits->getMaxAttributeValues()],
                 self::VALUE_BYTES => [(string) $settings->entryLimits->getMaxValueBytes()],
                 self::ENTRY_BYTES => [(string) $settings->entryLimits->getMaxEntryBytes()],
@@ -120,19 +105,8 @@ readonly class LimitsSection implements ConfigSectionInterface
      */
     public function searchLimitsOf(Entry $entry): SearchLimitSettings
     {
-        $caps = [];
-        $values = new SettingValues($entry);
-
-        foreach (self::SEARCH_CAPS as $attribute => $setting) {
-            $cap = $values->nonNegativeInteger($attribute);
-
-            if ($cap !== null) {
-                $caps[$setting] = $cap;
-            }
-        }
-
         // A cap the entry does not hold is left out, and takes its default.
-        return new SearchLimitSettings(...$caps);
+        return new SearchLimitSettings(...SearchCapAttributes::read(new SettingValues($entry)));
     }
 
     /**
@@ -163,31 +137,5 @@ readonly class LimitsSection implements ConfigSectionInterface
     {
         $this->searchLimitsOf($entry);
         $this->entryLimitsOf($entry);
-    }
-
-    /**
-     * @return array<key-of<self::SEARCH_CAPS>, array{string}> Without a cap left to its default bound.
-     */
-    private static function searchCapsOf(SearchLimitSettings $limits): array
-    {
-        $caps = [
-            'freeDSxLimitSize' => $limits->getMaxSearchSize(),
-            'freeDSxLimitTime' => $limits->getMaxSearchTimeLimit(),
-            'freeDSxLimitPageSize' => $limits->getMaxSearchPageSize(),
-            'freeDSxLimitLookthrough' => $limits->getMaxSearchLookthrough(),
-            'freeDSxLimitPagedLookthrough' => $limits->getMaxSearchPagedLookthrough(),
-            'freeDSxLimitVlvLookthrough' => $limits->getMaxSearchVlvLookthrough(),
-            'freeDSxLimitPagingSessions' => $limits->getMaxPagingSessions(),
-            'freeDSxLimitLinkedValues' => $limits->getMaxLinkedValues(),
-        ];
-        $attributes = [];
-
-        foreach ($caps as $attribute => $cap) {
-            if ($cap !== null) {
-                $attributes[$attribute] = [(string) $cap];
-            }
-        }
-
-        return $attributes;
     }
 }

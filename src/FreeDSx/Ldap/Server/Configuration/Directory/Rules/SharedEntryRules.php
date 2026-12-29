@@ -17,11 +17,12 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyRegistrations;
 
 /**
- * What the manager may write to the entries of cn=shared that come and go: nodes, password policies and access rules.
+ * What the manager may write to the entries of cn=shared that come and go: nodes, password policies and rules.
  *
  * @internal
  *
@@ -33,10 +34,11 @@ readonly class SharedEntryRules
         private NodeRegistrations $nodes = new NodeRegistrations(),
         private PolicyRegistrations $policies = new PolicyRegistrations(),
         private AccessRuleRegistrations $accessRules = new AccessRuleRegistrations(),
+        private LimitRuleRegistrations $limitRules = new LimitRuleRegistrations(),
     ) {}
 
     /**
-     * Whether the request writes a node, a password policy or an access rule.
+     * Whether the request writes a node, a password policy or a rule.
      *
      * @throws OperationException when it would write one in a way that is never allowed
      */
@@ -44,11 +46,12 @@ readonly class SharedEntryRules
     {
         return $this->nodes->permits($request)
             || $this->policies->permits($request)
-            || $this->accessRules->permits($request);
+            || $this->accessRules->permits($request)
+            || $this->limitRules->permits($request);
     }
 
     /**
-     * Refuses an entry stored as a node, a password policy or an access rule that the server could not use.
+     * Refuses an entry stored as a node, a password policy or a rule that the server could not use.
      *
      * @throws OperationException
      */
@@ -57,5 +60,6 @@ readonly class SharedEntryRules
         $this->nodes->assertValid($entry);
         $this->policies->assertValid($entry);
         $this->accessRules->assertValid($entry);
+        $this->limitRules->assertValid($entry);
     }
 }

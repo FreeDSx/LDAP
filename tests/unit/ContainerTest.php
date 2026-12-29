@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\StoredPasswordGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
+use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -62,7 +63,9 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Container;
@@ -215,8 +218,6 @@ use FreeDSx\Ldap\Server\System\Resources\OpenFileLimit;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
@@ -427,14 +428,7 @@ class ContainerTest extends TestCase
     #[DataProvider('otherUserSpellingProvider')]
     public function test_a_search_limit_rule_naming_its_subject_a_type_another_way_applies(string $dn): void
     {
-        $container = Container::forServer(
-            TestServerOptions::defaults()->setSearchLimitRules((new SearchLimitRules())->withRules(
-                SearchLimitRule::for(
-                    Subject::dn($dn),
-                    new SearchLimits(maxSearchSize: 3),
-                ),
-            )),
-        );
+        $container = self::containerLimiting(RuleSubject::user($dn));
 
         self::assertSame(
             3,
@@ -455,14 +449,7 @@ class ContainerTest extends TestCase
 
     public function test_a_search_limit_rule_for_the_administrators_follows_the_policy_in_force(): void
     {
-        $container = Container::forServer(
-            TestServerOptions::defaults()->setSearchLimitRules((new SearchLimitRules())->withRules(
-                SearchLimitRule::for(
-                    Subject::administrators(),
-                    new SearchLimits(maxSearchSize: 3),
-                ),
-            )),
-        );
+        $container = self::containerLimiting(RuleSubject::administrators());
         $resolver = $container->get(SearchLimitResolver::class);
         $user = BindToken::fromDn('cn=user,dc=foo,dc=bar');
         $before = $resolver->resolve($user)->maxSearchSize();
@@ -478,6 +465,23 @@ class ContainerTest extends TestCase
         self::assertSame(
             3,
             $resolver->resolve($user)->maxSearchSize(),
+        );
+    }
+
+    public function test_a_search_limit_rule_applies_to_each_of_its_subjects(): void
+    {
+        $resolver = self::containerLimiting(
+            RuleSubject::anonymous(),
+            RuleSubject::user('cn=user,dc=foo,dc=bar'),
+        )->get(SearchLimitResolver::class);
+
+        self::assertSame(
+            [3, 3, 1000],
+            [
+                $resolver->resolve(new AnonToken())->maxSearchSize(),
+                $resolver->resolve(BindToken::fromDn('cn=user,dc=foo,dc=bar'))->maxSearchSize(),
+                $resolver->resolve(BindToken::fromDn('cn=other,dc=foo,dc=bar'))->maxSearchSize(),
+            ],
         );
     }
 
@@ -2542,6 +2546,24 @@ class ContainerTest extends TestCase
                 ),
             ],
         );
+    }
+
+    /**
+     * Returns no more than three entries to each of the subjects.
+     */
+    private static function containerLimiting(RuleSubject ...$subjects): Container
+    {
+        $options = TestServerOptions::defaults();
+        $options->getInitialSettings()
+            ->setSearchLimits(new SearchLimitSettings(rules: [
+                SearchLimitRule::for(
+                    'three',
+                    order: 10,
+                    limits: new SearchLimits(maxSearchSize: 3),
+                )->to(...$subjects),
+            ]));
+
+        return Container::forServer($options);
     }
 
     /**

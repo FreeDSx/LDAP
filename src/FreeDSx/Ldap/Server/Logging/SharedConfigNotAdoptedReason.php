@@ -31,7 +31,7 @@ enum SharedConfigNotAdoptedReason: string
     case Missing = 'missing';
 
     /**
-     * The section or access rule holds something this server does not accept.
+     * The section or rule holds something this server does not accept.
      */
     case Invalid = 'invalid';
 

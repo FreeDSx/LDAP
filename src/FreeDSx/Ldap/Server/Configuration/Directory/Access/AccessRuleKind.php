@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
+use FreeDSx\Ldap\Exception\UnreadableRuleException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleKindInterface;
 
@@ -45,7 +45,7 @@ readonly class AccessRuleKind implements RuleKindInterface
     }
 
     /**
-     * @throws UnreadableAccessRuleException when a rule that may be a deny cannot be read
+     * @throws UnreadableRuleException when a rule that may be a deny cannot be read
      */
     public function hasStored(): bool
     {
@@ -53,7 +53,7 @@ readonly class AccessRuleKind implements RuleKindInterface
     }
 
     /**
-     * @throws UnreadableAccessRuleException when a rule that may be a deny cannot be read
+     * @throws UnreadableRuleException when a rule that may be a deny cannot be read
      */
     public function stored(): array
     {

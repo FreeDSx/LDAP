@@ -110,6 +110,7 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | `ldap.authz.denied.control`      | notice | ACL denies a privileged control, naming it and the entry it was checked against, with what became of the request in `reason` |
 | `ldap.control.critical.rejected` | notice | Client sent a critical control the server doesn't support or won't apply |
 | `server.config.access_rule_changed` | info | A [stored access rule](Configuration.md#stored-access-rules) was added, changed, or deleted |
+| `server.config.limit_rule_changed` | info | A [stored search limit rule](Configuration.md#stored-search-limit-rules) was added, changed, or deleted |
 | `ldap.schema.violation`          | notice | Add/Modify violates the schema (rejected, or allowed under Lenient mode / the Relax control) |
 | `ldap.paging.session_evicted`    | notice | A connection hit [maxPagingSessions](Configuration.md#maxpagingsessions), so its least recently started paged search was discarded |
 | `ldap.operation.refused`         | notice | A request was refused before it was processed (*off by default*) |
@@ -261,7 +262,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.replica.rotation_failed`          | warning | A replica asked to change its own password could not, or got no answer; it is tried again after five minutes while still asked |
 | `ldap.sync.entry_skipped`                 | warning | An entry was left out of a content synchronization: by a provider for an unusable entryUUID, or by a replica for a DN not encoded as UTF-8 |
 | `ldap.sync.history_diverged`              | warning | A provider sent a sync consumer a full refresh because the consumer had read changes the provider no longer has, such as after a restore from a copy of its database |
-| `server.config.not_adopted`               | warning | A server could not adopt the shared configuration, or the section or access rule of it in `dn`, and why in `reason` |
+| `server.config.not_adopted`               | warning | A server could not adopt the shared configuration, or the section or rule of it in `dn`, and why in `reason` |
 | `server.config.node_taken_over`           | warning | At startup, a provider took over a read-only node registered under its id and dropped that node's password; the entry is in `dn` |
 | `server.config.node_refused`              | notice  | A node's bind was refused or its session ended, the entry in `dn` and why in `reason` |
 | `server.config.credential_policy_refused` | notice  | A read-only node's [credential policy](Replication.md#credential-policy) refused an account, the account in `dn` and why in `reason` |

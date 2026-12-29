@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Search\Result\EntryResult;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -64,6 +65,7 @@ final class SharedConfigReloadTriggerTest extends TestCase
             new ConfigSections([
                 new LimitsSection(),
                 new PasswordSection(),
+                new AccessSection(),
             ]),
             $this->reloads,
             $this->state,
@@ -92,12 +94,13 @@ final class SharedConfigReloadTriggerTest extends TestCase
         );
     }
 
-    public function test_a_persisted_add_of_an_access_rule_reloads(): void
+    #[DataProvider('ruleProvider')]
+    public function test_a_persisted_add_of_a_rule_reloads(string $rule): void
     {
         $this->subject->apply(
             self::syncResult(
                 SyncStateControl::STATE_ADD,
-                'cn=a rule,' . ConfigDn::Access->value,
+                $rule,
             ),
             self::persistSession(),
         );
@@ -106,6 +109,15 @@ final class SharedConfigReloadTriggerTest extends TestCase
             1,
             $this->reloads->requests,
         );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function ruleProvider(): iterable
+    {
+        yield 'an access rule' => ['cn=a rule,' . ConfigDn::Access->value];
+        yield 'a search limit rule' => ['cn=a rule,' . ConfigDn::Limits->value];
     }
 
     public function test_a_persisted_change_to_a_node_does_not_reload(): void

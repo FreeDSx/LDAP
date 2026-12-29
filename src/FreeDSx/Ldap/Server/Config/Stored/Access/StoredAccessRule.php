@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Config\Stored\Access;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleIdentity;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjects;
@@ -48,15 +49,16 @@ readonly class StoredAccessRule
         public AccessScope|PresetScope $scope,
         public ?string $description = null,
     ) {
-        if ($order < 0) {
-            throw new InvalidArgumentException('The order of a rule must be zero or more.');
-        }
+        RuleIdentity::assertUsable(
+            $name,
+            $order,
+        );
+        RuleSubjects::assertUsable($subjects);
+        $this->assertNameNotReserved();
+
         if ($scope instanceof PresetScope && !$this->isAllow()) {
             throw new InvalidArgumentException('A rule can only allow a preset.');
         }
-
-        $this->assertName();
-        RuleSubjects::assertUsable($subjects);
 
         foreach ($scope->grants() as $grant) {
             foreach ($grant->rights as $right) {
@@ -94,11 +96,8 @@ readonly class StoredAccessRule
     /**
      * @throws InvalidArgumentException
      */
-    private function assertName(): void
+    private function assertNameNotReserved(): void
     {
-        if ($this->name === '') {
-            throw new InvalidArgumentException('A rule must have a name.');
-        }
         if (str_starts_with(strtolower($this->name), BuiltInRule::PREFIX)) {
             throw new InvalidArgumentException(sprintf(
                 'The name of a rule cannot start with "%s".',

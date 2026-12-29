@@ -91,4 +91,27 @@ final class RuleNameTest extends TestCase
             ['a rule'],
         ];
     }
+
+    public function test_names_that_are_stored_apart_are_distinct(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        RuleName::assertDistinct(
+            ConfigDn::Limits,
+            'hr sync',
+            'guests',
+        );
+    }
+
+    public function test_names_that_differ_only_in_case_are_not_distinct(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('a name of its own');
+
+        RuleName::assertDistinct(
+            ConfigDn::Limits,
+            'hr sync',
+            'HR Sync',
+        );
+    }
 }

@@ -7,14 +7,14 @@ namespace Tests\Support\FreeDSx\Ldap;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -193,15 +193,15 @@ class LdapAclCommand extends Command
                 ->setAccess(new AccessSettings(
                     administratorGroups: ['cn=admins,dc=foo,dc=bar'],
                     rules: AclSeedRules::rules(),
-                )),
-        ))
-            ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL))
-            ->setSearchLimitRules((new SearchLimitRules())->withRules(
-                SearchLimitRule::for(
-                    Subject::dn('commonName=limited,dc=foo,dc=bar'),
-                    new SearchLimits(maxSearchSize: 1),
-                ),
-            ));
+                ))
+                ->setSearchLimits(new SearchLimitSettings(rules: [
+                    SearchLimitRule::for(
+                        'limited',
+                        order: 10,
+                        limits: new SearchLimits(maxSearchSize: 1),
+                    )->to(RuleSubject::user('commonName=limited,dc=foo,dc=bar')),
+                ])),
+        ))->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
 
         (new RunnerOptionGroup())->apply(
             $input,

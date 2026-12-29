@@ -19,22 +19,12 @@ use FreeDSx\Ldap\Server\SearchLimits;
 /**
  * Pairs a subject with the search limits applied to identities it matches.
  *
- * @api
+ * @internal
  */
-final readonly class SearchLimitRule
+readonly class SubjectLimits
 {
     public function __construct(
         public SubjectMatcherInterface $subject,
         public SearchLimits $limits,
     ) {}
-
-    public static function for(
-        SubjectMatcherInterface $subject,
-        SearchLimits $limits,
-    ): self {
-        return new self(
-            $subject,
-            $limits,
-        );
-    }
 }

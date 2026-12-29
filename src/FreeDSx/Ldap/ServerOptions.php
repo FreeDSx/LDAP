@@ -30,7 +30,6 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 
 /**
  * @api
@@ -50,8 +49,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     private ?BindNameResolverInterface $identityResolver = null;
 
     private ?ExternalCredentialMapperInterface $externalCredentialMapper = null;
-
-    private ?SearchLimitRules $searchLimitRules = null;
 
     private ?ChangeJournalConfig $changeJournalConfig = null;
 
@@ -271,21 +268,6 @@ final class ServerOptions implements ServerListenerOptionsInterface
     public function isReadOnly(): bool
     {
         return $this->getConsumerConfig() !== null;
-    }
-
-    /**
-     * Per-identity rules, evaluated in order, that override the server-wide search limits for the identities they match.
-     */
-    public function getSearchLimitRules(): SearchLimitRules
-    {
-        return $this->searchLimitRules ??= new SearchLimitRules();
-    }
-
-    public function setSearchLimitRules(SearchLimitRules $searchLimitRules): self
-    {
-        $this->searchLimitRules = $searchLimitRules;
-
-        return $this;
     }
 
     public function getInitialSettings(): InitialSettings

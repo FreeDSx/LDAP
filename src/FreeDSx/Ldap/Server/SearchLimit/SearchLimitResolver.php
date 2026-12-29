@@ -24,14 +24,17 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
  */
 final class SearchLimitResolver implements SearchLimitResolverInterface, BackendAwareInterface
 {
+    /**
+     * @param list<SubjectLimits> $rules
+     */
     public function __construct(
-        private readonly SearchLimitRules $rules,
+        private readonly array $rules,
         private readonly SearchLimits $default,
     ) {}
 
     public function setBackend(ReadBackendInterface $backend): void
     {
-        foreach ($this->rules->rules as $rule) {
+        foreach ($this->rules as $rule) {
             if ($rule->subject instanceof BackendAwareInterface) {
                 $rule->subject->setBackend($backend);
             }
@@ -40,7 +43,7 @@ final class SearchLimitResolver implements SearchLimitResolverInterface, Backend
 
     public function resolve(TokenInterface $token): SearchLimits
     {
-        foreach ($this->rules->rules as $rule) {
+        foreach ($this->rules as $rule) {
             if (!$this->applies($rule, $token)) {
                 continue;
             }
@@ -56,7 +59,7 @@ final class SearchLimitResolver implements SearchLimitResolverInterface, Backend
      * A subject that cannot be decided never matches, as failing instead would refuse every request of every identity.
      */
     private function applies(
-        SearchLimitRule $rule,
+        SubjectLimits $rule,
         TokenInterface $token,
     ): bool {
         try {

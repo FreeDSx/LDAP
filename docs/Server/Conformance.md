@@ -55,7 +55,7 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 | `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
 | `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 62        |
 | `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
-| `1.3.6.1.4.1.66207.1.4`   | Object classes      | 13        |
+| `1.3.6.1.4.1.66207.1.4`   | Object classes      | 14        |
 
 ## Assigned OIDs
 
@@ -91,6 +91,7 @@ See [Stored Search Limits](Configuration.md#stored-search-limits) and
 | OID                        | Name                           | Purpose                                               |
 |----------------------------|--------------------------------|-------------------------------------------------------|
 | `1.3.6.1.4.1.66207.1.4.3`  | `freeDSxLimits`                | The entry holding the stored limits.                  |
+| `1.3.6.1.4.1.66207.1.4.14` | `freeDSxLimitRule`             | The entry holding a [search limit rule](Configuration.md#stored-search-limit-rules). |
 | `1.3.6.1.4.1.66207.1.2.5`  | `freeDSxLimitSize`             | The search size limit.                                |
 | `1.3.6.1.4.1.66207.1.2.6`  | `freeDSxLimitTime`             | The search time limit.                                |
 | `1.3.6.1.4.1.66207.1.2.7`  | `freeDSxLimitPageSize`         | The paged-search page size limit.                     |

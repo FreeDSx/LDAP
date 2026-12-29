@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 
+use function array_map;
+use function array_unique;
 use function count;
 use function strtolower;
 
@@ -55,5 +57,25 @@ readonly class RuleName
         }
 
         throw new InvalidArgumentException('A rule must have one name, the "cn" in its DN.');
+    }
+
+    /**
+     * @throws InvalidArgumentException when two of the names would be stored in the same entry
+     */
+    public static function assertDistinct(
+        ConfigDn $container,
+        string ...$names,
+    ): void {
+        $entries = array_map(
+            static fn(string $name): string => self::toDn(
+                $name,
+                $container,
+            )->normalizedString(),
+            $names,
+        );
+
+        if (count(array_unique($entries)) !== count($entries)) {
+            throw new InvalidArgumentException('Each rule must have a name of its own.');
+        }
     }
 }

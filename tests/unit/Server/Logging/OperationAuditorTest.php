@@ -46,6 +46,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 
 final class OperationAuditorTest extends TestCase
 {
@@ -164,17 +165,20 @@ final class OperationAuditorTest extends TestCase
         ];
     }
 
-    #[DataProvider('accessRuleWriteProvider')]
-    public function test_a_change_to_an_access_rule_is_logged_by_default_with_its_name(
+    #[DataProvider('ruleWriteProvider')]
+    public function test_a_change_to_a_rule_is_logged_by_default_with_its_name(
+        ServerEvent $event,
         RequestInterface $request,
         string $operation,
+        string $dn,
     ): void {
         $subject = new OperationAuditor(new EventLogger(
             $this->recordingLogger,
             EventLogPolicy::default(),
         ));
 
-        $subject->recordAccessRuleChange(
+        $subject->recordRuleChange(
+            $event,
             'Hide HR',
             self::wrap($request),
             $this->token,
@@ -183,10 +187,10 @@ final class OperationAuditorTest extends TestCase
         $context = $this->onlyRecord()['context'];
         self::assertSame(
             [
-                ServerEvent::AccessRuleChanged->value,
+                $event->value,
                 'Hide HR',
                 $operation,
-                [EventContext::DN => AccessRuleFixture::dn('Hide HR')],
+                [EventContext::DN => $dn],
             ],
             [
                 $context[EventContext::EVENT],
@@ -198,15 +202,18 @@ final class OperationAuditorTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{RequestInterface, string}>
+     * @return iterable<string, array{ServerEvent, RequestInterface, string, string}>
      */
-    public static function accessRuleWriteProvider(): iterable
+    public static function ruleWriteProvider(): iterable
     {
-        yield 'an add' => [
+        yield 'an access rule added' => [
+            ServerEvent::AccessRuleChanged,
             new AddRequest(AccessRuleFixture::deny('Hide HR')),
             'add',
+            AccessRuleFixture::dn('Hide HR'),
         ];
-        yield 'a modify' => [
+        yield 'an access rule modified' => [
+            ServerEvent::AccessRuleChanged,
             new ModifyRequest(
                 AccessRuleFixture::dn('Hide HR'),
                 Change::replace(
@@ -215,10 +222,19 @@ final class OperationAuditorTest extends TestCase
                 ),
             ),
             'modify',
+            AccessRuleFixture::dn('Hide HR'),
         ];
-        yield 'a delete' => [
+        yield 'an access rule deleted' => [
+            ServerEvent::AccessRuleChanged,
             new DeleteRequest(AccessRuleFixture::dn('Hide HR')),
             'delete',
+            AccessRuleFixture::dn('Hide HR'),
+        ];
+        yield 'a search limit rule deleted' => [
+            ServerEvent::LimitRuleChanged,
+            new DeleteRequest(LimitRuleFixture::dn('Hide HR')),
+            'delete',
+            LimitRuleFixture::dn('Hide HR'),
         ];
     }
 

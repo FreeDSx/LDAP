@@ -29,9 +29,6 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
@@ -40,7 +37,6 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -346,29 +342,6 @@ final class ServerOptionsTest extends TestCase
         self::assertSame(
             $callback,
             $this->subject->getOnServerReady(),
-        );
-    }
-
-    public function test_no_identity_has_search_limits_of_its_own_by_default(): void
-    {
-        self::assertSame(
-            [],
-            $this->subject->getSearchLimitRules()->rules,
-        );
-    }
-
-    public function test_the_search_limit_rules_are_round_tripped(): void
-    {
-        $rules = (new SearchLimitRules())->withRules(SearchLimitRule::for(
-            Subject::authenticated(),
-            new SearchLimits(maxSearchSize: 500),
-        ));
-
-        $this->subject->setSearchLimitRules($rules);
-
-        self::assertSame(
-            $rules,
-            $this->subject->getSearchLimitRules(),
         );
     }
 

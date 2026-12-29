@@ -14,19 +14,29 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
 use FreeDSx\Ldap\Server\SearchLimits;
 
-use function sprintf;
+use function array_map;
+use function usort;
 
 /**
- * The server-wide caps on searches, each one left out keeping its default.
+ * The server-wide caps on searches, each one left out keeping its default, and the rules that override them.
  *
  * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class SearchLimitSettings
+final class SearchLimitSettings
 {
+    /**
+     * @var list<StoredSearchLimitRule>
+     */
+    private array $rules;
+
     /**
      * @param non-negative-int $maxSearchSize
      * @param non-negative-int $maxSearchTimeLimit
@@ -36,38 +46,35 @@ final readonly class SearchLimitSettings
      * @param non-negative-int $maxSearchVlvLookthrough
      * @param non-negative-int $maxPagingSessions
      * @param non-negative-int|null $maxLinkedValues
+     * @param list<SearchLimitRule> $rules
      *
-     * @throws InvalidArgumentException when a cap is negative
+     * @throws InvalidArgumentException when a cap is negative, or a rule is unusable or shares a name
      */
     public function __construct(
-        private int $maxSearchSize = 1000,
-        private int $maxSearchTimeLimit = 120,
-        private int $maxSearchPageSize = 1000,
-        private int $maxSearchLookthrough = 5000,
-        private int $maxSearchPagedLookthrough = 0,
-        private int $maxSearchVlvLookthrough = 0,
-        private int $maxPagingSessions = 25,
-        private ?int $maxLinkedValues = null,
+        private readonly int $maxSearchSize = 1000,
+        private readonly int $maxSearchTimeLimit = 120,
+        private readonly int $maxSearchPageSize = 1000,
+        private readonly int $maxSearchLookthrough = 5000,
+        private readonly int $maxSearchPagedLookthrough = 0,
+        private readonly int $maxSearchVlvLookthrough = 0,
+        private readonly int $maxPagingSessions = 25,
+        private readonly ?int $maxLinkedValues = null,
+        array $rules = [],
     ) {
-        $caps = [
-            'maxSearchSize' => $maxSearchSize,
-            'maxSearchTimeLimit' => $maxSearchTimeLimit,
-            'maxSearchPageSize' => $maxSearchPageSize,
-            'maxSearchLookthrough' => $maxSearchLookthrough,
-            'maxSearchPagedLookthrough' => $maxSearchPagedLookthrough,
-            'maxSearchVlvLookthrough' => $maxSearchVlvLookthrough,
-            'maxPagingSessions' => $maxPagingSessions,
-            'maxLinkedValues' => $maxLinkedValues,
-        ];
+        $this->toSearchLimits()
+            ->assertNotNegative();
 
-        foreach ($caps as $limit => $value) {
-            if ($value !== null && $value < 0) {
-                throw new InvalidArgumentException(sprintf(
-                    'The search limit "%s" cannot be negative.',
-                    $limit,
-                ));
-            }
-        }
+        $this->rules = self::inOrder(...array_map(
+            static fn(SearchLimitRule $rule): StoredSearchLimitRule => $rule->toStored(),
+            $rules,
+        ));
+        RuleName::assertDistinct(
+            ConfigDn::Limits,
+            ...array_map(
+                static fn(StoredSearchLimitRule $rule): string => $rule->name,
+                $this->rules,
+            ),
+        );
     }
 
     /**
@@ -151,6 +158,31 @@ final readonly class SearchLimitSettings
     }
 
     /**
+     * The rules in the order they are evaluated.
+     *
+     * @internal
+     *
+     * @return list<StoredSearchLimitRule>
+     */
+    public function getRules(): array
+    {
+        return $this->rules;
+    }
+
+    /**
+     * The same caps with the rules the directory stores.
+     *
+     * @internal
+     */
+    public function withRules(StoredSearchLimitRule ...$rules): self
+    {
+        $settings = clone $this;
+        $settings->rules = self::inOrder(...$rules);
+
+        return $settings;
+    }
+
+    /**
      * The caps as the search path applies them, before any per-identity rule overrides them.
      */
     public function toSearchLimits(): SearchLimits
@@ -165,5 +197,18 @@ final readonly class SearchLimitSettings
             maxLinkedValues: $this->maxLinkedValues,
             maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough,
         );
+    }
+
+    /**
+     * @return list<StoredSearchLimitRule>
+     */
+    private static function inOrder(StoredSearchLimitRule ...$rules): array
+    {
+        usort(
+            $rules,
+            StoredSearchLimitRule::compare(...),
+        );
+
+        return $rules;
     }
 }

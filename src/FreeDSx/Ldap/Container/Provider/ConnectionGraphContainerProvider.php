@@ -32,8 +32,11 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AclRuleNames;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
-use FreeDSx\Ldap\Server\AccessControl\Subject\AdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\InstalledAdministratorsSubjectMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatchers;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldAttributePolicy;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldFilterRewriter;
 use FreeDSx\Ldap\Server\AccessControl\Withheld\WithheldValueModifyGuard;
@@ -51,8 +54,7 @@ use FreeDSx\Ldap\Server\Middleware\Request\ValueSizeMiddleware;
 use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\SearchLimit\SearchLimitResolver;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
+use FreeDSx\Ldap\Server\SearchLimit\SubjectLimits;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -103,29 +105,44 @@ final class ConnectionGraphContainerProvider implements ContainerProviderInterfa
 
     private function makeSearchLimitResolver(Container $container): SearchLimitResolver
     {
-        $options = $container->get(ServerOptions::class);
-        $names = $container->get(AclRuleNames::class);
-
-        // Asked of the policy in force, which can change while this resolver serves a connection.
-        $administrators = new InstalledAdministratorsSubjectMatcher($container->get(ReloadableAccessControl::class));
+        $settings = $container->get(ServedSettings::class)->searchLimits;
+        $matchers = new SubjectMatchers();
         $rules = [];
 
-        foreach ($options->getSearchLimitRules()->rules as $rule) {
-            $rules[] = SearchLimitRule::for(
-                $rule->subject instanceof AdministratorsSubjectMatcher
-                    ? $administrators
-                    : $names->subject($rule->subject),
-                $rule->limits,
-            );
+        foreach ($settings->getRules() as $rule) {
+            foreach ($rule->subjects as $subject) {
+                $rules[] = new SubjectLimits(
+                    $this->limitedSubject(
+                        $container,
+                        $matchers,
+                        $subject,
+                    ),
+                    $rule->limits,
+                );
+            }
         }
 
         $resolver = new SearchLimitResolver(
-            new SearchLimitRules($rules),
-            $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
+            $rules,
+            $settings->toSearchLimits(),
         );
         $resolver->setBackend($container->get(ReadBackendInterface::class));
 
         return $resolver;
+    }
+
+    private function limitedSubject(
+        Container $container,
+        SubjectMatchers $matchers,
+        RuleSubject $subject,
+    ): SubjectMatcherInterface {
+        if ($subject->getKind() === RuleSubjectKind::Administrators) {
+            // The access policy can change while the connection is open.
+            return new InstalledAdministratorsSubjectMatcher($container->get(ReloadableAccessControl::class));
+        }
+
+        return $container->get(AclRuleNames::class)
+            ->subject($matchers->for($subject));
     }
 
     private function makeAssertionEvaluator(Container $container): AssertionEvaluator

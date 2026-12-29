@@ -171,8 +171,8 @@ replica keeps its copy.
 A refresh is not held to the provider's search size, lookthrough or time limits
 ([maxSearchSize](Configuration.md#maxsearchsize),
 [maxSearchLookthrough](Configuration.md#maxsearchlookthrough),
-[maxSearchTimeLimit](Configuration.md#maxsearchtimelimit) and the per-identity
-[setSearchLimitRules](Configuration.md#setsearchlimitrules)), as a replica must copy everything in its scope. A size or
+[maxSearchTimeLimit](Configuration.md#maxsearchtimelimit) and the
+[search limit rules](Configuration.md#stored-search-limit-rules)), as a replica must copy everything in its scope. A size or
 time limit the consumer itself requests still applies to the refresh, but not to the persist stage after it. A size
 limit counts the entries sent, not the deletes sent together as one set of entryUUIDs.
 

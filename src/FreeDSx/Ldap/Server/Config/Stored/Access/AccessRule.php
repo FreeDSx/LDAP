@@ -15,9 +15,9 @@ namespace FreeDSx\Ldap\Server\Config\Stored\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Schema\Text;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleText;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 
 use function array_values;
@@ -203,7 +203,10 @@ final class AccessRule
      */
     public function toStored(): StoredAccessRule
     {
-        $this->assertText();
+        RuleText::assertUsable(
+            $this->name,
+            $this->description,
+        );
 
         try {
             return new StoredAccessRule(
@@ -223,22 +226,6 @@ final class AccessRule
                 ),
                 previous: $e,
             );
-        }
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private function assertText(): void
-    {
-        if (!Text::isUtf8($this->name)) {
-            throw new InvalidArgumentException('The name of an access rule must be UTF-8.');
-        }
-        if ($this->description === '' || !Text::isUtf8($this->description ?? '')) {
-            throw new InvalidArgumentException(sprintf(
-                'The description of the access rule "%s" must be UTF-8 and not empty.',
-                $this->name,
-            ));
         }
     }
 

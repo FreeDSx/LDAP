@@ -71,19 +71,6 @@ final class StoredAccessRuleTest extends TestCase
         );
     }
 
-    public function test_a_rule_without_a_name_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        new StoredAccessRule(
-            '',
-            10,
-            Effect::Deny,
-            [$this->self],
-            $this->deletes,
-        );
-    }
-
     public function test_an_order_below_zero_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);
