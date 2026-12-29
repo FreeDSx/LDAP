@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 final class ManagerToken extends BindToken implements PrivilegedTokenInterface
 {
     /**
-     * The manager as the identity the token authenticated, keeping any password change its policy requires.
+     * The manager as the identity the token authenticated, keeping its entry pin and any required password change.
      */
     public static function of(AuthenticatedTokenInterface $token): self
     {
@@ -34,6 +34,14 @@ final class ManagerToken extends BindToken implements PrivilegedTokenInterface
         );
         if ($token->mustChangePassword()) {
             $manager->markMustChangePassword();
+        }
+
+        $pin = $token instanceof BindToken
+            ? $token->getEntryPin()
+            : null;
+
+        if ($pin !== null) {
+            $manager->pinToEntry($pin);
         }
 
         return $manager;

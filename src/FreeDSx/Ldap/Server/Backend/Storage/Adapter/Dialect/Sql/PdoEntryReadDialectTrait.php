@@ -33,7 +33,10 @@ trait PdoEntryReadDialectTrait
     public function queryFetchEntry(): string
     {
         return <<<SQL
-            SELECT entry_id, dn, attributes
+            SELECT entry_id, dn, attributes,
+                EXISTS (
+                    SELECT 1 FROM entry_attribute_links l WHERE l.owner_entry_id = entries.entry_id
+                ) AS has_links
             FROM entries
             WHERE lc_dn = ?
         SQL;
@@ -42,7 +45,10 @@ trait PdoEntryReadDialectTrait
     public function queryFetchEntryByUuid(): string
     {
         return <<<SQL
-            SELECT entry_id, dn, attributes
+            SELECT entry_id, dn, attributes,
+                EXISTS (
+                    SELECT 1 FROM entry_attribute_links l WHERE l.owner_entry_id = entries.entry_id
+                ) AS has_links
             FROM entries
             WHERE entry_uuid = ?
         SQL;

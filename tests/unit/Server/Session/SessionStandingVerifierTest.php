@@ -194,6 +194,23 @@ final class SessionStandingVerifierTest extends TestCase
         );
     }
 
+    public function test_an_identity_already_pinned_is_ended_when_its_dn_holds_another_entry(): void
+    {
+        $this->store(
+            self::USER_DN,
+            uuid: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        );
+        $token = BindToken::fromDn(self::USER_DN);
+        $token->pinToEntry(new EntryPin(self::UUID));
+
+        $this->subject->pin($token);
+
+        self::assertEquals(
+            SessionStanding::ended(SessionEndedReason::Deleted),
+            $this->subject->standingOf($token),
+        );
+    }
+
     public function test_an_identity_with_no_entry_at_its_dn_stands_while_none_is_stored_there(): void
     {
         $token = BindToken::fromDn(self::USER_DN);

@@ -215,7 +215,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
         $this->assertDnFits($stored);
         $this->assertWhole($entry);
 
-        return $this->connection->atomic(fn(): bool => $this->rewriteTarget(
+        return $this->connection->joinAtomic(fn(): bool => $this->rewriteTarget(
             $target,
             $entry,
             $stored,

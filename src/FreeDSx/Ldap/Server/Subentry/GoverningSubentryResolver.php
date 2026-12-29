@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubtreeSpecificationParseException;
 use FreeDSx\Ldap\Exception\UnreadableSubentryException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
@@ -59,10 +60,20 @@ final readonly class GoverningSubentryResolver
         Entry $entry,
         string $objectClass,
     ): array {
-        // The entry may itself be an administrative point, so the walk starts at its own DN.
-        for ($current = $entry->getDn(); $current !== null; $current = $current->getParent()) {
+        // The entry may itself be an administrative point.
+        $covering = $this->coveringUnder(
+            $entry,
+            $objectClass,
+            $entry,
+        );
+
+        if ($covering !== []) {
+            return $covering;
+        }
+
+        for ($parent = $entry->getDn()->getParent(); $parent !== null; $parent = $parent->getParent()) {
             $covering = $this->coveringAt(
-                $current->normalize(),
+                $parent->normalize(),
                 $objectClass,
                 $entry,
             );
@@ -165,6 +176,28 @@ final readonly class GoverningSubentryResolver
     }
 
     /**
+     * @return list<Entry>
+     *
+     * @throws UnreadableSubentryException
+     * @throws OperationException
+     */
+    private function coveringAt(
+        Dn $dn,
+        string $objectClass,
+        Entry $entry,
+    ): array {
+        $point = $this->backend->get($dn);
+
+        return $point === null
+            ? []
+            : $this->coveringUnder(
+                $point,
+                $objectClass,
+                $entry,
+            );
+    }
+
+    /**
      * Every candidate under the point is parsed, as an unreadable one could be the one that covers the entry.
      *
      * @return list<Entry>
@@ -172,11 +205,16 @@ final readonly class GoverningSubentryResolver
      * @throws UnreadableSubentryException
      * @throws OperationException
      */
-    private function coveringAt(
-        Dn $administrativePoint,
+    private function coveringUnder(
+        Entry $point,
         string $objectClass,
         Entry $entry,
     ): array {
+        if (!$this->isAdministrativePoint($point)) {
+            return [];
+        }
+
+        $administrativePoint = $point->getDn()->normalize();
         $covering = [];
 
         foreach ($this->subentriesUnder($administrativePoint) as $subentry) {
@@ -244,25 +282,28 @@ final readonly class GoverningSubentryResolver
      */
     private function subentriesUnder(Dn $administrativePoint): array
     {
-        $entry = $this->backend->get($administrativePoint);
-
-        if ($entry === null || !$this->isAdministrativePoint($entry)) {
-            return [];
-        }
-
         // RFC 3672 places subentries directly below the administrative point, so one level is enough.
         $request = (new SearchRequest(Filters::present(AttributeTypeOid::NAME_OBJECT_CLASS)))
             ->base($administrativePoint)
             ->useSingleLevelScope();
 
-        /** @var list<Entry> $subentries */
-        $subentries = iterator_to_array(
-            $this->searchSubentries(
-                $request,
-                SubentryVisibility::Only,
-            ),
-            false,
-        );
+        try {
+            /** @var list<Entry> $subentries */
+            $subentries = iterator_to_array(
+                $this->searchSubentries(
+                    $request,
+                    SubentryVisibility::Only,
+                ),
+                false,
+            );
+        } catch (OperationException $e) {
+            // An entry still being added has nothing below it.
+            if ($e->getCode() === ResultCode::NO_SUCH_OBJECT) {
+                return [];
+            }
+
+            throw $e;
+        }
 
         return $subentries;
     }

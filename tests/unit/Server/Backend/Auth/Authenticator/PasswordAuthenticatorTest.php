@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Config\PasswordStorage;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -39,6 +40,8 @@ use function str_repeat;
 final class PasswordAuthenticatorTest extends TestCase
 {
     use ServerContainerTrait;
+
+    private const ALICE_UUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
     /**
      * Low enough to keep the suite quick, high enough to stay well clear of measurement noise.
@@ -72,6 +75,77 @@ final class PasswordAuthenticatorTest extends TestCase
         self::expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
 
         $this->subject(null)->authenticate('cn=Unknown,dc=example,dc=com', 'secret');
+    }
+
+    public function test_a_password_is_checked_against_the_entry_given_without_looking_the_name_up(): void
+    {
+        $this->mockResolver
+            ->expects(self::never())
+            ->method('resolve');
+
+        $token = $this->subject()->authenticateEntry(
+            'alice',
+            'secret',
+            self::storedAlice(),
+        );
+
+        self::assertSame(
+            ['cn=Alice,dc=example,dc=com', 'alice'],
+            [$token->getResolvedDn()->toString(), $token->getUsername()],
+        );
+    }
+
+    public function test_no_entry_given_is_refused_without_looking_the_name_up(): void
+    {
+        $this->mockResolver
+            ->expects(self::never())
+            ->method('resolve');
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->subject()->authenticateEntry(
+            'alice',
+            'secret',
+            null,
+        );
+    }
+
+    public function test_the_identity_is_pinned_to_the_entry_whose_password_was_checked(): void
+    {
+        $token = $this->subject(self::storedAlice())->authenticate(
+            'alice',
+            'secret',
+        );
+
+        self::assertInstanceOf(
+            BindToken::class,
+            $token,
+        );
+        self::assertSame(
+            self::ALICE_UUID,
+            $token->getEntryPin()?->entryUuid,
+        );
+    }
+
+    public function test_the_identity_is_left_unpinned_when_the_entry_has_no_entry_uuid(): void
+    {
+        $token = $this->subject(new Entry(
+            new Dn('cn=Alice,dc=example,dc=com'),
+            new Attribute(
+                'userPassword',
+                'secret',
+            ),
+        ))->authenticate(
+            'alice',
+            'secret',
+        );
+
+        self::assertInstanceOf(
+            BindToken::class,
+            $token,
+        );
+        self::assertNull($token->getEntryPin());
     }
 
     public function test_an_ambiguous_name_is_refused_as_invalid_credentials_carrying_the_ambiguity(): void
@@ -656,32 +730,27 @@ final class PasswordAuthenticatorTest extends TestCase
         );
     }
 
-    public function test_a_name_resolving_to_nothing_is_compared_under_the_storage_its_position_selects(): void
+    public function test_a_stand_in_comparison_runs_under_the_storage_the_policy_selects(): void
     {
-        $passwordStorage = $this->fromContainer(
-            PasswordStorageService::class,
-            options: TestServerOptions::cheaplyHashed(),
-        );
+        $policy = new PasswordPolicy();
+        $selected = $this->createMock(PasswordStorageService::class);
+        $selected->expects(self::once())
+            ->method('verifyDummy')
+            ->with('wrong');
         $selector = $this->createMock(PasswordStorageSelector::class);
         $selector->expects(self::once())
-            ->method('serviceForName')
-            ->with('cn=nobody,dc=example,dc=com')
-            ->willReturn($passwordStorage);
-        $resolver = $this->createMock(BindNameResolverInterface::class);
-        $resolver->method('resolve')
-            ->willReturn(null);
-
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+            ->method('serviceForPolicy')
+            ->with(self::identicalTo($policy))
+            ->willReturn($selected);
 
         (new PasswordAuthenticator(
-            $resolver,
+            $this->mockResolver,
             $this->mockBackend,
-            $passwordStorage,
+            $this->createMock(PasswordStorageService::class),
             $selector,
-        ))->authenticate(
-            'cn=nobody,dc=example,dc=com',
+        ))->verifyDummy(
             'wrong',
+            $policy,
         );
     }
 
@@ -775,6 +844,17 @@ final class PasswordAuthenticatorTest extends TestCase
         return $this->fromContainer(
             PasswordStorageService::class,
             options: $options,
+        );
+    }
+
+    private static function storedAlice(): Entry
+    {
+        return Entry::fromArray(
+            'cn=Alice,dc=example,dc=com',
+            [
+                'userPassword' => 'secret',
+                'entryUUID' => self::ALICE_UUID,
+            ],
         );
     }
 

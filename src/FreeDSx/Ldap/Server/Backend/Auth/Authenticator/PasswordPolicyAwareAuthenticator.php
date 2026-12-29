@@ -37,7 +37,7 @@ use SensitiveParameter;
 final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthenticatableInterface
 {
     public function __construct(
-        private PasswordAuthenticatableInterface $decoratedAuthenticator,
+        private EntryAuthenticatorInterface $decoratedAuthenticator,
         private BindNameResolverInterface $nameResolver,
         private ReadBackendInterface $backend,
         private PasswordPolicyResolver $policyResolver,
@@ -64,9 +64,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         }
         if ($entry === null) {
             try {
-                $token = $this->decoratedAuthenticator->authenticate(
+                $token = $this->decoratedAuthenticator->authenticateEntry(
                     $name,
                     $password,
+                    null,
                 );
 
                 // An authenticator of its own may admit a name the resolver refused.
@@ -77,8 +78,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
                 return $token;
             } catch (OperationException $cause) {
                 if ($cause->getCode() === ResultCode::INVALID_CREDENTIALS) {
-                    // Otherwise a name that exists is measurably slower to refuse than one that does not.
-                    $this->guard->delayUnknownIdentity($this->policyResolver->resolveForUnknownName($name));
+                    $this->spendCostOfWrongPassword(
+                        $name,
+                        $password,
+                    );
                 }
 
                 throw $cause;
@@ -113,9 +116,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
 
         // Checking the lock only after the password keeps a refused account as costly to answer as a wrong password.
         try {
-            $token = $this->decoratedAuthenticator->authenticate(
+            $token = $this->decoratedAuthenticator->authenticateEntry(
                 $name,
                 $password,
+                $entry,
             );
         } catch (OperationException $cause) {
             $this->guard->preBind($attempt);
@@ -163,9 +167,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         Entry $entry,
     ): AuthenticatedTokenInterface {
         try {
-            $token = $this->decoratedAuthenticator->authenticate(
+            $token = $this->decoratedAuthenticator->authenticateEntry(
                 $name,
                 $password,
+                $entry,
             );
         } catch (OperationException $cause) {
             $this->guard->preBindUngoverned(
@@ -230,21 +235,44 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         AmbiguousBindNameException $ambiguous,
     ): never {
         try {
-            $this->decoratedAuthenticator->authenticate(
+            $this->decoratedAuthenticator->authenticateEntry(
                 $name,
                 $password,
+                null,
             );
         } catch (OperationException) {
             // The answer is the same whatever the password.
         }
 
-        $this->guard->delayUnknownIdentity($this->policyResolver->resolveForUnknownName($name));
+        $this->spendCostOfWrongPassword(
+            $name,
+            $password,
+        );
 
         throw new OperationException(
             PasswordAuthenticatableInterface::INVALID_CREDENTIALS,
             ResultCode::INVALID_CREDENTIALS,
             $ambiguous,
         );
+    }
+
+    /**
+     * Hides whether the name exists by taking as long as refusing a wrong password does.
+     *
+     * @throws OperationException
+     */
+    private function spendCostOfWrongPassword(
+        string $name,
+        #[SensitiveParameter]
+        string $password,
+    ): void {
+        $policy = $this->policyResolver->resolveForUnknownName($name);
+
+        $this->decoratedAuthenticator->verifyDummy(
+            $password,
+            $policy,
+        );
+        $this->guard->delayUnknownIdentity($policy);
     }
 
     /**
@@ -260,9 +288,10 @@ final readonly class PasswordPolicyAwareAuthenticator implements PasswordAuthent
         UnreadablePasswordPolicyException $cause,
     ): never {
         try {
-            $this->decoratedAuthenticator->authenticate(
+            $this->decoratedAuthenticator->authenticateEntry(
                 $name,
                 $password,
+                $entry,
             );
         } catch (OperationException) {
             // The answer is the same whatever the password.

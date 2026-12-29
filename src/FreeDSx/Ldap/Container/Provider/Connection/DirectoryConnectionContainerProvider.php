@@ -54,6 +54,8 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\CustomEntryAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
@@ -65,7 +67,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolve
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\HeldPasswordBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
@@ -190,7 +191,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ),
             CredentialPolicyRequestMiddleware::class => $this->makeCredentialPolicyRequestMiddleware(...),
             PasswordAuthenticator::class => $this->makePasswordAuthenticator(...),
-            PasswordAuthenticatableInterface::class => $this->makePasswordAuthenticatable(...),
+            EntryAuthenticatorInterface::class => $this->makeEntryAuthenticator(...),
             ReplicationConfidentiality::class => $this->makeReplicationConfidentiality(...),
             NodeAdmission::class => static fn(Container $container): NodeAdmission => new NodeAdmission(
                 $container->get(ReplicationConfidentiality::class),
@@ -438,17 +439,20 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makePasswordAuthenticatable(Container $container): PasswordAuthenticatableInterface
+    private function makeEntryAuthenticator(Container $container): EntryAuthenticatorInterface
     {
-        return $container->get(ServerOptions::class)->getPasswordAuthenticator()
-            ?? $container->get(PasswordAuthenticator::class);
+        $custom = $container->get(ServerOptions::class)->getPasswordAuthenticator();
+
+        return $custom === null
+            ? $container->get(PasswordAuthenticator::class)
+            : new CustomEntryAuthenticator($custom);
     }
 
     private function makePasswordPolicyAwareAuthenticator(Container $container): PasswordPolicyAwareAuthenticator
     {
         return $this->policyAware(
             $container,
-            $container->get(PasswordAuthenticatableInterface::class),
+            $container->get(EntryAuthenticatorInterface::class),
         );
     }
 
@@ -474,7 +478,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
 
     private function policyAware(
         Container $container,
-        PasswordAuthenticatableInterface $authenticator,
+        EntryAuthenticatorInterface $authenticator,
     ): PasswordPolicyAwareAuthenticator {
         return new PasswordPolicyAwareAuthenticator(
             $authenticator,

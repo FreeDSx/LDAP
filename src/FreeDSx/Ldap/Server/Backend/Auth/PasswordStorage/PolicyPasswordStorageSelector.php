@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 
 /**
@@ -32,15 +33,11 @@ final readonly class PolicyPasswordStorageSelector implements PasswordStorageSel
 
     public function serviceFor(Entry $entry): PasswordStorageService
     {
-        return $this->services->forScheme(
-            $this->resolver->resolveFor($entry)?->storageScheme,
-        );
+        return $this->serviceForPolicy($this->resolver->resolveFor($entry));
     }
 
-    public function serviceForName(string $name): PasswordStorageService
+    public function serviceForPolicy(?PasswordPolicy $policy): PasswordStorageService
     {
-        return $this->services->forScheme(
-            $this->resolver->resolveForUnknownName($name)?->storageScheme,
-        );
+        return $this->services->forScheme($policy?->storageScheme);
     }
 }

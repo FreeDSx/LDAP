@@ -188,12 +188,10 @@ readonly class EntryReader implements ReadEntryInterface, ReadUpdateTargetInterf
         EntryProjection $projection,
         bool $wholeLinks,
     ): EntryUpdateTarget {
-        $links = $wholeLinks && $this->intColumn($row['has_links'] ?? null) === 0
-            ? []
-            : $this->linksFor(
-                $row,
-                $projection,
-            );
+        $links = $this->linksFor(
+            $row,
+            $projection,
+        );
         $entry = $this->codec->decode(
             $row,
             $projection->allowed(),
@@ -234,7 +232,7 @@ readonly class EntryReader implements ReadEntryInterface, ReadUpdateTargetInterf
         array $row,
         EntryProjection $projection,
     ): array {
-        if (!$this->links->hydrates($projection)) {
+        if (!$this->links->hydrates($projection) || $this->holdsNoLinks($row, $projection)) {
             return [];
         }
 
@@ -246,5 +244,18 @@ readonly class EntryReader implements ReadEntryInterface, ReadUpdateTargetInterf
                 $projection,
             )
             : [];
+    }
+
+    /**
+     * @param array<array-key, mixed> $row
+     */
+    private function holdsNoLinks(
+        array $row,
+        EntryProjection $projection,
+    ): bool {
+        // The row does not tell whether another entry links to this one.
+        return $projection->backlinks === []
+            && isset($row['has_links'])
+            && $this->intColumn($row['has_links']) === 0;
     }
 }

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\EntryPin;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\TestCase;
 
@@ -49,6 +50,24 @@ final class ManagerElevationTest extends TestCase
         $token->markMustChangePassword();
 
         self::assertTrue($this->subject->elevate($token)->mustChangePassword());
+    }
+
+    public function test_the_manager_keeps_the_entry_it_authenticated_as(): void
+    {
+        $pin = new EntryPin('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+        $token = BindToken::fromDn(ConfigDn::Manager->value);
+        $token->pinToEntry($pin);
+
+        $elevated = $this->subject->elevate($token);
+
+        self::assertInstanceOf(
+            ManagerToken::class,
+            $elevated,
+        );
+        self::assertSame(
+            $pin,
+            $elevated->getEntryPin(),
+        );
     }
 
     public function test_an_entry_named_manager_outside_the_configuration_tree_is_not_the_manager(): void
