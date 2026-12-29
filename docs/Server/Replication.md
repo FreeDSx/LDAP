@@ -55,9 +55,9 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\ServerOptions;
 
 // Lets the consumer's account sync the base.
@@ -66,7 +66,7 @@ $syncRule = AccessRule::allow(
     order: 100,
     rights: [AccessRight::Control],
 )
-    ->to(AccessSubject::user('cn=consumer,dc=example,dc=com'))
+    ->to(RuleSubject::user('cn=consumer,dc=example,dc=com'))
     ->on(AccessTarget::subtree('dc=example,dc=com'))
     ->forOids(Control::OID_SYNC_REQUEST);
 

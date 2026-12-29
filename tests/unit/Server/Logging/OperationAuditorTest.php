@@ -35,7 +35,7 @@ use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -210,7 +210,7 @@ final class OperationAuditorTest extends TestCase
             new ModifyRequest(
                 AccessRuleFixture::dn('Hide HR'),
                 Change::replace(
-                    AccessRuleEntry::ORDER,
+                    RuleAttributes::ORDER,
                     '5',
                 ),
             ),

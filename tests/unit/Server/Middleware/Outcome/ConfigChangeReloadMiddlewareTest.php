@@ -21,10 +21,10 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Outcome\ConfigChangeReloadMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -76,7 +76,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
         yield 'a modify of an access rule' => [Operations::modify(
             AccessRuleFixture::dn('a rule'),
             Change::replace(
-                AccessRuleEntry::ORDER,
+                RuleAttributes::ORDER,
                 '5',
             ),
         )];

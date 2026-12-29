@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -143,8 +144,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
             [
                 AccessRuleEntry::RIGHT => ['modify'],
                 AccessRuleEntry::ATTRIBUTE => ['userPassword'],
-                AccessRuleEntry::IDENTITY => [],
-                AccessRuleEntry::GROUP => [self::GROUP_DN],
+                RuleSubjectAttributes::IDENTITY => [],
+                RuleSubjectAttributes::GROUP => [self::GROUP_DN],
             ],
         ));
 
@@ -189,8 +190,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
             [
                 AccessRuleEntry::RIGHT => [],
                 AccessRuleEntry::PRESET => ['passwordReset', 'accountStatus'],
-                AccessRuleEntry::IDENTITY => [],
-                AccessRuleEntry::USER => [self::USER_DN],
+                RuleSubjectAttributes::IDENTITY => [],
+                RuleSubjectAttributes::USER => [self::USER_DN],
             ],
         ));
 
@@ -490,7 +491,7 @@ abstract class AccessRulesTestCase extends ServerTestCase
         $refusedCode = self::resultOf(fn() => $this->asManager(
             static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
                 AccessRuleFixture::dn('hide people'),
-                Change::reset(AccessRuleEntry::IDENTITY),
+                Change::reset(RuleSubjectAttributes::IDENTITY),
             )),
         ));
 
@@ -627,8 +628,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
             [
                 AccessRuleEntry::RIGHT => ['control'],
                 AccessRuleEntry::CONTROL_OID => [Control::OID_SUBTREE_DELETE],
-                AccessRuleEntry::IDENTITY => [],
-                AccessRuleEntry::USER => [self::USER_DN],
+                RuleSubjectAttributes::IDENTITY => [],
+                RuleSubjectAttributes::USER => [self::USER_DN],
             ],
         ));
         $joinGroup = static fn(): int => self::changeResult(
@@ -645,8 +646,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
             [
                 AccessRuleEntry::RIGHT => [],
                 AccessRuleEntry::PRESET => ['manageEntries'],
-                AccessRuleEntry::IDENTITY => [],
-                AccessRuleEntry::USER => [self::USER_DN],
+                RuleSubjectAttributes::IDENTITY => [],
+                RuleSubjectAttributes::USER => [self::USER_DN],
             ],
         ));
 

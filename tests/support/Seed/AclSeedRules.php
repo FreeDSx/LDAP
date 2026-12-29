@@ -6,8 +6,8 @@ namespace Tests\Support\FreeDSx\Ldap\Seed;
 
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use Tests\Support\FreeDSx\Ldap\LdapAclCommand;
 
 /**
@@ -57,14 +57,14 @@ final class AclSeedRules
                     AccessRight::Rename,
                 ],
             )
-                ->to(AccessSubject::administrators())
+                ->to(RuleSubject::administrators())
                 ->on(AccessTarget::everyEntry()),
             AccessRule::allow(
                 'administrators read passwords',
                 self::AHEAD_OF_DENIES,
                 [AccessRight::Read],
             )
-                ->to(AccessSubject::administrators())
+                ->to(RuleSubject::administrators())
                 ->on(AccessTarget::everyEntry())
                 ->forAttributes('userPassword'),
             AccessRule::allow(
@@ -72,7 +72,7 @@ final class AclSeedRules
                 self::AHEAD_OF_DENIES,
                 [AccessRight::ReadConfidential],
             )
-                ->to(AccessSubject::administrators())
+                ->to(RuleSubject::administrators())
                 ->forAttributes('userPassword'),
         ];
     }
@@ -88,7 +88,7 @@ final class AclSeedRules
                 self::DENIES,
                 [AccessRight::Search],
             )
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(
                     AccessTarget::entry(LdapAclCommand::HIDDEN_DN),
                     AccessTarget::entry(LdapAclCommand::VAULTED_DN),
@@ -100,7 +100,7 @@ final class AclSeedRules
                 self::DENIES,
                 [AccessRight::Compare],
             )
-                ->to(AccessSubject::group(LdapAclCommand::OID_MEMBER_GROUP_DN))
+                ->to(RuleSubject::group(LdapAclCommand::OID_MEMBER_GROUP_DN))
                 ->on(AccessTarget::entry(LdapAclCommand::SPELLED_TARGET_DN)),
             // Only bites if both configured DNs, spelled by an alias and an OID, are respelled.
             AccessRule::deny(
@@ -108,7 +108,7 @@ final class AclSeedRules
                 self::DENIES,
                 [AccessRight::Compare],
             )
-                ->to(AccessSubject::user('commonName=user,dc=foo,dc=bar'))
+                ->to(RuleSubject::user('commonName=user,dc=foo,dc=bar'))
                 ->on(AccessTarget::entry('2.5.4.3=configured-spelling,dc=foo,dc=bar')),
             // Only the new DN of a rename can match it.
             AccessRule::deny(
@@ -116,7 +116,7 @@ final class AclSeedRules
                 self::DENIES,
                 [AccessRight::Rename],
             )
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(AccessTarget::entry('cn=reserved,' . self::PEOPLE_DN)),
         ];
     }
@@ -132,31 +132,31 @@ final class AclSeedRules
         return [
             self::unreadable(
                 'member spelled by OID',
-                AccessSubject::group(LdapAclCommand::OID_MEMBER_GROUP_DN),
+                RuleSubject::group(LdapAclCommand::OID_MEMBER_GROUP_DN),
                 $target,
                 'description',
             ),
             self::unreadable(
                 'member spelled by an alias',
-                AccessSubject::group(LdapAclCommand::ALIAS_MEMBER_GROUP_DN),
+                RuleSubject::group(LdapAclCommand::ALIAS_MEMBER_GROUP_DN),
                 $target,
                 'title',
             ),
             self::unreadable(
                 'member added later',
-                AccessSubject::group(LdapAclCommand::LATE_MEMBER_GROUP_DN),
+                RuleSubject::group(LdapAclCommand::LATE_MEMBER_GROUP_DN),
                 $target,
                 'street',
             ),
             self::unreadable(
                 'member of nested groups',
-                AccessSubject::group(LdapAclCommand::NESTED_GROUP_DN),
+                RuleSubject::group(LdapAclCommand::NESTED_GROUP_DN),
                 $target,
                 'physicalDeliveryOfficeName',
             ),
             self::unreadable(
                 'unique member',
-                AccessSubject::group(
+                RuleSubject::group(
                     LdapAclCommand::UNIQUE_MEMBER_GROUP_DN,
                     'uniqueMember',
                 ),
@@ -165,7 +165,7 @@ final class AclSeedRules
             ),
             self::unreadable(
                 'renamed unique member',
-                AccessSubject::group(
+                RuleSubject::group(
                     LdapAclCommand::RENAMED_UNIQUE_MEMBER_GROUP_DN,
                     'uniqueMember',
                 ),
@@ -186,38 +186,38 @@ final class AclSeedRules
         return [
             self::unreadable(
                 'user spelled by an alias',
-                AccessSubject::user('commonName=user,dc=foo,dc=bar'),
+                RuleSubject::user('commonName=user,dc=foo,dc=bar'),
                 $target,
                 'description',
             ),
             self::unreadable(
                 'entry spelled by OID',
-                AccessSubject::user(self::USER_DN),
+                RuleSubject::user(self::USER_DN),
                 AccessTarget::entry('2.5.4.3=configured-spelling,dc=foo,dc=bar'),
                 'title',
             ),
             self::unreadable(
                 'subtree spelled by an alias',
-                AccessSubject::user(self::USER_DN),
+                RuleSubject::user(self::USER_DN),
                 AccessTarget::subtree('commonName=configured-spelling,dc=foo,dc=bar'),
                 'street',
             ),
             self::unreadable(
                 'subtree of users spelled by OID',
-                AccessSubject::userSubtree('2.5.4.3=user,dc=foo,dc=bar'),
+                RuleSubject::userSubtree('2.5.4.3=user,dc=foo,dc=bar'),
                 $target,
                 'l',
             ),
             // An allow: a group that cannot be read makes a deny apply all the same.
             self::readable(
                 'group spelled by an alias',
-                AccessSubject::group('commonName=blocked-oid,dc=foo,dc=bar'),
+                RuleSubject::group('commonName=blocked-oid,dc=foo,dc=bar'),
                 $target,
                 'postalCode',
             ),
             self::readable(
                 'member attribute spelled by OID',
-                AccessSubject::group(
+                RuleSubject::group(
                     LdapAclCommand::OID_MEMBER_GROUP_DN,
                     '2.5.4.31',
                 ),
@@ -226,7 +226,7 @@ final class AclSeedRules
             ),
             self::unreadable(
                 'readable to the groups only',
-                AccessSubject::anyone(),
+                RuleSubject::anyone(),
                 $target,
                 'postalCode',
                 'st',
@@ -239,7 +239,7 @@ final class AclSeedRules
      */
     private static function attributeDenies(): array
     {
-        $anyone = AccessSubject::anyone();
+        $anyone = RuleSubject::anyone();
 
         return [
             // Only bites if the alias is recognized as sn.
@@ -272,7 +272,7 @@ final class AclSeedRules
             ),
             self::unreadable(
                 'withheld from the user',
-                AccessSubject::user(self::USER_DN),
+                RuleSubject::user(self::USER_DN),
                 AccessTarget::everyEntry(),
                 'employeeNumber',
                 'initials',
@@ -302,30 +302,30 @@ final class AclSeedRules
                 self::ALLOWS,
                 [AccessRight::Rename],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::subtree(self::PEOPLE_DN)),
             // A rename writes the RDN attribute.
             self::writable(
                 'names of people',
-                AccessSubject::authenticated(),
+                RuleSubject::authenticated(),
                 AccessTarget::subtree(self::PEOPLE_DN),
                 'cn',
             ),
             self::writable(
                 'own entry',
-                AccessSubject::self(),
+                RuleSubject::self(),
                 AccessTarget::everyEntry(),
                 '*',
             ),
             self::writable(
                 'delegated people',
-                AccessSubject::user(LdapAclCommand::DELEGATE_DN),
+                RuleSubject::user(LdapAclCommand::DELEGATE_DN),
                 AccessTarget::subtree(self::PEOPLE_DN),
                 '*',
             ),
             self::writable(
                 'staff notes',
-                AccessSubject::group(LdapAclCommand::NOTE_WRITERS_GROUP_DN),
+                RuleSubject::group(LdapAclCommand::NOTE_WRITERS_GROUP_DN),
                 AccessTarget::entry(LdapAclCommand::STAFF_NOTES_DN),
                 'description',
             ),
@@ -334,7 +334,7 @@ final class AclSeedRules
 
     private static function unreadable(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
         AccessTarget $target,
         string ...$attributes,
     ): AccessRule {
@@ -350,7 +350,7 @@ final class AclSeedRules
 
     private static function readable(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
         AccessTarget $target,
         string ...$attributes,
     ): AccessRule {
@@ -366,7 +366,7 @@ final class AclSeedRules
 
     private static function writable(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
         AccessTarget $target,
         string ...$attributes,
     ): AccessRule {

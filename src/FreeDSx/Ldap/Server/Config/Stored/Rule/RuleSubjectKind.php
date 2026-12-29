@@ -11,16 +11,16 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Config\Stored\Access;
+namespace FreeDSx\Ldap\Server\Config\Stored\Rule;
 
 /**
- * The ways a stored access rule says who it is for.
+ * The ways a stored rule says who it is for.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-enum AccessSubjectKind: string
+enum RuleSubjectKind: string
 {
     case Anyone = 'anyone';
 

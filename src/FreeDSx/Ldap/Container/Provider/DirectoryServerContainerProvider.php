@@ -195,7 +195,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
@@ -237,6 +238,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SystemPolicyEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleInitializer;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -381,7 +383,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                         ? $c->get(ServerOptions::class)->getSchema()
                         : null,
                 ),
-            AccessRuleInitializer::class => $this->makeAccessRuleInitializer(...),
             SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
@@ -1044,16 +1045,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private function makeAccessRuleInitializer(Container $container): AccessRuleInitializer
+    private function makeAccessRuleInitializer(Container $container): RuleInitializer
     {
         $options = $container->get(ServerOptions::class);
 
-        return new AccessRuleInitializer(
+        return new RuleInitializer(
             $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
-            $container->get(StoredAccessRules::class),
-            $container->get(AccessRuleRegistrations::class),
-            $options->getInitialSettings()->getAccess()->getRules(),
+            new AccessRuleKind(
+                $container->get(StoredAccessRules::class),
+                $container->get(AccessRuleRegistrations::class),
+            ),
+            array_map(
+                AccessRuleEntry::build(...),
+                $options->getInitialSettings()->getAccess()->getRules(),
+            ),
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
@@ -1489,7 +1495,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 // A replica only ever gets its rules from the provider.
                 ...($options->getReplicationConfig()->isConsumer()
                     ? []
-                    : [$container->get(AccessRuleInitializer::class)]),
+                    : [$this->makeAccessRuleInitializer($container)]),
                 $container->get(OwnNodeInitializer::class),
             ],
             [new CompleteSharedConfigRequirement($container->get(ServedSettings::class)->adoption)],

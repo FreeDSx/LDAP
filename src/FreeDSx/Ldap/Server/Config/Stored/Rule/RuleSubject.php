@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Config\Stored\Access;
+namespace FreeDSx\Ldap\Server\Config\Stored\Rule;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Validation\Syntax\OidSyntaxValidator;
@@ -19,18 +19,18 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
- * Who a stored access rule is for.
+ * Who a stored rule is for.
  *
  * @api
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class AccessSubject
+final readonly class RuleSubject
 {
     private const DEFAULT_MEMBER_ATTRIBUTE = 'member';
 
     private function __construct(
-        private AccessSubjectKind $kind,
+        private RuleSubjectKind $kind,
         private string $value = '',
         private string $memberAttribute = self::DEFAULT_MEMBER_ATTRIBUTE,
     ) {}
@@ -38,7 +38,7 @@ final readonly class AccessSubject
     /**
      * @internal
      */
-    public static function identity(AccessSubjectKind $identity): self
+    public static function identity(RuleSubjectKind $identity): self
     {
         return new self($identity);
     }
@@ -48,12 +48,12 @@ final readonly class AccessSubject
      */
     public static function anyone(): self
     {
-        return self::identity(AccessSubjectKind::Anyone);
+        return self::identity(RuleSubjectKind::Anyone);
     }
 
     public static function anonymous(): self
     {
-        return self::identity(AccessSubjectKind::Anonymous);
+        return self::identity(RuleSubjectKind::Anonymous);
     }
 
     /**
@@ -61,7 +61,7 @@ final readonly class AccessSubject
      */
     public static function authenticated(): self
     {
-        return self::identity(AccessSubjectKind::Authenticated);
+        return self::identity(RuleSubjectKind::Authenticated);
     }
 
     /**
@@ -69,12 +69,12 @@ final readonly class AccessSubject
      */
     public static function self(): self
     {
-        return self::identity(AccessSubjectKind::Self);
+        return self::identity(RuleSubjectKind::Self);
     }
 
     public static function administrators(): self
     {
-        return self::identity(AccessSubjectKind::Administrators);
+        return self::identity(RuleSubjectKind::Administrators);
     }
 
     /**
@@ -82,7 +82,7 @@ final readonly class AccessSubject
      */
     public static function replicas(): self
     {
-        return self::identity(AccessSubjectKind::Replicas);
+        return self::identity(RuleSubjectKind::Replicas);
     }
 
     /**
@@ -93,7 +93,7 @@ final readonly class AccessSubject
     public static function user(string $dn): self
     {
         return self::named(
-            AccessSubjectKind::User,
+            RuleSubjectKind::User,
             $dn,
         );
     }
@@ -106,7 +106,7 @@ final readonly class AccessSubject
     public static function userSubtree(string $dn): self
     {
         return self::named(
-            AccessSubjectKind::UserSubtree,
+            RuleSubjectKind::UserSubtree,
             $dn,
         );
     }
@@ -125,7 +125,7 @@ final readonly class AccessSubject
         }
 
         return self::named(
-            AccessSubjectKind::Group,
+            RuleSubjectKind::Group,
             $dn,
             $memberAttribute,
         );
@@ -139,7 +139,7 @@ final readonly class AccessSubject
     public static function node(string $id): self
     {
         return new self(
-            AccessSubjectKind::Node,
+            RuleSubjectKind::Node,
             (new NodeId($id))->toString(),
         );
     }
@@ -147,7 +147,7 @@ final readonly class AccessSubject
     /**
      * @internal
      */
-    public function getKind(): AccessSubjectKind
+    public function getKind(): RuleSubjectKind
     {
         return $this->kind;
     }
@@ -174,7 +174,7 @@ final readonly class AccessSubject
      * @throws InvalidArgumentException
      */
     private static function named(
-        AccessSubjectKind $kind,
+        RuleSubjectKind $kind,
         string $dn,
         string $memberAttribute = self::DEFAULT_MEMBER_ATTRIBUTE,
     ): self {

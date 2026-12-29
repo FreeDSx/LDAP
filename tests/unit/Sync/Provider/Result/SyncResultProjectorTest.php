@@ -33,8 +33,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -175,7 +175,7 @@ final class SyncResultProjectorTest extends TestCase
                     10,
                     [AccessRight::Read],
                 )
-                    ->to(AccessSubject::authenticated())
+                    ->to(RuleSubject::authenticated())
                     ->on(AccessTarget::everyEntry())
                     ->forAttributes('userPassword'),
                 AccessRule::allow(
@@ -183,7 +183,7 @@ final class SyncResultProjectorTest extends TestCase
                     10,
                     [AccessRight::ReadConfidential],
                 )
-                    ->to(AccessSubject::authenticated())
+                    ->to(RuleSubject::authenticated())
                     ->forAttributes('userPassword'),
             ),
         );

@@ -13,31 +13,26 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 
 use function array_column;
 use function array_map;
-use function count;
-use function in_array;
 use function sprintf;
-use function str_starts_with;
-use function strtolower;
 
 /**
  * An access rule as the entry the directory stores it in.
@@ -50,21 +45,7 @@ readonly class AccessRuleEntry
 {
     public const OBJECT_CLASS = 'freeDSxAccessRule';
 
-    public const ORDER = 'freeDSxRuleOrder';
-
     public const EFFECT = 'freeDSxRuleEffect';
-
-    public const IDENTITY = 'freeDSxSubjectIdentity';
-
-    public const USER = 'freeDSxSubjectUser';
-
-    public const USER_SUBTREE = 'freeDSxSubjectUserSubtree';
-
-    public const GROUP = 'freeDSxSubjectGroup';
-
-    public const NODE = 'freeDSxSubjectNode';
-
-    public const MEMBER_ATTRIBUTE = 'freeDSxSubjectMemberAttribute';
 
     public const RIGHT = 'freeDSxAccessRight';
 
@@ -87,14 +68,7 @@ readonly class AccessRuleEntry
     public const DENY = 'deny';
 
     private const PARTS = [
-        self::ORDER,
         self::EFFECT,
-        self::IDENTITY,
-        self::USER,
-        self::USER_SUBTREE,
-        self::GROUP,
-        self::NODE,
-        self::MEMBER_ATTRIBUTE,
         self::RIGHT,
         self::PRESET,
         self::ENTRY,
@@ -103,18 +77,6 @@ readonly class AccessRuleEntry
         self::ATTRIBUTE,
         self::CONTROL_OID,
         self::EXTENDED_OID,
-    ];
-
-    // A later version's parts share the prefix.
-    private const PART_PREFIX = 'freedsx';
-
-    private const IDENTITIES = [
-        AccessSubjectKind::Anyone,
-        AccessSubjectKind::Anonymous,
-        AccessSubjectKind::Authenticated,
-        AccessSubjectKind::Self,
-        AccessSubjectKind::Administrators,
-        AccessSubjectKind::Replicas,
     ];
 
     /**
@@ -139,7 +101,10 @@ readonly class AccessRuleEntry
 
     public static function dnOf(StoredAccessRule $rule): Dn
     {
-        return new Dn('cn=' . Rdn::escape($rule->name) . ',' . ConfigDn::Access->value);
+        return RuleName::toDn(
+            $rule->name,
+            ConfigDn::Access,
+        );
     }
 
     public static function build(StoredAccessRule $rule): Entry
@@ -155,71 +120,23 @@ readonly class AccessRuleEntry
      */
     public static function read(Entry $entry): StoredAccessRule
     {
-        self::assertKnownParts(...$entry->getAttributes());
-        $classes = $entry->get(AttributeTypeOid::NAME_OBJECT_CLASS);
-
-        if ($classes?->has(self::OBJECT_CLASS, caseSensitive: false) !== true) {
-            throw new InvalidArgumentException(sprintf(
-                'An access rule must be of the class "%s".',
-                self::OBJECT_CLASS,
-            ));
-        }
-
+        RuleAttributes::assertRule(
+            $entry,
+            self::OBJECT_CLASS,
+            self::PARTS,
+        );
         $values = new SettingValues($entry);
 
         return new StoredAccessRule(
-            self::nameOf($entry),
-            $values->nonNegativeInteger(self::ORDER) ?? self::failMissing(self::ORDER),
+            RuleName::of($entry),
+            RuleAttributes::orderOf($values),
             self::effectOf($values),
-            self::subjectsOf($values),
+            RuleSubjectAttributes::read($values),
             $values->all(self::PRESET) === []
                 ? self::rightsOf($values)
                 : self::presetsOf($values),
             $values->all(AttributeTypeOid::NAME_DESCRIPTION)[0] ?? null,
         );
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private static function assertKnownParts(Attribute ...$attributes): void
-    {
-        $known = array_map(
-            strtolower(...),
-            self::PARTS,
-        );
-
-        foreach ($attributes as $attribute) {
-            $name = strtolower($attribute->getName());
-
-            if (!str_starts_with($name, self::PART_PREFIX)) {
-                continue;
-            }
-
-            if ($attribute->hasOptions() || !in_array($name, $known, true)) {
-                throw new InvalidArgumentException(sprintf(
-                    'An access rule cannot hold the attribute "%s".',
-                    $attribute->getDescription(),
-                ));
-            }
-        }
-    }
-
-    /**
-     * @throws InvalidArgumentException when the entry holds another name beside the one in its DN
-     */
-    private static function nameOf(Entry $entry): string
-    {
-        $names = (new SettingValues($entry))->all(AttributeTypeOid::NAME_CN);
-        $rdn = $entry->getDn()->getRdn();
-        $isNamedByCn = !$rdn->isMultivalued()
-            && strtolower($rdn->getName()) === AttributeTypeOid::NAME_CN;
-
-        if ($isNamedByCn && count($names) === 1) {
-            return $names[0];
-        }
-
-        throw new InvalidArgumentException('An access rule must have one name, the "cn" in its DN.');
     }
 
     /**
@@ -235,77 +152,8 @@ readonly class AccessRuleEntry
         return match ($effect) {
             self::ALLOW => Effect::Allow,
             self::DENY => Effect::Deny,
-            default => self::failMissing(self::EFFECT),
+            default => RuleAttributes::failMissing(self::EFFECT),
         };
-    }
-
-    /**
-     * @return list<AccessSubject>
-     *
-     * @throws InvalidArgumentException
-     */
-    private static function subjectsOf(SettingValues $values): array
-    {
-        $identities = $values->words(
-            self::IDENTITY,
-            array_column(
-                self::IDENTITIES,
-                'value',
-            ),
-        );
-
-        return [
-            ...array_map(
-                static fn(string $word): AccessSubject => AccessSubject::identity(AccessSubjectKind::from($word)),
-                $identities,
-            ),
-            ...array_map(
-                AccessSubject::user(...),
-                $values->all(self::USER),
-            ),
-            ...array_map(
-                AccessSubject::userSubtree(...),
-                $values->all(self::USER_SUBTREE),
-            ),
-            ...self::groupsOf($values),
-            ...array_map(
-                AccessSubject::node(...),
-                $values->all(self::NODE),
-            ),
-        ];
-    }
-
-    /**
-     * @return list<AccessSubject>
-     *
-     * @throws InvalidArgumentException
-     */
-    private static function groupsOf(SettingValues $values): array
-    {
-        $groups = $values->all(self::GROUP);
-        $memberAttribute = $values->one(self::MEMBER_ATTRIBUTE);
-
-        if ($memberAttribute === null) {
-            return array_map(
-                static fn(string $dn): AccessSubject => AccessSubject::group($dn),
-                $groups,
-            );
-        }
-        if ($groups === []) {
-            throw new InvalidArgumentException(sprintf(
-                'The attribute "%s" needs a group in "%s".',
-                self::MEMBER_ATTRIBUTE,
-                self::GROUP,
-            ));
-        }
-
-        return array_map(
-            static fn(string $dn): AccessSubject => AccessSubject::group(
-                $dn,
-                $memberAttribute,
-            ),
-            $groups,
-        );
     }
 
     /**
@@ -421,16 +269,5 @@ readonly class AccessRuleEntry
                 ...$named,
             ]
             : $named;
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private static function failMissing(string $attribute): never
-    {
-        throw new InvalidArgumentException(sprintf(
-            'An access rule must hold the attribute "%s".',
-            $attribute,
-        ));
     }
 }

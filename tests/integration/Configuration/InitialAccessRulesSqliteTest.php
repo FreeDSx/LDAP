@@ -20,9 +20,9 @@ use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -108,7 +108,7 @@ final class InitialAccessRulesSqliteTest extends TestCase
             order: 20,
             presets: [AccessPreset::PasswordReset],
         )
-            ->to(AccessSubject::group('cn=helpdesk,dc=foo,dc=bar'))
+            ->to(RuleSubject::group('cn=helpdesk,dc=foo,dc=bar'))
             ->on(AccessTarget::subtree('ou=people,dc=foo,dc=bar'));
     }
 
@@ -119,7 +119,7 @@ final class InitialAccessRulesSqliteTest extends TestCase
             order: 10,
             rights: [AccessRight::Read],
         )
-            ->to(AccessSubject::anyone())
+            ->to(RuleSubject::anyone())
             ->on(AccessTarget::everyEntry())
             ->forAttributes('telephoneNumber');
     }

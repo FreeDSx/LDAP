@@ -18,11 +18,11 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -185,7 +185,7 @@ final class AccessSettingsTest extends TestCase
             $order,
             [AccessRight::Delete],
         )
-            ->to(AccessSubject::authenticated())
+            ->to(RuleSubject::authenticated())
             ->on(AccessTarget::everyEntry());
     }
 
@@ -198,7 +198,7 @@ final class AccessSettingsTest extends TestCase
             $name,
             $order,
             $effect,
-            [AccessSubject::identity(AccessSubjectKind::Authenticated)],
+            [RuleSubject::identity(RuleSubjectKind::Authenticated)],
             new AccessScope(
                 [AccessRight::Delete],
                 [AccessTarget::everyEntry()],

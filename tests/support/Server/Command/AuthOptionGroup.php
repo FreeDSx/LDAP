@@ -10,9 +10,9 @@ use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -174,7 +174,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 $options,
                 self::managingContent(
                     'anonymous managing the content',
-                    AccessSubject::anonymous(),
+                    RuleSubject::anonymous(),
                 ),
             );
         }
@@ -192,7 +192,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
                 $options,
                 self::proxying(
                     'the user acting as anyone',
-                    AccessSubject::user('cn=user,dc=foo,dc=bar'),
+                    RuleSubject::user('cn=user,dc=foo,dc=bar'),
                     AccessTarget::everyEntry(),
                 ),
             );
@@ -208,11 +208,11 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $options,
             self::managingContent(
                 'nodes managing the content',
-                AccessSubject::replicas(),
+                RuleSubject::replicas(),
             ),
             self::proxying(
                 'nodes acting as others',
-                AccessSubject::replicas(),
+                RuleSubject::replicas(),
                 AccessTarget::subtree(self::CONTENT_DN),
             ),
         );
@@ -220,7 +220,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     private static function managingContent(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
     ): AccessRule {
         return AccessRule::preset(
             $name,
@@ -233,7 +233,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
 
     private static function proxying(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
         AccessTarget $target,
     ): AccessRule {
         return AccessRule::allow(
@@ -283,7 +283,7 @@ final class AuthOptionGroup implements ServerOptionGroupInterface
             $options,
             self::proxying(
                 'the certificate user acting as others',
-                AccessSubject::user(self::EXTERNAL_USER_DN),
+                RuleSubject::user(self::EXTERNAL_USER_DN),
                 AccessTarget::subtree(self::CONTENT_DN),
             ),
         );

@@ -36,12 +36,12 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -320,7 +320,7 @@ final class AccessRuleCompilerTest extends TestCase
                 [AccessTarget::everyEntry()],
                 ['mail'],
             ),
-            AccessSubject::identity(AccessSubjectKind::Self),
+            RuleSubject::identity(RuleSubjectKind::Self),
         ));
 
         self::assertSame(
@@ -566,7 +566,7 @@ final class AccessRuleCompilerTest extends TestCase
 
     #[DataProvider('subjectProvider')]
     public function test_a_rule_is_for_its_subject_alone(
-        AccessSubject $who,
+        RuleSubject $who,
         TokenInterface $token,
         bool $isTheSubject,
     ): void {
@@ -583,7 +583,7 @@ final class AccessRuleCompilerTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{AccessSubject, TokenInterface, bool}>
+     * @return iterable<string, array{RuleSubject, TokenInterface, bool}>
      */
     public static function subjectProvider(): iterable
     {
@@ -597,47 +597,47 @@ final class AccessRuleCompilerTest extends TestCase
         ));
         $subjects = [
             'anyone' => [
-                AccessSubject::identity(AccessSubjectKind::Anyone),
+                RuleSubject::identity(RuleSubjectKind::Anyone),
                 $anonymous,
                 null,
             ],
             'anonymous' => [
-                AccessSubject::identity(AccessSubjectKind::Anonymous),
+                RuleSubject::identity(RuleSubjectKind::Anonymous),
                 $anonymous,
                 $alice,
             ],
             'authenticated' => [
-                AccessSubject::identity(AccessSubjectKind::Authenticated),
+                RuleSubject::identity(RuleSubjectKind::Authenticated),
                 $alice,
                 $anonymous,
             ],
             'self' => [
-                AccessSubject::identity(AccessSubjectKind::Self),
+                RuleSubject::identity(RuleSubjectKind::Self),
                 $administrator,
                 $alice,
             ],
             'administrators' => [
-                AccessSubject::identity(AccessSubjectKind::Administrators),
+                RuleSubject::identity(RuleSubjectKind::Administrators),
                 $administrator,
                 $alice,
             ],
             'replicas' => [
-                AccessSubject::identity(AccessSubjectKind::Replicas),
+                RuleSubject::identity(RuleSubjectKind::Replicas),
                 $replica,
                 $alice,
             ],
             'a node' => [
-                AccessSubject::node('edge1'),
+                RuleSubject::node('edge1'),
                 $replica,
                 $alice,
             ],
             'a user' => [
-                AccessSubject::user(self::HELPDESK),
+                RuleSubject::user(self::HELPDESK),
                 $helpdesk,
                 $alice,
             ],
             'a subtree of users' => [
-                AccessSubject::userSubtree(self::PEOPLE),
+                RuleSubject::userSubtree(self::PEOPLE),
                 $alice,
                 $helpdesk,
             ],
@@ -662,7 +662,7 @@ final class AccessRuleCompilerTest extends TestCase
 
     #[DataProvider('memberAttributeProvider')]
     public function test_a_group_is_read_by_its_member_attribute(
-        AccessSubject $group,
+        RuleSubject $group,
         bool $isMember,
     ): void {
         $this->serve(self::allow(
@@ -678,19 +678,19 @@ final class AccessRuleCompilerTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{AccessSubject, bool}>
+     * @return iterable<string, array{RuleSubject, bool}>
      */
     public static function memberAttributeProvider(): iterable
     {
         yield 'the attribute holding the members' => [
-            AccessSubject::group(
+            RuleSubject::group(
                 self::GROUP,
                 'uniqueMember',
             ),
             true,
         ];
         yield 'the default one' => [
-            AccessSubject::group(self::GROUP),
+            RuleSubject::group(self::GROUP),
             false,
         ];
     }
@@ -699,8 +699,8 @@ final class AccessRuleCompilerTest extends TestCase
     {
         $this->serve(self::allow(
             self::deleting(),
-            AccessSubject::user('cn=other,dc=foo,dc=bar'),
-            AccessSubject::user(self::HELPDESK),
+            RuleSubject::user('cn=other,dc=foo,dc=bar'),
+            RuleSubject::user(self::HELPDESK),
         ));
 
         self::assertSame(
@@ -971,7 +971,7 @@ final class AccessRuleCompilerTest extends TestCase
 
     private static function allow(
         AccessScope|PresetScope $scope,
-        AccessSubject ...$subjects,
+        RuleSubject ...$subjects,
     ): StoredAccessRule {
         return self::rule(
             Effect::Allow,
@@ -982,7 +982,7 @@ final class AccessRuleCompilerTest extends TestCase
 
     private static function deny(
         AccessScope $scope,
-        AccessSubject ...$subjects,
+        RuleSubject ...$subjects,
     ): StoredAccessRule {
         return self::rule(
             Effect::Deny,
@@ -994,14 +994,14 @@ final class AccessRuleCompilerTest extends TestCase
     private static function rule(
         Effect $effect,
         AccessScope|PresetScope $scope,
-        AccessSubject ...$subjects,
+        RuleSubject ...$subjects,
     ): StoredAccessRule {
         return new StoredAccessRule(
             'a stored rule',
             10,
             $effect,
             $subjects === []
-                ? [AccessSubject::identity(AccessSubjectKind::Authenticated)]
+                ? [RuleSubject::identity(RuleSubjectKind::Authenticated)]
                 : array_values($subjects),
             $scope,
         );

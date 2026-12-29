@@ -24,10 +24,10 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeAccess;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -50,7 +50,7 @@ final class AccessPolicyFactoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $everyone = AccessSubject::identity(AccessSubjectKind::Anyone);
+        $everyone = RuleSubject::identity(RuleSubjectKind::Anyone);
         $this->policy = (new AccessPolicyFactory())->make(
             SchemaResource::Core->load(),
             new AccessSettings(

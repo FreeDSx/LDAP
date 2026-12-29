@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -75,7 +76,7 @@ final class StoredAccessSettingsTest extends TestCase
         $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny('second')));
         $this->storage->store(EntryFixture::withUuid(AccessRuleFixture::deny(
             'first',
-            [AccessRuleEntry::ORDER => ['5']],
+            [RuleAttributes::ORDER => ['5']],
         )));
 
         self::assertSame(

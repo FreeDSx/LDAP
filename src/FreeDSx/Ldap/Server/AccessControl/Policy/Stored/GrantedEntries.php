@@ -18,8 +18,8 @@ use FreeDSx\Ldap\Server\AccessControl\Target\ExceptTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 
 /**
@@ -34,7 +34,7 @@ readonly class GrantedEntries
     public function __construct(
         private Effect $effect,
         private AccessScope $scope,
-        private AccessSubjectKind $kind,
+        private RuleSubjectKind $kind,
     ) {}
 
     /**
@@ -65,7 +65,7 @@ readonly class GrantedEntries
      */
     public function applyWithoutAnEntry(): bool
     {
-        if ($this->kind === AccessSubjectKind::Self) {
+        if ($this->kind === RuleSubjectKind::Self) {
             return false;
         }
 

@@ -13,11 +13,11 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
@@ -247,7 +247,7 @@ final class LdapPasswordPolicyCommand extends Command
                 100,
                 [AccessRight::Control],
             )
-                ->to(AccessSubject::user(self::RESET_PROXY_DN))
+                ->to(RuleSubject::user(self::RESET_PROXY_DN))
                 ->on(AccessTarget::everyEntry())
                 ->forOids(Control::OID_PROXY_AUTHORIZATION),
             AccessRule::preset(
@@ -255,7 +255,7 @@ final class LdapPasswordPolicyCommand extends Command
                 100,
                 [AccessPreset::ManageEntries],
             )
-                ->to(AccessSubject::user(self::WRITER_DN))
+                ->to(RuleSubject::user(self::WRITER_DN))
                 ->on(AccessTarget::everyEntry()),
             // The policy tests use a self write of a personal attribute as an ordinary, non-password write.
             AccessRule::allow(
@@ -263,7 +263,7 @@ final class LdapPasswordPolicyCommand extends Command
                 100,
                 [AccessRight::Modify],
             )
-                ->to(AccessSubject::self())
+                ->to(RuleSubject::self())
                 ->on(AccessTarget::everyEntry())
                 ->forAttributes(
                     'description',
@@ -274,7 +274,7 @@ final class LdapPasswordPolicyCommand extends Command
                 100,
                 [AccessPreset::AccountStatus],
             )
-                ->to(AccessSubject::user(self::HELPDESK_DN))
+                ->to(RuleSubject::user(self::HELPDESK_DN))
                 ->on(AccessTarget::entry(self::USER_DN)),
         ];
     }
@@ -290,7 +290,7 @@ final class LdapPasswordPolicyCommand extends Command
                 10,
                 [AccessRight::Modify],
             )
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(AccessTarget::entry(self::FROZEN_DN))
                 ->forAttributes('userPassword'),
             AccessRule::preset(
@@ -298,7 +298,7 @@ final class LdapPasswordPolicyCommand extends Command
                 20,
                 [AccessPreset::PasswordReset],
             )
-                ->to(AccessSubject::user(self::HELPDESK_DN))
+                ->to(RuleSubject::user(self::HELPDESK_DN))
                 ->on(AccessTarget::everyEntry()),
             // Of the two accounts that must change their password, only the first may.
             AccessRule::allow(
@@ -306,7 +306,7 @@ final class LdapPasswordPolicyCommand extends Command
                 20,
                 [AccessRight::Modify],
             )
-                ->to(AccessSubject::self())
+                ->to(RuleSubject::self())
                 ->on(AccessTarget::entry(self::RESET_PROXY_DN))
                 ->forAttributes('userPassword'),
             AccessRule::deny(
@@ -315,8 +315,8 @@ final class LdapPasswordPolicyCommand extends Command
                 [AccessRight::Modify],
             )
                 ->to(
-                    AccessSubject::user(self::RESET_PROXY_DN),
-                    AccessSubject::user(self::RESET_USER_DN),
+                    RuleSubject::user(self::RESET_PROXY_DN),
+                    RuleSubject::user(self::RESET_USER_DN),
                 )
                 ->on(AccessTarget::everyEntry())
                 ->forAttributes('*'),

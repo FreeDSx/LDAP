@@ -19,8 +19,8 @@ use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -67,8 +67,8 @@ final class AccessRuleTest extends TestCase
                 order: 10,
                 rights: [AccessRight::Modify, AccessRight::Read],
             )
-                ->to(AccessSubject::group(self::HELPDESK))
-                ->to(AccessSubject::administrators())
+                ->to(RuleSubject::group(self::HELPDESK))
+                ->to(RuleSubject::administrators())
                 ->on(AccessTarget::subtree(self::PEOPLE))
                 ->on(AccessTarget::entry('cn=alice,dc=foo,dc=bar'))
                 ->forAttributes('telephoneNumber')
@@ -95,7 +95,7 @@ final class AccessRuleTest extends TestCase
                 order: 20,
                 presets: [AccessPreset::PasswordReset],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::subtree(self::PEOPLE)),
             [
                 'objectClass' => self::OBJECT_CLASSES,
@@ -113,7 +113,7 @@ final class AccessRuleTest extends TestCase
                 order: 0,
                 rights: [AccessRight::Control],
             )
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(AccessTarget::everyEntry())
                 ->forOids(Control::OID_SUBTREE_DELETE),
             [
@@ -133,7 +133,7 @@ final class AccessRuleTest extends TestCase
                 order: 0,
                 rights: [AccessRight::Extended, AccessRight::Extended],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->forOids(ExtendedRequest::OID_PPOLICY_STATE_FORWARD),
             [
                 'objectClass' => self::OBJECT_CLASSES,
@@ -151,8 +151,8 @@ final class AccessRuleTest extends TestCase
                 order: 0,
                 rights: [AccessRight::Read],
             )
-                ->to(AccessSubject::user('cn=alice,dc=foo,dc=bar'))
-                ->to(AccessSubject::user('CN=Alice, DC=foo, DC=bar'))
+                ->to(RuleSubject::user('cn=alice,dc=foo,dc=bar'))
+                ->to(RuleSubject::user('CN=Alice, DC=foo, DC=bar'))
                 ->on(AccessTarget::subtree(self::PEOPLE))
                 ->on(AccessTarget::subtree('OU=People,DC=foo,DC=bar'))
                 ->forAttributes('mail')
@@ -175,7 +175,7 @@ final class AccessRuleTest extends TestCase
         $subject = self::resets()->describedAs('The first');
 
         $subject
-            ->to(AccessSubject::administrators())
+            ->to(RuleSubject::administrators())
             ->on(AccessTarget::everyEntry())
             ->describedAs('Another');
 
@@ -210,7 +210,7 @@ final class AccessRuleTest extends TestCase
                 'resets',
                 order: 10,
                 presets: [AccessPreset::PasswordReset],
-            )->to(AccessSubject::authenticated()),
+            )->to(RuleSubject::authenticated()),
         ];
         yield 'no preset' => [
             AccessRule::preset(
@@ -218,7 +218,7 @@ final class AccessRuleTest extends TestCase
                 order: 10,
                 presets: [],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::everyEntry()),
         ];
         yield 'a preset limited to an attribute' => [self::resets()->forAttributes('mail')];
@@ -229,7 +229,7 @@ final class AccessRuleTest extends TestCase
                 order: 10,
                 presets: [AccessPreset::PasswordPolicyStateAccess],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::subtree(self::PEOPLE)),
         ];
         yield 'an empty description' => [self::resets()->describedAs('')];
@@ -240,7 +240,7 @@ final class AccessRuleTest extends TestCase
                 order: 10,
                 presets: [AccessPreset::PasswordReset],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::everyEntry()),
         ];
     }
@@ -261,7 +261,7 @@ final class AccessRuleTest extends TestCase
             order: 10,
             presets: [AccessPreset::PasswordReset],
         )
-            ->to(AccessSubject::authenticated())
+            ->to(RuleSubject::authenticated())
             ->on(AccessTarget::subtree(self::PEOPLE));
     }
 }

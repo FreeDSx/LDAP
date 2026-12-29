@@ -11,16 +11,14 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
+namespace FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\OverriddenSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
@@ -33,29 +31,28 @@ use FreeDSx\Ldap\Server\Utility\Uuid;
 use function sprintf;
 
 /**
- * Stores the configured access rules once, and reports any the directory later serves otherwise.
+ * Stores the configured rules of one kind once, and reports any the directory later serves otherwise.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class AccessRuleInitializer implements DirectoryInitializerInterface
+readonly class RuleInitializer implements DirectoryInitializerInterface
 {
     /**
-     * @param list<StoredAccessRule> $configured
+     * @param list<Entry> $configured
      */
     public function __construct(
         private ConfigEntryWriter $writes,
         private ReadEntryInterface $storage,
-        private StoredAccessRules $stored,
-        private AccessRuleRegistrations $registrations,
+        private RuleKindInterface $kind,
         private array $configured,
         private EventLogger $events,
     ) {}
 
     /**
      * @throws RuntimeException when a configured rule names an attribute the schema does not define
-     * @throws UnreadableAccessRuleException when a stored rule that may be a deny cannot be read
+     * @throws InvalidArgumentException when a stored rule that may not be left out cannot be read
      */
     public function initialize(): void
     {
@@ -64,14 +61,14 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
         }
 
         if ($this->unmarkedSettings() !== null) {
-            // An allow stored without its deny would let in what the deny keeps out.
+            // Storing only some of the rules could let in what the others keep out.
             $this->writes->whileHolding(
-                ConfigDn::Access->dn(),
+                $this->kind->container()->dn(),
                 $this->store(...),
             );
         }
 
-        $this->reportOverridden($this->stored->read());
+        $this->reportOverridden();
     }
 
     /**
@@ -85,14 +82,14 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
             return;
         }
 
-        if ($this->stored->read()->isEmpty()) {
+        if (!$this->kind->hasStored()) {
             $this->insertConfigured();
         }
 
         // Keeps the configured rules out once the manager deletes the last of its own.
         $this->writes->store($settings->add(
             SeededEntryInitializer::SEEDED_SETTING,
-            AccessRuleEntry::OBJECT_CLASS,
+            $this->kind->objectClass(),
         ));
     }
 
@@ -101,13 +98,9 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
      */
     private function insertConfigured(): void
     {
-        foreach ($this->configured as $rule) {
-            $entry = AccessRuleEntry::build($rule);
-            $this->assertValid(
-                $rule,
-                $entry,
-            );
-            $this->writes->insert($entry->set(
+        foreach ($this->configured as $entry) {
+            $this->assertValid($entry);
+            $this->writes->insert((clone $entry)->set(
                 AttributeTypeOid::NAME_ENTRY_UUID,
                 Uuid::v4(),
             ));
@@ -117,17 +110,15 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
     /**
      * @throws RuntimeException
      */
-    private function assertValid(
-        StoredAccessRule $rule,
-        Entry $entry,
-    ): void {
+    private function assertValid(Entry $entry): void
+    {
         try {
-            $this->registrations->assertValid($entry);
+            $this->kind->assertValid($entry);
         } catch (OperationException $e) {
             throw new RuntimeException(
                 sprintf(
-                    'The access rule "%s" cannot be stored: %s',
-                    $rule->name,
+                    'The rule "%s" cannot be stored: %s',
+                    $entry->getDn()->toString(),
                     $e->getMessage(),
                 ),
                 previous: $e,
@@ -136,15 +127,15 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * @return ?Entry The access settings, or null once the configured rules were stored or kept out.
+     * @return ?Entry The settings the rules are beneath, or null once the configured ones were stored or kept out.
      */
     private function unmarkedSettings(): ?Entry
     {
-        $settings = $this->storage->find(ConfigDn::Access->dn()->normalize());
+        $settings = $this->storage->find($this->kind->container()->dn()->normalize());
         $isMarked = $settings
             ?->get(SeededEntryInitializer::SEEDED_SETTING)
             ?->has(
-                AccessRuleEntry::OBJECT_CLASS,
+                $this->kind->objectClass(),
                 caseSensitive: false,
             ) === true;
 
@@ -153,18 +144,22 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
             : $settings;
     }
 
-    private function reportOverridden(ReadAccessRules $stored): void
+    /**
+     * @throws InvalidArgumentException
+     */
+    private function reportOverridden(): void
     {
         $served = [];
 
-        foreach ($stored->rules as $rule) {
-            $served[self::keyOf($rule)] = AccessRuleEntry::build($rule);
+        foreach ($this->kind->stored() as $entry) {
+            $served[$entry->getDn()->normalizedString()] = $entry;
         }
 
-        foreach ($this->configured as $rule) {
-            $entry = $served[self::keyOf($rule)] ?? new Entry(AccessRuleEntry::dnOf($rule));
+        foreach ($this->configured as $configured) {
+            $dn = $configured->getDn();
+            $entry = $served[$dn->normalizedString()] ?? new Entry($dn);
             $overridden = OverriddenSettings::between(
-                AccessRuleEntry::build($rule),
+                $configured,
                 $entry,
                 $entry,
             );
@@ -181,12 +176,5 @@ readonly class AccessRuleInitializer implements DirectoryInitializerInterface
                 ],
             );
         }
-    }
-
-    private static function keyOf(StoredAccessRule $rule): string
-    {
-        return AccessRuleEntry::dnOf($rule)
-            ->normalize()
-            ->toString();
     }
 }

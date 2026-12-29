@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use FreeDSx\Ldap\Server\Logging\NodeRefusedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
@@ -617,7 +618,7 @@ trait ReplicaAccessTestsTrait
         $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(AccessRuleFixture::deny(
             'keep from replicas',
             [
-                AccessRuleEntry::IDENTITY => ['replicas'],
+                RuleSubjectAttributes::IDENTITY => ['replicas'],
                 AccessRuleEntry::EVERY_ENTRY => [],
                 AccessRuleEntry::SUBTREE => [$denied],
             ],

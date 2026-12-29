@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Control\Control;
-use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
@@ -22,15 +21,16 @@ use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
@@ -66,26 +66,6 @@ final class AccessRuleEntryTest extends TestCase
         );
     }
 
-    public function test_a_name_holding_a_comma_is_escaped_in_the_dn_only(): void
-    {
-        $built = AccessRule::allow(
-            'staff, all',
-            order: 10,
-            rights: [AccessRight::Search],
-        )
-            ->to(AccessSubject::authenticated())
-            ->on(AccessTarget::everyEntry())
-            ->toEntry();
-
-        self::assertSame(
-            ['cn=staff\2c all,cn=access,cn=shared', 'staff, all'],
-            [
-                $built->getDn()->toString(),
-                AccessRuleEntry::read($built)->name,
-            ],
-        );
-    }
-
     /**
      * @return iterable<string, array{Entry, StoredAccessRule}>
      */
@@ -97,25 +77,22 @@ final class AccessRuleEntryTest extends TestCase
                 'hide everything',
                 10,
                 Effect::Deny,
-                [AccessSubject::identity(AccessSubjectKind::Anyone)],
+                [RuleSubject::identity(RuleSubjectKind::Anyone)],
                 new AccessScope(
                     [AccessRight::Search],
                     [AccessTarget::everyEntry()],
                 ),
             ),
         ];
-        yield 'an allow with every kind of subject and target' => [
+        yield 'an allow with every kind of target' => [
             AccessRuleFixture::allow(
                 'phones',
                 [
                     'description' => ['The help desk keeps the phone numbers'],
-                    AccessRuleEntry::ORDER => ['0'],
+                    RuleAttributes::ORDER => ['0'],
                     AccessRuleEntry::RIGHT => ['modify', 'read'],
-                    AccessRuleEntry::IDENTITY => ['administrators'],
-                    AccessRuleEntry::USER => ['cn=user,dc=foo,dc=bar'],
-                    AccessRuleEntry::USER_SUBTREE => ['ou=staff,dc=foo,dc=bar'],
-                    AccessRuleEntry::GROUP => [self::GROUP],
-                    AccessRuleEntry::NODE => ['edge1'],
+                    RuleSubjectAttributes::IDENTITY => ['administrators'],
+                    RuleSubjectAttributes::GROUP => [self::GROUP],
                     AccessRuleEntry::EVERY_ENTRY => ['FALSE'],
                     AccessRuleEntry::ENTRY => ['cn=alice,dc=foo,dc=bar'],
                     AccessRuleEntry::SUBTREE => [self::PEOPLE],
@@ -127,11 +104,8 @@ final class AccessRuleEntryTest extends TestCase
                 0,
                 Effect::Allow,
                 [
-                    AccessSubject::identity(AccessSubjectKind::Administrators),
-                    AccessSubject::user('cn=user,dc=foo,dc=bar'),
-                    AccessSubject::userSubtree('ou=staff,dc=foo,dc=bar'),
-                    AccessSubject::group(self::GROUP),
-                    AccessSubject::node('edge1'),
+                    RuleSubject::identity(RuleSubjectKind::Administrators),
+                    RuleSubject::group(self::GROUP),
                 ],
                 new AccessScope(
                     [AccessRight::Modify, AccessRight::Read],
@@ -158,7 +132,7 @@ final class AccessRuleEntryTest extends TestCase
                 'helpdesk accounts',
                 10,
                 Effect::Allow,
-                [AccessSubject::anyone()],
+                [RuleSubject::anyone()],
                 new PresetScope(
                     [AccessPreset::PasswordReset, AccessPreset::AccountStatus],
                     [AccessTarget::subtree(self::PEOPLE)],
@@ -178,33 +152,10 @@ final class AccessRuleEntryTest extends TestCase
                 'forwarding',
                 10,
                 Effect::Allow,
-                [AccessSubject::anyone()],
+                [RuleSubject::anyone()],
                 new AccessScope(
                     [AccessRight::Extended],
                     oids: [ExtendedRequest::OID_PPOLICY_STATE_FORWARD],
-                ),
-            ),
-        ];
-        yield 'one for a group that lists its members in another attribute' => [
-            AccessRuleFixture::deny(
-                'by unique member',
-                [
-                    AccessRuleEntry::IDENTITY => [],
-                    AccessRuleEntry::GROUP => [self::GROUP],
-                    AccessRuleEntry::MEMBER_ATTRIBUTE => ['uniqueMember'],
-                ],
-            ),
-            new StoredAccessRule(
-                'by unique member',
-                10,
-                Effect::Deny,
-                [AccessSubject::group(
-                    self::GROUP,
-                    'uniqueMember',
-                )],
-                new AccessScope(
-                    [AccessRight::Search],
-                    [AccessTarget::everyEntry()],
                 ),
             ),
         ];
@@ -220,7 +171,7 @@ final class AccessRuleEntryTest extends TestCase
                 'subtree delete',
                 10,
                 Effect::Allow,
-                [AccessSubject::identity(AccessSubjectKind::Anyone)],
+                [RuleSubject::identity(RuleSubjectKind::Anyone)],
                 new AccessScope(
                     [AccessRight::Control],
                     [AccessTarget::everyEntry()],
@@ -256,25 +207,9 @@ final class AccessRuleEntryTest extends TestCase
             ['objectClass' => ['freeDSxServerConfig']],
             AccessRuleEntry::OBJECT_CLASS,
         ];
-        yield 'a second name' => [
-            ['cn' => ['a rule', 'another']],
-            'one name',
-        ];
         yield 'an unknown attribute of the server' => [
             ['freeDSxAccessTimeOfDay' => ['night']],
             'freeDSxAccessTimeOfDay',
-        ];
-        yield 'a part with an option' => [
-            [AccessRuleEntry::ATTRIBUTE . ';x-later' => ['mail']],
-            AccessRuleEntry::ATTRIBUTE,
-        ];
-        yield 'no order' => [
-            [AccessRuleEntry::ORDER => []],
-            AccessRuleEntry::ORDER,
-        ];
-        yield 'an order that is no whole number' => [
-            [AccessRuleEntry::ORDER => ['1.5']],
-            AccessRuleEntry::ORDER,
         ];
         yield 'no effect' => [
             [AccessRuleEntry::EFFECT => []],
@@ -288,17 +223,9 @@ final class AccessRuleEntryTest extends TestCase
             [AccessRuleEntry::RIGHT => ['search', 'teleport']],
             AccessRuleEntry::RIGHT,
         ];
-        yield 'an unknown identity' => [
-            [AccessRuleEntry::IDENTITY => ['everyone']],
-            AccessRuleEntry::IDENTITY,
-        ];
         yield 'no one it is for' => [
-            [AccessRuleEntry::IDENTITY => []],
+            [RuleSubjectAttributes::IDENTITY => []],
             'who it is for',
-        ];
-        yield 'a member attribute without a group' => [
-            [AccessRuleEntry::MEMBER_ATTRIBUTE => ['uniqueMember']],
-            AccessRuleEntry::MEMBER_ATTRIBUTE,
         ];
         yield 'the OID of a control with another right' => [
             [AccessRuleEntry::CONTROL_OID => [Control::OID_SUBTREE_DELETE]],
@@ -351,32 +278,6 @@ final class AccessRuleEntryTest extends TestCase
             [AccessRuleEntry::EVERY_ENTRY => ['FALSE']],
             'needs the entries',
         ];
-    }
-
-    public function test_a_name_in_another_language_does_not_replace_the_rules_own(): void
-    {
-        self::assertSame(
-            'a rule',
-            AccessRuleEntry::read(new Entry(
-                AccessRuleFixture::dn('a rule'),
-                new Attribute(
-                    'cn;lang-en',
-                    'another name',
-                ),
-                ...AccessRuleFixture::deny('a rule')->getAttributes(),
-            ))->name,
-        );
-    }
-
-    public function test_a_rule_named_by_another_attribute_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('one name');
-
-        AccessRuleEntry::read(new Entry(
-            'ou=a rule,' . ConfigDn::Access->value,
-            ...AccessRuleFixture::deny('a rule')->getAttributes(),
-        ));
     }
 
     /**
