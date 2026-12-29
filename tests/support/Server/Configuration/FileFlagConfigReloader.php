@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\ServerOptions;
 use RuntimeException;
@@ -89,6 +90,13 @@ final readonly class FileFlagConfigReloader implements ConfigReloaderInterface
         if ($flag === 'unstartable') {
             $reloaded->getInitialSettings()
                 ->setManagerPassword('{PBKDF2-SHA512}10000$c2FsdA$aGFzaA');
+
+            return $reloaded;
+        }
+
+        if ($flag === 'without-client-certificates') {
+            $reloaded->getNetworkConfig()
+                ->setClientCertificates(ClientCertificates::None);
 
             return $reloaded;
         }

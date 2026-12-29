@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -53,6 +54,7 @@ readonly class SocketServerFactory
             $this->removeExistingSocketIfNeeded($resource);
         }
 
+        $clientCertificates = $this->network->getClientCertificates();
         $socketServerOptions = (new SocketServerOptions())
             ->setTransport(Transport::from($this->network->getTransport()))
             ->setIdleTimeout($this->network->getIdleTimeout())
@@ -64,9 +66,12 @@ readonly class SocketServerFactory
             ->setSslCertPassphrase($this->network->getSslCertPassphrase())
             ->setSslCryptoMethod($this->network->getMinTlsVersion()->toServerCryptoMethod())
             ->setSslCiphers($this->network->getSslCiphers())
-            ->setSslValidateCert($this->network->isSslValidateCert())
+            ->setSslValidateCert($clientCertificates->areVerified())
+            ->setSslRequirePeerCert($clientCertificates === ClientCertificates::Required)
             ->setSslCapturePeerCert($this->runtime->capturesPeerCertificates())
             ->setSslCaCert($this->network->getSslCaCert())
+            // Otherwise the certificates in PHP's own CA directory are trusted too.
+            ->setSslCaPath('')
             ->setTimeoutHandshake($this->network->getSslHandshakeTimeout())
             ->setBacklog($this->runtime->backlog())
             ->setReusePort($this->reusePort)

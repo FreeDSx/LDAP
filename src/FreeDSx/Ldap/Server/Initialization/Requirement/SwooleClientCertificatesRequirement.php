@@ -30,9 +30,9 @@ readonly class SwooleClientCertificatesRequirement implements RequirementInterfa
 
     public function assertMet(): void
     {
-        if ($this->options->getNetworkConfig()->isSslValidateCert()) {
+        if ($this->options->getNetworkConfig()->getClientCertificates()->areVerified()) {
             throw new RuntimeException(
-                'The Swoole runner cannot verify client certificates. Unset sslValidateCert or use the PCNTL runner.',
+                'The Swoole runner cannot verify client certificates. Unset clientCertificates or use another runner.',
             );
         }
     }

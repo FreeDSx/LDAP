@@ -113,9 +113,9 @@ final class ExternalMechanismOptionsBuilder implements MechanismOptionsBuilderIn
             );
         }
 
-        if (!$this->options->getNetworkConfig()->isSslValidateCert()) {
+        if (!$this->options->getNetworkConfig()->getClientCertificates()->areVerified()) {
             throw new OperationException(
-                'SASL EXTERNAL requires client certificate validation to be enabled.',
+                'SASL EXTERNAL requires a server that verifies client certificates.',
                 ResultCode::INAPPROPRIATE_AUTHENTICATION,
             );
         }

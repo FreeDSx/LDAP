@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Requirement;
 
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SwooleClientCertificatesRequirement;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
@@ -31,9 +32,9 @@ final class SwooleClientCertificatesRequirementTest extends TestCase
         $this->subject = new SwooleClientCertificatesRequirement($this->options);
     }
 
-    public function test_the_swoole_runner_is_refused_when_client_certificate_validation_is_on(): void
+    public function test_the_swoole_runner_is_refused_even_when_client_certificates_are_optional(): void
     {
-        $this->options->getNetworkConfig()->setSslValidateCert(true);
+        $this->options->getNetworkConfig()->setClientCertificates(ClientCertificates::Optional);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('The Swoole runner cannot verify client certificates.');

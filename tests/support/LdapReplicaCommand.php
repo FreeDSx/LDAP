@@ -12,6 +12,7 @@ use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
@@ -78,8 +79,6 @@ final class LdapReplicaCommand extends Command
     private const SEED = __DIR__ . '/../resources/seed/sync-seed.ldif';
 
     private const SASL_SEED = __DIR__ . '/../resources/seed/server-sasl-seed.ldif';
-
-    private const EXTERNAL_CA_CERT = __DIR__ . '/../resources/cert/test-cases/ext-ca.crt';
 
     protected function configure(): void
     {
@@ -327,8 +326,8 @@ final class LdapReplicaCommand extends Command
     ): void {
         TlsMode::StartTls->applyTo($options->getNetworkConfig());
         $options->getNetworkConfig()
-            ->setSslValidateCert(true)
-            ->setSslCaCert(self::EXTERNAL_CA_CERT);
+            ->setClientCertificates(ClientCertificates::Required)
+            ->setSslCaCert(TestCertificate::CA);
         $options->setExternalCredentialMapper(new SingleCertificateMapper(
             'extuser',
             $identity,

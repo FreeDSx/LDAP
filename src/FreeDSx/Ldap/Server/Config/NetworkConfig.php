@@ -92,7 +92,7 @@ final class NetworkConfig
 
     private string $sslCiphers = 'DEFAULT';
 
-    private bool $sslValidateCert = false;
+    private ClientCertificates $clientCertificates = ClientCertificates::None;
 
     private ?string $sslCaCert = null;
 
@@ -411,14 +411,14 @@ final class NetworkConfig
         return $this;
     }
 
-    public function isSslValidateCert(): bool
+    public function getClientCertificates(): ClientCertificates
     {
-        return $this->sslValidateCert;
+        return $this->clientCertificates;
     }
 
-    public function setSslValidateCert(bool $sslValidateCert): self
+    public function setClientCertificates(ClientCertificates $clientCertificates): self
     {
-        $this->sslValidateCert = $sslValidateCert;
+        $this->clientCertificates = $clientCertificates;
 
         return $this;
     }

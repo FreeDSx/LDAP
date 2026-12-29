@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\TlsVersion;
 use PHPUnit\Framework\TestCase;
@@ -418,16 +419,22 @@ final class NetworkConfigTest extends TestCase
         );
     }
 
-    public function test_ssl_validate_cert_is_disabled_by_default(): void
+    public function test_clients_are_not_asked_for_certificates_by_default(): void
     {
-        self::assertFalse($this->subject->isSslValidateCert());
+        self::assertSame(
+            ClientCertificates::None,
+            $this->subject->getClientCertificates(),
+        );
     }
 
-    public function test_it_can_enable_ssl_validate_cert(): void
+    public function test_it_can_set_client_certificates(): void
     {
-        $this->subject->setSslValidateCert(true);
+        $this->subject->setClientCertificates(ClientCertificates::Optional);
 
-        self::assertTrue($this->subject->isSslValidateCert());
+        self::assertSame(
+            ClientCertificates::Optional,
+            $this->subject->getClientCertificates(),
+        );
     }
 
     public function test_ssl_ca_cert_is_null_by_default(): void

@@ -23,6 +23,7 @@ use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
@@ -495,6 +496,19 @@ class ServerTestCase extends LdapTestCase
                 ->setSslValidateCert(false)
                 ->setUseSsl($useSsl),
         );
+    }
+
+    protected function certificateClient(
+        TestCertificate $certificate = TestCertificate::User,
+        bool $useSsl = true,
+    ): LdapClient {
+        return $this->getClient($certificate->applyTo(
+            (new ClientOptions())
+                ->setPort(TestWorker::port())
+                ->setServers(['127.0.0.1'])
+                ->setSslValidateCert(false)
+                ->setUseSsl($useSsl),
+        ));
     }
 
     private function sendServerConsoleEvent(int $event): void

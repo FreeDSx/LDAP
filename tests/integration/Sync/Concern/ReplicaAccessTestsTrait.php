@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
-use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
@@ -69,10 +68,6 @@ trait ReplicaAccessTestsTrait
     private const ADMITTED_ACCOUNT = 'cn=lockme,ou=people,dc=foo,dc=bar';
 
     private const PROVIDER_ADMINISTRATOR = 'cn=admin,dc=foo,dc=bar';
-
-    private const CLIENT_CERT = __DIR__ . '/../../../resources/cert/test-cases/ext-client.crt';
-
-    private const CLIENT_KEY = __DIR__ . '/../../../resources/cert/test-cases/ext-client.key';
 
     public function test_a_registered_node_binds_to_the_provider_but_never_to_the_replica(): void
     {
@@ -777,12 +772,7 @@ trait ReplicaAccessTestsTrait
 
     private function externalBindResult(): int
     {
-        $client = new LdapClient((new ClientOptions())
-            ->setServers(['127.0.0.1'])
-            ->setPort(TestWorker::port())
-            ->setSslValidateCert(false)
-            ->setSslCert(self::CLIENT_CERT)
-            ->setSslCertKey(self::CLIENT_KEY));
+        $client = $this->certificateClient(useSsl: false);
 
         try {
             $client->startTls();

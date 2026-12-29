@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Bind\Sasl;
 
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
+use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 final class OfferedSaslMechanismsTest extends TestCase
@@ -32,11 +34,14 @@ final class OfferedSaslMechanismsTest extends TestCase
         ]);
     }
 
-    public function test_external_is_offered_where_client_certificates_are_verified(): void
-    {
+    #[TestWith([ClientCertificates::Optional])]
+    #[TestWith([ClientCertificates::Required])]
+    public function test_external_is_offered_where_client_certificates_are_verified(
+        ClientCertificates $clientCertificates,
+    ): void {
         $subject = OfferedSaslMechanisms::of(
             $this->settings,
-            (new NetworkConfig())->setSslValidateCert(true),
+            (new NetworkConfig())->setClientCertificates($clientCertificates),
         );
 
         self::assertSame(
