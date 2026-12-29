@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorGroupMembers;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -42,18 +43,137 @@ final class AdministratorEntryGuardTest extends TestCase
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
+    private const MEMBER_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
+
+    private const PEOPLE_DN = 'ou=people,dc=foo,dc=bar';
+
+    private const KIOSKS_DN = 'ou=kiosks,dc=foo,dc=bar';
+
+    private const VACATED_DN = 'ou=vacated,dc=foo,dc=bar';
+
     private AdministratorEntryGuard $subject;
 
     protected function setUp(): void
     {
-        $this->subject = self::guardOver(Entry::fromArray(
-            ConfigDn::Access->value,
-            [
-                'cn' => ['access'],
-                'freeDSxAccessAdministrator' => ['2.5.4.3=admin,ou=staff,dc=foo,dc=bar'],
-                'freeDSxAccessAdministratorGroup' => [self::GROUP_DN],
-            ],
-        ));
+        $this->subject = self::guardOver(
+            Entry::fromArray(
+                ConfigDn::Access->value,
+                [
+                    'cn' => ['access'],
+                    'freeDSxAccessAdministrator' => ['2.5.4.3=admin,ou=staff,dc=foo,dc=bar'],
+                    'freeDSxAccessAdministratorGroup' => [self::GROUP_DN],
+                ],
+            ),
+            Entry::fromArray(
+                self::GROUP_DN,
+                [
+                    'objectClass' => ['groupOfNames'],
+                    'member' => [
+                        self::MEMBER_DN,
+                        'cn=bob,' . self::VACATED_DN,
+                    ],
+                ],
+            ),
+            Entry::fromArray(self::PEOPLE_DN),
+            Entry::fromArray(self::MEMBER_DN),
+            Entry::fromArray(self::KIOSKS_DN),
+            Entry::fromArray('cn=kiosk,' . self::KIOSKS_DN),
+        );
+    }
+
+    public function test_only_an_administrator_can_delete_a_container_that_holds_one(): void
+    {
+        $this->subject->assertMayDelete(
+            new Dn(self::PEOPLE_DN),
+            self::contextOf(BindToken::fromDn(self::ADMIN_DN)),
+        );
+
+        $this->expectException(AccessDeniedException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->assertMayDelete(
+            new Dn(self::PEOPLE_DN),
+            self::contextOf(BindToken::fromDn(self::USER_DN)),
+        );
+    }
+
+    #[DataProvider('containerMoveProvider')]
+    public function test_only_an_administrator_can_move_a_container_from_or_to_a_name_that_holds_one(
+        string $from,
+        string $to,
+    ): void {
+        $this->subject->assertMayMove(
+            new Dn($from),
+            new Dn($to),
+            self::contextOf(BindToken::fromDn(self::ADMIN_DN)),
+        );
+
+        $this->expectException(AccessDeniedException::class);
+        $this->expectExceptionCode(ResultCode::INSUFFICIENT_ACCESS_RIGHTS);
+
+        $this->subject->assertMayMove(
+            new Dn($from),
+            new Dn($to),
+            self::contextOf(BindToken::fromDn(self::USER_DN)),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function containerMoveProvider(): iterable
+    {
+        yield 'away with an administrator in it' => [
+            self::PEOPLE_DN,
+            'ou=elsewhere,dc=foo,dc=bar',
+        ];
+        yield 'to a name an administrator is still listed beneath' => [
+            self::KIOSKS_DN,
+            self::VACATED_DN,
+        ];
+    }
+
+    public function test_a_refusal_names_the_rule_that_protects_administrators(): void
+    {
+        try {
+            $this->subject->assertMayDelete(
+                new Dn(self::PEOPLE_DN),
+                self::contextOf(BindToken::fromDn(self::USER_DN)),
+            );
+            self::fail('The delete should have been refused.');
+        } catch (AccessDeniedException $e) {
+            self::assertSame(
+                'built-in:administrator-entries',
+                AccessDeniedException::ruleBehind($e),
+            );
+        }
+    }
+
+    public function test_an_entry_with_nothing_beneath_it_is_left_to_the_access_rules(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $this->subject->assertMayMove(
+            new Dn('cn=kiosk,' . self::KIOSKS_DN),
+            new Dn(self::VACATED_DN),
+            self::contextOf(BindToken::fromDn(self::USER_DN)),
+        );
+    }
+
+    public function test_a_container_without_an_administrator_can_be_moved_and_deleted(): void
+    {
+        $this->expectNotToPerformAssertions();
+        $context = self::contextOf(BindToken::fromDn(self::USER_DN));
+
+        $this->subject->assertMayMove(
+            new Dn(self::KIOSKS_DN),
+            new Dn('ou=terminals,dc=foo,dc=bar'),
+            $context,
+        );
+        $this->subject->assertMayDelete(
+            new Dn(self::KIOSKS_DN),
+            $context,
+        );
     }
 
     #[DataProvider('heldDnProvider')]
@@ -246,11 +366,20 @@ final class AdministratorEntryGuardTest extends TestCase
 
     private static function guardOver(Entry ...$entries): AdministratorEntryGuard
     {
+        $storage = EntryFixture::inMemoryStorage(...$entries);
+        $schema = TestServerOptions::defaults()->getSchema();
+        $spelling = new AttributeTypeSpelling($schema);
+
         return new AdministratorEntryGuard(
-            EntryFixture::inMemoryStorage(...$entries),
+            $storage,
             new AccessSection(),
-            new AttributeTypeSpelling(TestServerOptions::defaults()->getSchema()),
+            $spelling,
             new WriterStanding(Subject::dn(self::ADMIN_DN)),
+            new AdministratorGroupMembers(
+                $storage,
+                $schema,
+                $spelling,
+            ),
         );
     }
 

@@ -41,12 +41,16 @@ class AccessDeniedException extends OperationException
     }
 
     /**
-     * The name of the rule behind a refusal, or null when there is none.
+     * The name of the rule behind a refusal, or behind the one it was rethrown for, or null when there is none.
      */
     public static function ruleBehind(OperationException $refusal): ?string
     {
-        return $refusal instanceof self
-            ? $refusal->rule
+        $denial = $refusal instanceof self
+            ? $refusal
+            : $refusal->getPrevious();
+
+        return $denial instanceof self
+            ? $denial->rule
             : null;
     }
 }

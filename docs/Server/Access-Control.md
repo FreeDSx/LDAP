@@ -42,7 +42,7 @@ These always apply. A stored rule can allow more or deny more, except where note
 | `built-in:authenticated-reads`   | Anyone who has bound can search and compare                                                          |
 | `built-in:self-password`         | Users can change their own password                                                                  |
 | `built-in:administrators`        | [Administrators](#administrators) can do everything but read passwords                               |
-| `built-in:administrator-entries` | Only administrators and the manager can add, change, rename or delete an administrator's entry or an administrators' group. No stored rule changes this |
+| `built-in:administrator-entries` | Only administrators and the manager can add, change, rename or delete an administrator's entry or an administrators' group, or rename or delete a container that holds one. No stored rule changes this |
 | `built-in:credential-protection` | No one can read passwords, and only administrators can reset them, unlock accounts or assign password policies |
 | `built-in:monitor-access`        | Only administrators can search `cn=monitor`                                                          |
 | `built-in:replicas`              | [Registered nodes](Configuration.md#registered-nodes) can sync the directory                         |

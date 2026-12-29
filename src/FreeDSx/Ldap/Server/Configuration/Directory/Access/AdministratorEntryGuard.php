@@ -23,13 +23,14 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
+use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 
 use function sprintf;
 
 /**
- * Keeps another entry from taking the DN the access settings know an administrator or a group of them by.
+ * Keeps the administrators and their groups at the DNs they are known by, and other entries from taking those.
  *
  * @internal
  *
@@ -42,6 +43,7 @@ readonly class AdministratorEntryGuard
         private AccessSection $section,
         private AttributeTypeSpelling $spelling,
         private WriterStanding $writer,
+        private AdministratorGroupMembers $members,
     ) {}
 
     /**
@@ -55,15 +57,15 @@ readonly class AdministratorEntryGuard
             return;
         }
 
-        foreach ($this->namedDNs() as $named) {
+        foreach ($this->namedDNs($this->settings()) as $named) {
             if ($named->equals($dn) && !$this->writer->isAdministrator($context, $dn)) {
-                self::refuseArrival();
+                self::refuse();
             }
         }
     }
 
     /**
-     * @throws OperationException when the settings name the entry or one beneath it
+     * @throws OperationException when it holds an entry the settings name, or an administrator and the writer is none
      */
     public function assertMayDelete(
         Dn $dn,
@@ -73,14 +75,24 @@ readonly class AdministratorEntryGuard
             return;
         }
 
+        $settings = $this->settings();
         self::assertHoldsNone(
             $dn,
-            $this->namedDNs(),
+            $this->namedDNs($settings),
+        );
+
+        if ($this->writer->isAdministrator($context, $dn)) {
+            return;
+        }
+
+        $this->assertCarriesNoMember(
+            $settings,
+            $dn,
         );
     }
 
     /**
-     * @throws OperationException when the settings name an entry it moves, or a new DN and the writer is no administrator
+     * @throws OperationException when it moves an entry the settings name, or the writer is no administrator and either DN holds one
      */
     public function assertMayMove(
         Dn $from,
@@ -91,33 +103,41 @@ readonly class AdministratorEntryGuard
             return;
         }
 
-        $namedDNs = $this->namedDNs();
+        $settings = $this->settings();
+        $namedDNs = $this->namedDNs($settings);
         self::assertHoldsNone(
             $from,
             $namedDNs,
         );
 
-        // The entries beneath the moved one arrive with it.
-        if (self::holdsAny($to, $namedDNs) && !$this->writer->isAdministrator($context, $to)) {
-            self::refuseArrival();
+        if ($this->writer->isAdministrator($context, $to)) {
+            return;
         }
+        // The entries beneath the moved one arrive with it.
+        if (self::holdsAny($to, $namedDNs)) {
+            self::refuse();
+        }
+
+        $this->assertCarriesNoMember(
+            $settings,
+            $from,
+            $to,
+        );
     }
 
     /**
-     * @return list<Dn>
-     *
      * @throws OperationException
      */
-    private function namedDNs(): array
+    private function settings(): AccessSettings
     {
         $entry = $this->storage->find($this->section->dn()->normalize());
 
         if ($entry === null) {
-            return [];
+            return new AccessSettings();
         }
 
         try {
-            $settings = $this->section->settingsOf($entry);
+            return $this->section->settingsOf($entry);
         } catch (InvalidArgumentException $e) {
             throw new OperationException(
                 'The access settings could not be read.',
@@ -125,14 +145,58 @@ readonly class AdministratorEntryGuard
                 $e,
             );
         }
+    }
 
-        $namedDNs = [];
+    /**
+     * @return list<Dn>
+     */
+    private function namedDNs(AccessSettings $settings): array
+    {
+        return [
+            ...$this->respelled($settings->getAdministrators()),
+            ...$this->respelled($settings->getAdministratorGroups()),
+        ];
+    }
 
-        foreach ([...$settings->getAdministrators(), ...$settings->getAdministratorGroups()] as $dn) {
-            $namedDNs[] = $this->spelling->dn(new Dn($dn));
+    /**
+     * @param list<string> $names
+     *
+     * @return list<Dn>
+     */
+    private function respelled(array $names): array
+    {
+        $respelled = [];
+
+        foreach ($names as $name) {
+            $respelled[] = $this->spelling->dn(new Dn($name));
         }
 
-        return $namedDNs;
+        return $respelled;
+    }
+
+    /**
+     * @throws AccessDeniedException
+     */
+    private function assertCarriesNoMember(
+        AccessSettings $settings,
+        Dn $dn,
+        ?Dn $newDn = null,
+    ): void {
+        // An entry on its own is already decided by the access rules.
+        if (!$this->storage->hasChildren($dn->normalize())) {
+            return;
+        }
+
+        $isHeld = $this->members->areWithin(
+            $this->respelled($settings->getAdministratorGroups()),
+            $dn,
+            // A group can still list a member beneath the new name after its entry was moved away.
+            $newDn ?? $dn,
+        );
+
+        if ($isHeld) {
+            self::refuse();
+        }
     }
 
     /**
@@ -176,8 +240,8 @@ readonly class AdministratorEntryGuard
     /**
      * @throws AccessDeniedException
      */
-    private static function refuseArrival(): never
+    private static function refuse(): never
     {
-        throw new AccessDeniedException(BuiltInRule::Administrators->value);
+        throw new AccessDeniedException(BuiltInRule::AdministratorEntries->value);
     }
 }
