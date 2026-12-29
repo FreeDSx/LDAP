@@ -19,8 +19,7 @@ use FreeDSx\Ldap\Exception\ResponseAlreadySentException;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
-use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\FailureAnswerTrait;
@@ -38,7 +37,8 @@ readonly class RequestDispatcher
     public function __construct(
         private ServerQueue $queue,
         private MiddlewareHandlerInterface $requestPipeline,
-        private EventLogger $eventLogger,
+        private ServerAuthorization $authorization,
+        private OperationAuditor $auditor,
         private ConnectionContext $connectionContext,
         private ResponseFactory $responseFactory = new ResponseFactory(),
     ) {}
@@ -54,18 +54,21 @@ readonly class RequestDispatcher
                 null,
                 $this->connectionContext,
             ));
-        } catch (ResponseAlreadySentException) {
-            # A handler already sent the response (e.g. SASL, which needs the correct multi-round message ID), so
-            # there is nothing further to do for this message.
+        } catch (ResponseAlreadySentException $e) {
+            # A handler already sent the response, such as SASL under the message ID of a later round.
+            $this->auditor->recordServerFailure(
+                $message,
+                $e,
+                $this->authorization->getToken(),
+            );
         } catch (AnswerableExceptionInterface $e) {
             # No middleware sees a failure thrown above the writer; a failed bind keeps the session (RFC 4511 4.2.1).
             $failure = $this->answerFor($e) ?? throw $e;
 
-            $this->eventLogger->recordFailure(
-                ServerEvent::OperationRefused,
+            $this->auditor->recordUnprocessed(
+                $message,
                 $failure,
-                message: $message,
-                cause: $failure->getPrevious(),
+                $this->authorization->getToken(),
             );
             $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                 $message,

@@ -44,12 +44,14 @@ class StoredScramMockSecret implements ScramMockSecretInterface
 
     private function stored(): string
     {
+        $failure = null;
+
         try {
             $secret = (string) $this->storage->find(
                 ConfigDn::Sasl->dn()->normalize(),
                 EntryProjection::unbounded(),
             )?->get(SaslEntry::SECRET)?->firstValue();
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
             $secret = '';
         }
 
@@ -60,6 +62,7 @@ class StoredScramMockSecret implements ScramMockSecretInterface
         throw new OperationException(
             'SCRAM binds are unavailable until the server holds the shared configuration.',
             ResultCode::UNAVAILABLE,
+            $failure,
         );
     }
 }

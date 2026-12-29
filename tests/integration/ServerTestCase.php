@@ -242,6 +242,39 @@ class ServerTestCase extends LdapTestCase
         }
     }
 
+    /**
+     * Connects without binding, leaving each connection for the server to accept and hold.
+     *
+     * @return list<resource>
+     */
+    protected function openRawClients(int $count): array
+    {
+        $clients = [];
+        for ($i = 0; $i < $count; $i++) {
+            $client = @stream_socket_client(
+                'tcp://127.0.0.1:' . TestWorker::port(),
+                $errorNumber,
+                $errorMessage,
+                0.1,
+            );
+            if ($client !== false) {
+                $clients[] = $client;
+            }
+        }
+
+        return $clients;
+    }
+
+    /**
+     * @param list<resource> $clients
+     */
+    protected function closeRawClients(array $clients): void
+    {
+        foreach ($clients as $client) {
+            fclose($client);
+        }
+    }
+
     protected function waitForServerOutput(string $marker): string
     {
         $process = $this->overrideProcess ?? self::$sharedProcess

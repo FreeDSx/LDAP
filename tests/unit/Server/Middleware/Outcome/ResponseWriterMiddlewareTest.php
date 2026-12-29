@@ -46,8 +46,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryAlreadyExistsException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Middleware\Outcome\ResponseWriterMiddleware;
+use FreeDSx\Ldap\Server\Operation\AuditableResult;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -56,6 +62,7 @@ use FreeDSx\Socket\Exception\WriteTimeoutException;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\StreamMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
@@ -238,6 +245,45 @@ final class ResponseWriterMiddlewareTest extends TestCase
         self::assertSame(
             ResultCode::BUSY,
             $done->getResultCode(),
+        );
+    }
+
+    public function test_a_storage_outage_mid_stream_is_logged_with_what_failed(): void
+    {
+        $outcome = $this->subject->process(
+            $this->contextFor((new SearchRequest(Filters::present('cn')))->base('dc=bar')),
+            new StreamMiddlewareHandler(ResponseStream::streaming(
+                (static function (): Generator {
+                    yield new LdapMessageResponse(
+                        1,
+                        new SearchResultEntry(Entry::create('cn=a,dc=bar')),
+                    );
+
+                    throw new StorageIoException('The connection to the database was lost.');
+                })(),
+                static fn(): SearchOperationResult => throw new OperationException('unreached'),
+            )),
+        )->outcome();
+        self::assertInstanceOf(
+            AuditableResult::class,
+            $outcome,
+        );
+
+        $logger = new RecordingLogger();
+        $outcome->record(
+            new OperationAuditor(new EventLogger(
+                $logger,
+                EventLogPolicy::all(),
+            )),
+            $this->mockToken,
+        );
+
+        self::assertSame(
+            [StorageIoException::class],
+            $logger->valuesOf(
+                ServerEvent::OperationFailed,
+                EventContext::EXCEPTION_CLASS,
+            ),
         );
     }
 

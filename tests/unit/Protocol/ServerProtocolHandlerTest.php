@@ -46,6 +46,7 @@ use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -883,7 +884,8 @@ final class ServerProtocolHandlerTest extends TestCase
             new RequestDispatcher(
                 $this->mockQueue,
                 $pipeline,
-                $eventLogger,
+                new ServerAuthorization(new AuthSettings()),
+                new OperationAuditor($eventLogger),
                 new ConnectionContext(),
             ),
             new SessionCloser(

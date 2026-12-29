@@ -61,6 +61,7 @@ use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\PasswordPolicy\Attempt\PasswordBindAttempt;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
@@ -732,7 +733,7 @@ final class SaslBindTest extends TestCase
             authorizer: $this->authorizer($resolver),
             credentialPolicy: $credentialPolicy,
             mechanisms: new OfferedSaslMechanisms([SaslMechanism::Plain]),
-            eventLogger: $eventLogger ?? new EventLogger(null),
+            auditor: new OperationAuditor($eventLogger ?? new EventLogger(null)),
             policyEnforcer: $enforcer,
         );
     }

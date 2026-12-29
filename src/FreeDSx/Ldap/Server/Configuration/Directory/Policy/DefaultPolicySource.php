@@ -58,7 +58,10 @@ readonly class DefaultPolicySource
         }
 
         return GoverningPolicy::fromEntry(
-            $this->backend->get($default) ?? throw new UnreadablePasswordPolicyException($default),
+            $this->backend->get($default) ?? throw new UnreadablePasswordPolicyException(
+                $default,
+                new InvalidArgumentException('The entry of the default password policy does not exist.'),
+            ),
         );
     }
 

@@ -71,7 +71,7 @@ readonly class NodeCredentialAdmission implements NodeCredentialAdmissionInterfa
         );
 
         if ($decision->isUndecided()) {
-            self::failUnavailable();
+            self::failUnavailable($decision->cause);
         }
 
         return $decision->isAllowed();

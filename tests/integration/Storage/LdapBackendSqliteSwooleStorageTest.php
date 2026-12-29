@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\BrokenDatabaseTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 
 /**
@@ -22,6 +23,7 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 #[Group('runner-twin-swoole')]
 final class LdapBackendSqliteSwooleStorageTest extends LdapBackendStorageTestCase
 {
+    use BrokenDatabaseTestsTrait;
     use LinkedReferenceTestsTrait;
 
     public static function setUpBeforeClass(): void

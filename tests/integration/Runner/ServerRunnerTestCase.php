@@ -18,7 +18,6 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 use function array_diff;
 use function array_map;
@@ -80,39 +79,6 @@ abstract class ServerRunnerTestCase extends ServerTestCase
             $openFileLimit,
             $phpArgs,
         );
-    }
-
-    /**
-     * Connects without binding, leaving each connection for the server to accept and hold.
-     *
-     * @return list<resource>
-     */
-    protected function openRawClients(int $count): array
-    {
-        $clients = [];
-        for ($i = 0; $i < $count; $i++) {
-            $client = @stream_socket_client(
-                'tcp://127.0.0.1:' . TestWorker::port(),
-                $errorNumber,
-                $errorMessage,
-                0.1,
-            );
-            if ($client !== false) {
-                $clients[] = $client;
-            }
-        }
-
-        return $clients;
-    }
-
-    /**
-     * @param list<resource> $clients
-     */
-    protected function closeRawClients(array $clients): void
-    {
-        foreach ($clients as $client) {
-            fclose($client);
-        }
     }
 
     /**

@@ -15,7 +15,13 @@ namespace FreeDSx\Ldap\Server\Logging;
 
 use FreeDSx\Ldap\Exception\AccessDeniedException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\ResponseAlreadySentException;
+use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
+use FreeDSx\Ldap\Server\Operation\FailedOperationResult;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 use Psr\Log\LoggerInterface;
@@ -33,6 +39,21 @@ use function class_exists;
  */
 final readonly class EventLogger
 {
+    private const RECORD_CLASSES = [
+        AccessDeniedException::class,
+        EventContext::class,
+        ExceptionLogging::class,
+        FailedOperationResult::class,
+        LogLevel::class,
+        OperationFailedReason::class,
+        OperationTargetDn::class,
+        OperationType::class,
+        ResponseAlreadySentException::class,
+        ServerFailure::class,
+        StorageIoException::class,
+        StorageResourceExhaustedException::class,
+    ];
+
     /**
      * @param array<string, mixed> $context Connection-scope context merged into every emitted event.
      */
@@ -178,10 +199,9 @@ final readonly class EventLogger
      */
     private static function loadRecordClasses(): void
     {
-        class_exists(AccessDeniedException::class);
-        class_exists(EventContext::class);
-        class_exists(ExceptionLogging::class);
-        class_exists(LogLevel::class);
+        foreach (self::RECORD_CLASSES as $class) {
+            class_exists($class);
+        }
     }
 
     /**

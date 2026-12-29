@@ -66,16 +66,22 @@ final class StoredScramMockSecretTest extends TestCase
         $this->subject->secret();
     }
 
-    public function test_a_storage_that_cannot_be_read_is_answered_as_unavailable(): void
+    public function test_a_storage_that_cannot_be_read_is_answered_as_unavailable_and_kept_as_the_cause(): void
     {
+        $failure = new RuntimeException('the database went away');
         $storage = $this->createStub(ReadEntryInterface::class);
         $storage->method('find')
-            ->willThrowException(new RuntimeException('the database went away'));
+            ->willThrowException($failure);
 
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
-
-        (new StoredScramMockSecret($storage))->secret();
+        try {
+            (new StoredScramMockSecret($storage))->secret();
+            self::fail('The secret should not have been read.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [ResultCode::UNAVAILABLE, $failure],
+                [$e->getCode(), $e->getPrevious()],
+            );
+        }
     }
 
     private function seed(): string

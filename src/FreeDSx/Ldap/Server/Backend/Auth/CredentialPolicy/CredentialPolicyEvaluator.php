@@ -157,8 +157,11 @@ class CredentialPolicyEvaluator
                 true,
                 $accountUuid === null ? null : $policy->members?->of($accountUuid),
             );
-        } catch (Throwable) {
-            return CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided);
+        } catch (Throwable $e) {
+            return CredentialPolicyDecision::undecided(
+                CredentialPolicyReason::Undecided,
+                $e,
+            );
         }
     }
 
@@ -210,7 +213,10 @@ class CredentialPolicyEvaluator
         ?AccountMemberships $memberships,
     ): ?CredentialPolicyDecision {
         if ($resolved->isUndecided) {
-            return CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided);
+            return CredentialPolicyDecision::undecided(
+                CredentialPolicyReason::AdministratorsUndecided,
+                $resolved->cause,
+            );
         }
         $token = BindToken::fromDn($account->toString());
         $isTokenDecided = true;
@@ -234,8 +240,11 @@ class CredentialPolicyEvaluator
 
                 $isTokenDecided = $isTokenDecided && $administrators instanceof TokenDecidedSubjectInterface;
             }
-        } catch (Throwable) {
-            return CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided);
+        } catch (Throwable $e) {
+            return CredentialPolicyDecision::undecided(
+                CredentialPolicyReason::AdministratorsUndecided,
+                $e,
+            );
         }
 
         // Only a subject the token alone decides can say no without the account's entry held here.
@@ -259,8 +268,8 @@ class CredentialPolicyEvaluator
                     ? $this->administratorGroup($subject)
                     : $subject;
             }
-        } catch (Throwable) {
-            return ResolvedAdministrators::undecided();
+        } catch (Throwable $e) {
+            return ResolvedAdministrators::undecided($e);
         }
 
         return new ResolvedAdministrators($subjects);

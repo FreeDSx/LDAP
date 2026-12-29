@@ -26,19 +26,23 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\RequestDispatcher;
+use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
+use FreeDSx\Ldap\Server\Token\BindToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
-
-use function sprintf;
+use Throwable;
 
 final class RequestDispatcherTest extends TestCase
 {
@@ -49,8 +53,14 @@ final class RequestDispatcherTest extends TestCase
      */
     private array $sent = [];
 
+    private ServerAuthorization $authorization;
+
+    private RecordingLogger $recordingLogger;
+
     protected function setUp(): void
     {
+        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->recordingLogger = new RecordingLogger();
         $this->mockQueue = $this->createMock(ServerQueue::class);
         $this->mockQueue
             ->method('sendMessage')
@@ -138,50 +148,84 @@ final class RequestDispatcherTest extends TestCase
             ->dispatch($this->modifyDnMessage());
     }
 
-    public function test_a_refusal_caused_by_a_storage_outage_logs_the_outage(): void
+    #[DataProvider('storageOutageProvider')]
+    public function test_a_bind_a_storage_outage_failed_is_logged_once_with_the_outage(Throwable $failure): void
     {
-        $recordingLogger = new RecordingLogger();
+        $this->dispatcherWith(new ThrowingMiddlewareHandler($failure))
+            ->dispatch(new LdapMessageRequest(
+                1,
+                new SimpleBindRequest(
+                    'cn=a,dc=bar',
+                    'secret',
+                ),
+            ));
 
-        $this->dispatcherWith(
-            new ThrowingMiddlewareHandler(new StorageIoException('The connection to the database was lost: gone away')),
-            new EventLogger(
-                $recordingLogger,
-                EventLogPolicy::all(),
-            ),
-        )->dispatch(new LdapMessageRequest(
-            1,
-            new SimpleBindRequest(
-                'cn=a,dc=bar',
-                'secret',
-            ),
-        ));
+        self::assertSame(
+            [ServerEvent::OperationFailed->value],
+            $this->recordingLogger->events(),
+        );
 
-        $record = $this->findRecord(
-            $recordingLogger,
-            ServerEvent::OperationRefused,
-        );
+        $context = $this->recordingLogger->records[0]['context'];
         self::assertSame(
-            ResultCode::UNAVAILABLE,
-            $record['context'][EventContext::RESULT_CODE],
-        );
-        self::assertSame(
-            StorageIoException::class,
-            $record['context']['exception_class'],
-        );
-        self::assertSame(
-            'The connection to the database was lost: gone away',
-            $record['context']['exception_message'],
+            [
+                ResultCode::UNAVAILABLE,
+                StorageIoException::class,
+                'The connection to the database was lost: gone away',
+            ],
+            [
+                $context[EventContext::RESULT_CODE],
+                $context[EventContext::EXCEPTION_CLASS],
+                $context[EventContext::EXCEPTION_MESSAGE],
+            ],
         );
     }
 
-    private function dispatcherWith(
-        MiddlewareHandlerInterface $pipeline,
-        EventLogger $eventLogger = new EventLogger(null),
-    ): RequestDispatcher {
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function storageOutageProvider(): iterable
+    {
+        $outage = new StorageIoException('The connection to the database was lost: gone away');
+
+        yield 'before a response was sent' => [$outage];
+        yield 'after a later round was answered' => [
+            new ResponseAlreadySentException(
+                'The backend storage is currently unavailable.',
+                ResultCode::UNAVAILABLE,
+                $outage,
+            ),
+        ];
+    }
+
+    public function test_a_failure_of_the_server_is_logged_against_who_is_bound(): void
+    {
+        $this->authorization->setToken(BindToken::fromDn('cn=alice,dc=bar'));
+
+        $this->dispatcherWith(new ThrowingMiddlewareHandler(new StorageIoException('Gone away.')))
+            ->dispatch($this->modifyDnMessage());
+
+        self::assertSame(
+            [[
+                EventContext::USERNAME => 'cn=alice,dc=bar',
+                EventContext::DN => 'cn=alice,dc=bar',
+            ]],
+            $this->recordingLogger->valuesOf(
+                ServerEvent::OperationFailed,
+                EventContext::SUBJECT,
+            ),
+        );
+    }
+
+    private function dispatcherWith(MiddlewareHandlerInterface $pipeline): RequestDispatcher
+    {
         return new RequestDispatcher(
             $this->mockQueue,
             $pipeline,
-            $eventLogger,
+            $this->authorization,
+            new OperationAuditor(new EventLogger(
+                $this->recordingLogger,
+                EventLogPolicy::all(),
+            )),
             new ConnectionContext(),
         );
     }
@@ -196,24 +240,5 @@ final class RequestDispatcherTest extends TestCase
                 true,
             ),
         );
-    }
-
-    /**
-     * @return array{level: string, message: string, context: array<string, mixed>}
-     */
-    private function findRecord(
-        RecordingLogger $logger,
-        ServerEvent $event,
-    ): array {
-        foreach ($logger->records as $record) {
-            if (($record['context'][EventContext::EVENT] ?? null) === $event->value) {
-                return $record;
-            }
-        }
-
-        self::fail(sprintf(
-            'No record found for event "%s".',
-            $event->value,
-        ));
     }
 }

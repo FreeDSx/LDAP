@@ -22,17 +22,21 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
 use FreeDSx\Ldap\Operation\Request\DeleteRequest;
+use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
@@ -40,10 +44,12 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
+use FreeDSx\Ldap\Server\Logging\OperationFailedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LogLevel;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
@@ -615,6 +621,262 @@ final class OperationAuditorTest extends TestCase
         );
     }
 
+    /**
+     * @param ?array<string, mixed> $target
+     * @param array<string, mixed> $subject
+     */
+    #[DataProvider('serverFailureProvider')]
+    public function test_a_request_the_server_failed_is_logged_with_what_it_asked_for(
+        RequestInterface $request,
+        string $operation,
+        ?array $target,
+        array $subject,
+    ): void {
+        $this->subject->recordUnprocessed(
+            self::wrap($request),
+            self::storageOutage(),
+            $this->token,
+        );
+
+        $record = $this->onlyRecord();
+        $context = $record['context'];
+        self::assertSame(
+            [
+                LogLevel::ERROR,
+                ServerEvent::OperationFailed->value,
+                self::MESSAGE_ID,
+                $operation,
+                $target,
+                $subject,
+                ResultCode::UNAVAILABLE,
+                OperationFailedReason::StorageUnavailable->value,
+                StorageIoException::class,
+                'The connection to the database was lost.',
+            ],
+            [
+                $record['level'],
+                $context[EventContext::EVENT],
+                $context[EventContext::MESSAGE_ID],
+                $context[EventContext::OPERATION],
+                $context[EventContext::TARGET] ?? null,
+                $context[EventContext::SUBJECT],
+                $context[EventContext::RESULT_CODE],
+                $context[EventContext::REASON],
+                $context[EventContext::EXCEPTION_CLASS],
+                $context[EventContext::EXCEPTION_MESSAGE],
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface, string, ?array<string, mixed>, array<string, mixed>}>
+     */
+    public static function serverFailureProvider(): iterable
+    {
+        $actor = [
+            EventContext::USERNAME => self::ACTOR_DN,
+            EventContext::DN => self::ACTOR_DN,
+        ];
+
+        yield 'a search' => [
+            (new SearchRequest(Filters::present('cn')))->base('dc=example,dc=com'),
+            'search',
+            [
+                EventContext::BASE_DN => 'dc=example,dc=com',
+                EventContext::SCOPE => SearchRequest::SCOPE_WHOLE_SUBTREE,
+            ],
+            $actor,
+        ];
+        yield 'a compare' => [
+            new CompareRequest(
+                self::TARGET_DN,
+                Filters::equal(
+                    'userPassword',
+                    'secret',
+                ),
+            ),
+            'compare',
+            [
+                EventContext::DN => self::TARGET_DN,
+                EventContext::ATTRIBUTE => 'userPassword',
+            ],
+            $actor,
+        ];
+        yield 'a rename' => [
+            new ModifyDnRequest(
+                self::TARGET_DN,
+                'cn=Robert',
+                true,
+            ),
+            'modify_dn',
+            [
+                EventContext::DN => self::TARGET_DN,
+                EventContext::NEW_RDN => 'cn=Robert',
+            ],
+            $actor,
+        ];
+        yield 'an extended request' => [
+            new ExtendedRequest(ExtendedRequest::OID_WHOAMI),
+            'extended',
+            null,
+            $actor,
+        ];
+        yield 'a simple bind' => [
+            new SimpleBindRequest(
+                self::TARGET_DN,
+                'secret',
+            ),
+            'bind',
+            null,
+            [EventContext::USERNAME => self::TARGET_DN],
+        ];
+    }
+
+    /**
+     * @return iterable<string, array{RequestInterface, string}>
+     */
+    public static function bindProvider(): iterable
+    {
+        yield 'simple' => [
+            new SimpleBindRequest(
+                self::TARGET_DN,
+                'secret',
+            ),
+            'simple',
+        ];
+        yield 'SASL' => [
+            new SaslBindRequest('SCRAM-SHA-256'),
+            'SCRAM-SHA-256',
+        ];
+    }
+
+    #[DataProvider('bindProvider')]
+    public function test_a_bind_is_logged_with_its_mechanism_and_version(
+        RequestInterface $request,
+        string $mechanism,
+    ): void {
+        $this->subject->recordBindSuccess(
+            self::wrap($request),
+            $this->token,
+        );
+        $this->subject->recordBindFailure(
+            self::wrap($request),
+            new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ),
+            self::TARGET_DN,
+        );
+
+        self::assertSame(
+            [
+                [ServerEvent::BindSuccess->value, $mechanism, 3],
+                [ServerEvent::BindFailure->value, $mechanism, 3],
+            ],
+            array_map(
+                static fn(array $record): array => [
+                    $record['context'][EventContext::EVENT],
+                    $record['context'][EventContext::MECHANISM],
+                    $record['context'][EventContext::VERSION],
+                ],
+                $this->recordingLogger->records,
+            ),
+        );
+    }
+
+    public function test_a_bind_the_server_failed_is_not_logged_as_a_refused_one(): void
+    {
+        $this->subject->recordBindFailure(
+            self::wrap(new SaslBindRequest('PLAIN')),
+            self::storageOutage(),
+            self::TARGET_DN,
+        );
+
+        self::assertSame(
+            [],
+            $this->recordingLogger->events(),
+        );
+    }
+
+    public function test_a_sasl_bind_the_server_failed_is_logged_with_its_mechanism(): void
+    {
+        $this->subject->recordUnprocessed(
+            self::wrap(new SaslBindRequest('SCRAM-SHA-256')),
+            self::storageOutage(),
+            $this->token,
+        );
+
+        self::assertSame(
+            ['SCRAM-SHA-256'],
+            $this->recordingLogger->valuesOf(
+                ServerEvent::OperationFailed,
+                EventContext::MECHANISM,
+            ),
+        );
+    }
+
+    public function test_a_failure_of_the_server_is_logged_once_whatever_was_processing_the_request(): void
+    {
+        $outage = self::storageOutage();
+
+        $this->subject->recordSearchFailure(
+            self::wrap(new SearchRequest(Filters::present('cn'))),
+            $outage,
+            $this->token,
+        );
+        $this->subject->recordCompareFailure(
+            self::wrap(new CompareRequest(
+                self::TARGET_DN,
+                Filters::equal(
+                    'cn',
+                    'Bob',
+                ),
+            )),
+            $outage,
+            $this->token,
+        );
+        $this->subject->recordPasswordModifyFailure(
+            self::wrap(new PasswordModifyRequest(self::TARGET_DN)),
+            $outage,
+            new Dn(self::TARGET_DN),
+            $this->token,
+        );
+        $this->subject->recordFailure(
+            self::wrap(new DeleteRequest(self::TARGET_DN)),
+            $outage,
+            $this->token,
+        );
+
+        self::assertSame(
+            ['search', 'compare', 'password_modify', 'delete'],
+            $this->recordingLogger->valuesOf(
+                ServerEvent::OperationFailed,
+                EventContext::OPERATION,
+            ),
+        );
+        self::assertCount(
+            4,
+            $this->recordingLogger->records,
+        );
+    }
+
+    public function test_a_request_refused_before_it_was_processed_is_logged_as_refused(): void
+    {
+        $this->subject->recordUnprocessed(
+            self::wrap(new DeleteRequest(self::TARGET_DN)),
+            new OperationException(
+                'Authentication required.',
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ),
+            $this->token,
+        );
+
+        self::assertSame(
+            [ServerEvent::OperationRefused->value],
+            $this->recordingLogger->events(),
+        );
+    }
+
     #[DataProvider('provideDispositions')]
     public function test_record_schema_violations_tags_validation_mode(
         SchemaViolationDisposition $disposition,
@@ -727,6 +989,15 @@ final class OperationAuditorTest extends TestCase
         self::assertSame(
             [],
             $this->recordingLogger->records,
+        );
+    }
+
+    private static function storageOutage(): OperationException
+    {
+        return new OperationException(
+            'The backend storage is currently unavailable.',
+            ResultCode::UNAVAILABLE,
+            new StorageIoException('The connection to the database was lost.'),
         );
     }
 

@@ -70,6 +70,9 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             HeldResponses::class => $this->makeHeldResponses(...),
             RequestArrival::class => $this->makeRequestArrival(...),
             EventLogger::class => $this->makeEventLogger(...),
+            OperationAuditor::class => static fn(Container $container): OperationAuditor => new OperationAuditor(
+                $container->get(EventLogger::class),
+            ),
             DecodeFailureResponder::class => $this->makeDecodeFailureResponder(...),
             SessionEndPolicy::class => $this->makeSessionEndPolicy(...),
             AnonymousBind::class => $this->makeAnonymousBind(...),
@@ -220,7 +223,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
                 $container->get(ServerQueue::class),
                 $container->get(ServerAuthorization::class),
                 $container->get(EventLogger::class),
-                new OperationAuditor($container->get(EventLogger::class)),
+                $container->get(OperationAuditor::class),
                 criticalControls: $container->get(CriticalControlValidator::class),
             ),
         );
@@ -256,7 +259,8 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         return new RequestDispatcher(
             queue: $container->get(ServerQueue::class),
             requestPipeline: $container->get(MiddlewareChain::class),
-            eventLogger: $container->get(EventLogger::class),
+            authorization: $container->get(ServerAuthorization::class),
+            auditor: $container->get(OperationAuditor::class),
             connectionContext: $container->get(ConnectionContext::class),
         );
     }

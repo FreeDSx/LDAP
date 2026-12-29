@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\BrokenDatabaseTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 
 /**
@@ -31,6 +32,7 @@ use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 #[Group('runner-twin-pcntl')]
 final class LdapBackendSqliteStorageTest extends LdapBackendStorageTestCase
 {
+    use BrokenDatabaseTestsTrait;
     use LinkedReferenceTestsTrait;
     use PcntlRunnerTrait;
 

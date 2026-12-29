@@ -114,12 +114,14 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | `ldap.schema.violation`          | notice | Add/Modify violates the schema (rejected, or allowed under Lenient mode / the Relax control) |
 | `ldap.paging.session_evicted`    | notice | A connection hit [maxPagingSessions](Configuration.md#maxpagingsessions), so its least recently started paged search was discarded |
 | `ldap.operation.refused`         | notice | A request was refused before it was processed (*off by default*) |
+| `ldap.operation.failed`          | error  | A request failed because of the server itself, with the cause in `reason` |
 | `ldap.message.decode_failed`     | notice | A request could not be decoded and was answered with an error (*off by default*) |
 
 | Event                       | Key               | Notes                                                     |
 |-----------------------------|-------------------|-----------------------------------------------------------|
 | `ldap.authz.denied.control` | `reason`          | `ignored` when the control was not critical and the request went ahead without it, or `refused` when it was critical and the request was answered `unavailableCriticalExtension`. |
 | `ldap.schema.violation`     | `validation_mode` | How it was handled: `strict` (rejected), `lenient` (allowed by policy), or `relaxed` (Relax control). |
+| `ldap.operation.failed`     | `reason`          | `storage_unavailable` when the database could not be reached, `storage_exhausted` when it ran out of resources, or `unexpected_error` for any other error in the server. |
 
 ### Directory Operations
 

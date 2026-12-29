@@ -238,7 +238,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             AuthorizationResolutionMiddleware::class => $this->makeAuthorizationResolutionMiddleware(...),
             OperationAuthorizationMiddleware::class => $this->makeOperationAuthorizationMiddleware(...),
             OperationAuditMiddleware::class => static fn(Container $container): OperationAuditMiddleware => new OperationAuditMiddleware(
-                new OperationAuditor($container->get(EventLogger::class)),
+                $container->get(OperationAuditor::class),
             ),
             ConfigChangeReloadMiddleware::class => $this->makeConfigChangeReloadMiddleware(...),
             SharedConfigGateMiddleware::class => $this->makeSharedConfigGateMiddleware(...),
@@ -545,7 +545,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         return new SimpleBind(
             queue: $container->get(ServerQueue::class),
             authenticator: $container->get(ConfigIdentityAuthenticator::class),
-            eventLogger: $container->get(EventLogger::class),
+            auditor: $container->get(OperationAuditor::class),
         );
     }
 
@@ -625,7 +625,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
                 $mechanisms->names(),
             ))),
             mechanisms: $mechanisms,
-            eventLogger: $container->get(EventLogger::class),
+            auditor: $container->get(OperationAuditor::class),
             policyEnforcer: $container->get(SaslBindPolicyEnforcer::class),
         );
     }

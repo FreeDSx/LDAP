@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 
+use Throwable;
+
 /**
  * Whether a credential policy admits an account, with the reason and the policy attribute it rests on, never a value.
  *
@@ -25,6 +27,7 @@ readonly class CredentialPolicyDecision
     private function __construct(
         public CredentialPolicyReason $reason,
         public string $attribute,
+        public ?Throwable $cause = null,
     ) {}
 
     public static function allow(): self
@@ -42,6 +45,20 @@ readonly class CredentialPolicyDecision
         return new self(
             $reason,
             $attribute,
+        );
+    }
+
+    /**
+     * Refuses because a failure kept the policy from deciding.
+     */
+    public static function undecided(
+        CredentialPolicyReason $reason,
+        ?Throwable $cause,
+    ): self {
+        return new self(
+            $reason,
+            '',
+            $cause,
         );
     }
 
