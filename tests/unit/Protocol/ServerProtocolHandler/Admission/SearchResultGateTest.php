@@ -36,8 +36,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -464,7 +464,7 @@ final class SearchResultGateTest extends TestCase
                 10,
                 [AccessRight::Read],
             )
-                ->to(AccessSubject::authenticated())
+                ->to(RuleSubject::authenticated())
                 ->on(AccessTarget::everyEntry())
                 ->forAttributes('userPassword'),
             AccessRule::allow(
@@ -472,7 +472,7 @@ final class SearchResultGateTest extends TestCase
                 10,
                 [AccessRight::ReadConfidential],
             )
-                ->to(AccessSubject::group(self::STAFF))
+                ->to(RuleSubject::group(self::STAFF))
                 ->forAttributes('userPassword'),
         );
         $gate = $this->fromContainer(

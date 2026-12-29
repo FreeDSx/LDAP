@@ -22,8 +22,8 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Middleware\Access\OperationAuthorizationMiddleware;
@@ -143,7 +143,7 @@ final class PrivilegedControlEventsTest extends TestCase
                 10,
                 [AccessRight::Modify],
             )
-                ->to(AccessSubject::self())
+                ->to(RuleSubject::self())
                 ->on(AccessTarget::everyEntry())
                 ->forAttributes('description'),
         );

@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Policy\Stored;
 
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatchers;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 

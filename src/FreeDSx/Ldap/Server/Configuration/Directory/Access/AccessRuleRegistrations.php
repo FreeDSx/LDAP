@@ -23,8 +23,8 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
 
 /**
  * What may be written to the entries holding the access rules every server shares.
@@ -80,21 +80,16 @@ readonly class AccessRuleRegistrations
      */
     private function assertNamesDefined(StoredAccessRule $rule): void
     {
-        $names = $rule->scope instanceof AccessScope
-            ? $rule->scope->namedAttributes()
-            : [];
-
-        foreach ($rule->subjects as $subject) {
-            if ($subject->getKind() === AccessSubjectKind::Group) {
-                $names[] = $subject->getMemberAttribute();
-            }
+        if ($this->schema === null) {
+            return;
         }
 
-        // A misspelled attribute would leave a deny protecting nothing.
-        foreach ($names as $name) {
-            if ($this->schema !== null && $this->schema->getAttributeType($name) === null) {
-                throw new InvalidArgumentException('The schema does not define an attribute the access rule names.');
-            }
-        }
+        RuleAttributes::assertNamesDefined(
+            $this->schema,
+            $rule->subjects,
+            $rule->scope instanceof AccessScope
+                ? $rule->scope->namedAttributes()
+                : [],
+        );
     }
 }

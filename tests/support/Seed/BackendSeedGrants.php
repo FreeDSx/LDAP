@@ -7,8 +7,8 @@ namespace Tests\Support\FreeDSx\Ldap\Seed;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 
 /**
  * The backend storage seed's naming context and the standing grants its rename and delete tests rely on.
@@ -80,7 +80,7 @@ final class BackendSeedGrants
             100,
             [AccessRight::Add],
         )
-            ->to(AccessSubject::user(self::ADDER_DN))
+            ->to(RuleSubject::user(self::ADDER_DN))
             ->on(AccessTarget::subtree(self::NAMING_CONTEXT))
             ->forAttributes(
                 'objectClass',
@@ -94,7 +94,7 @@ final class BackendSeedGrants
      */
     private static function moving(): array
     {
-        $mover = AccessSubject::user(self::MOVER_DN);
+        $mover = RuleSubject::user(self::MOVER_DN);
 
         return [
             AccessRule::allow(
@@ -138,7 +138,7 @@ final class BackendSeedGrants
                     AccessRight::MoveOut,
                 ],
             )
-                ->to(AccessSubject::group(self::MOVERS_GROUP_DN))
+                ->to(RuleSubject::group(self::MOVERS_GROUP_DN))
                 ->on(AccessTarget::subtree(self::NAMING_CONTEXT)),
         ];
     }
@@ -148,7 +148,7 @@ final class BackendSeedGrants
      */
     private static function deleting(): array
     {
-        $pruner = AccessSubject::user(self::PRUNER_DN);
+        $pruner = RuleSubject::user(self::PRUNER_DN);
 
         return [
             AccessRule::deny(

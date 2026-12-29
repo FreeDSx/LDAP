@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Access;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
@@ -21,15 +21,15 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
-use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleInitializer;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -45,7 +45,7 @@ use function array_map;
 use function array_values;
 use function sort;
 
-final class AccessRuleInitializerTest extends TestCase
+final class RuleInitializerTest extends TestCase
 {
     private InMemoryStorage $storage;
 
@@ -188,7 +188,7 @@ final class AccessRuleInitializerTest extends TestCase
             self::fail('The misspelled attribute was accepted.');
         } catch (RuntimeException $e) {
             self::assertStringContainsString(
-                '"typo"',
+                '"' . AccessRuleFixture::dn('typo') . '"',
                 $e->getMessage(),
             );
         }
@@ -238,7 +238,7 @@ final class AccessRuleInitializerTest extends TestCase
             order: 10,
             rights: [AccessRight::Read],
         )
-            ->to(AccessSubject::authenticated())
+            ->to(RuleSubject::authenticated())
             ->on(AccessTarget::everyEntry())
             ->forAttributes($attribute);
     }
@@ -257,7 +257,7 @@ final class AccessRuleInitializerTest extends TestCase
     ): void {
         $options = TestServerOptions::defaults();
 
-        (new AccessRuleInitializer(
+        (new RuleInitializer(
             new ConfigEntryWriter(
                 $this->storage,
                 $this->storage,
@@ -265,9 +265,14 @@ final class AccessRuleInitializerTest extends TestCase
                 $locks,
             ),
             $this->storage,
-            new StoredAccessRules($this->storage),
-            new AccessRuleRegistrations($options->getSchema()),
-            (new AccessSettings(rules: array_values($configured)))->getRules(),
+            new AccessRuleKind(
+                new StoredAccessRules($this->storage),
+                new AccessRuleRegistrations($options->getSchema()),
+            ),
+            array_map(
+                static fn(AccessRule $rule): Entry => $rule->toEntry(),
+                array_values($configured),
+            ),
             new EventLogger(
                 $this->logger,
                 $options->getEventLogPolicy(),

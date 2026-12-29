@@ -10,9 +10,9 @@ use FreeDSx\Ldap\Server\Config\Replication\NodeId;
 use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -141,14 +141,14 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             // A rule cannot name the root a sync may start from.
             $rules[] = self::syncing(
                 'syncing everything',
-                AccessSubject::user(self::SYNC_IDENTITY),
+                RuleSubject::user(self::SYNC_IDENTITY),
                 AccessTarget::everyEntry(),
             );
         }
         if ($input->getOption('allow-people-sync') === true) {
             $rules[] = self::syncing(
                 'people syncing',
-                AccessSubject::userSubtree('ou=people,dc=foo,dc=bar'),
+                RuleSubject::userSubtree('ou=people,dc=foo,dc=bar'),
                 AccessTarget::subtree('dc=foo,dc=bar'),
             );
         }
@@ -172,8 +172,8 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
         if ($hiddenFromSync !== []) {
             $rules[] = self::hiding('hidden from a sync')
                 ->to(
-                    AccessSubject::user(self::SYNC_IDENTITY),
-                    AccessSubject::replicas(),
+                    RuleSubject::user(self::SYNC_IDENTITY),
+                    RuleSubject::replicas(),
                 )
                 ->on(...array_map(
                     AccessTarget::subtree(...),
@@ -182,7 +182,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
         }
         if ($hiddenFromAnyone !== '') {
             $rules[] = self::hiding('hidden from anyone')
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(AccessTarget::subtree($hiddenFromAnyone));
         }
 
@@ -211,7 +211,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 10,
                 [AccessRight::Read],
             )
-                ->to(AccessSubject::user(self::SYNC_IDENTITY))
+                ->to(RuleSubject::user(self::SYNC_IDENTITY))
                 ->on(
                     AccessTarget::subtree('dc=foo,dc=bar'),
                     AccessTarget::subtree('dc=other,dc=test'),
@@ -224,7 +224,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 10,
                 [AccessRight::Modify],
             )
-                ->to(AccessSubject::replicas())
+                ->to(RuleSubject::replicas())
                 ->on(AccessTarget::subtree($deniedForward))
                 ->forAttributes(
                     PasswordPolicyOid::NAME_PWD_FAILURE_TIME,
@@ -239,7 +239,7 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
 
     private static function syncing(
         string $name,
-        AccessSubject $subject,
+        RuleSubject $subject,
         AccessTarget $target,
     ): AccessRule {
         return AccessRule::allow(

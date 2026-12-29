@@ -16,6 +16,8 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 
 use function array_filter;
 
@@ -76,10 +78,10 @@ final class AccessRuleFixture
             [
                 'objectClass' => [AccessRuleEntry::OBJECT_CLASS],
                 'cn' => [$name],
-                AccessRuleEntry::ORDER => ['10'],
+                RuleAttributes::ORDER => ['10'],
                 AccessRuleEntry::EFFECT => ['deny'],
                 AccessRuleEntry::RIGHT => ['search'],
-                AccessRuleEntry::IDENTITY => ['anyone'],
+                RuleSubjectAttributes::IDENTITY => ['anyone'],
                 AccessRuleEntry::EVERY_ENTRY => ['TRUE'],
                 ...$attributes,
             ],

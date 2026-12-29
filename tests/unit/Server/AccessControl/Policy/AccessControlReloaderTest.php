@@ -27,8 +27,8 @@ use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
@@ -218,7 +218,7 @@ final class AccessControlReloaderTest extends TestCase
 
         return (new AccessSettings())->withRules(
             $rule
-                ->to(AccessSubject::user($dn))
+                ->to(RuleSubject::user($dn))
                 ->forOids(self::OID)
                 ->toStored(),
         );

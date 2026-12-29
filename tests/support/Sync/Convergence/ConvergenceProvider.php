@@ -45,9 +45,9 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -294,7 +294,7 @@ final class ConvergenceProvider
                 AccessRight::Compare,
             ],
         )
-            ->to(AccessSubject::user(self::SYNC_IDENTITY))
+            ->to(RuleSubject::user(self::SYNC_IDENTITY))
             ->on(AccessTarget::subtree(self::HIDDEN));
 
         return (new ServerOptions(

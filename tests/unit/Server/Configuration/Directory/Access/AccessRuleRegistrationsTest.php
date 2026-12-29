@@ -25,6 +25,8 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
@@ -58,7 +60,7 @@ final class AccessRuleRegistrationsTest extends TestCase
     public static function requestProvider(): iterable
     {
         $change = Change::replace(
-            AccessRuleEntry::ORDER,
+            RuleAttributes::ORDER,
             '8',
         );
 
@@ -148,8 +150,8 @@ final class AccessRuleRegistrationsTest extends TestCase
             AccessRuleEntry::ATTRIBUTE => ['mial'],
         ]];
         yield 'a member attribute the schema does not define' => [[
-            AccessRuleEntry::GROUP => ['cn=staff,dc=foo,dc=bar'],
-            AccessRuleEntry::MEMBER_ATTRIBUTE => ['membr'],
+            RuleSubjectAttributes::GROUP => ['cn=staff,dc=foo,dc=bar'],
+            RuleSubjectAttributes::MEMBER_ATTRIBUTE => ['membr'],
         ]];
     }
 

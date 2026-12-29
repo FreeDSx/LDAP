@@ -7,8 +7,8 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -101,7 +101,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
             10,
             [AccessRight::Control],
         )
-            ->to(AccessSubject::authenticated())
+            ->to(RuleSubject::authenticated())
             ->on(AccessTarget::everyEntry())
             ->forOids(Control::OID_RELAX_RULES);
     }
@@ -117,7 +117,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 10,
                 [AccessRight::Control],
             )
-                ->to(AccessSubject::user(self::USER_DN))
+                ->to(RuleSubject::user(self::USER_DN))
                 ->on(AccessTarget::entry(self::UNPROXIED_DN))
                 ->forOids(Control::OID_PROXY_AUTHORIZATION),
             AccessRule::allow(
@@ -125,7 +125,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 20,
                 [AccessRight::Control],
             )
-                ->to(AccessSubject::user(self::USER_DN))
+                ->to(RuleSubject::user(self::USER_DN))
                 ->on(AccessTarget::subtree('ou=people,dc=foo,dc=bar'))
                 ->forOids(Control::OID_PROXY_AUTHORIZATION),
         ];
@@ -138,7 +138,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
             10,
             [AccessRight::Search],
         )
-            ->to(AccessSubject::authenticated())
+            ->to(RuleSubject::authenticated())
             ->on(AccessTarget::entry('cn=monitor'));
     }
 
@@ -150,7 +150,7 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
             10,
             [AccessRight::Read],
         )
-            ->to(AccessSubject::anyone())
+            ->to(RuleSubject::anyone())
             ->on(AccessTarget::everyEntry())
             ->forAttributes('vendorName');
     }
@@ -166,14 +166,14 @@ final class AccessOptionGroup implements ServerOptionGroupInterface
                 10,
                 [AccessRight::Search],
             )
-                ->to(AccessSubject::administrators())
+                ->to(RuleSubject::administrators())
                 ->on(AccessTarget::entry(self::SUBSCHEMA_DN)),
             AccessRule::deny(
                 'subschema for no one else',
                 20,
                 [AccessRight::Search],
             )
-                ->to(AccessSubject::anyone())
+                ->to(RuleSubject::anyone())
                 ->on(AccessTarget::entry(self::SUBSCHEMA_DN)),
         ];
     }

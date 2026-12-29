@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Text;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 
 use function array_values;
@@ -32,7 +33,7 @@ use function sprintf;
 final class AccessRule
 {
     /**
-     * @var list<AccessSubject>
+     * @var list<RuleSubject>
      */
     private array $subjects = [];
 
@@ -121,7 +122,7 @@ final class AccessRule
     /**
      * Adds who it is for.
      */
-    public function to(AccessSubject ...$subjects): self
+    public function to(RuleSubject ...$subjects): self
     {
         $rule = clone $this;
         $rule->subjects = [

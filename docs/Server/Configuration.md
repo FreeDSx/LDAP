@@ -1470,16 +1470,16 @@ directory, once:
 ```php
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessPreset;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 
 $helpDesk = AccessRule::preset(
     'help desk accounts',
     order: 100,
     presets: [AccessPreset::PasswordReset, AccessPreset::AccountStatus],
 )
-    ->to(AccessSubject::group('cn=helpdesk,ou=groups,dc=example,dc=com'))
+    ->to(RuleSubject::group('cn=helpdesk,ou=groups,dc=example,dc=com'))
     ->on(AccessTarget::subtree('ou=people,dc=example,dc=com'));
 
 $initialSettings->setAccess(new AccessSettings(rules: [$helpDesk]));

@@ -13,23 +13,17 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubject;
-use FreeDSx\Ldap\Server\Config\Stored\Access\AccessSubjectKind;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 
 use function array_column;
-use function array_filter;
-use function array_values;
 use function in_array;
-use function strtolower;
 
 /**
  * Writes an access rule as the attributes of the entry the directory stores it in.
@@ -41,9 +35,6 @@ use function strtolower;
 readonly class AccessRuleAttributes
 {
     private const DN_VALUED = [
-        AccessRuleEntry::USER,
-        AccessRuleEntry::USER_SUBTREE,
-        AccessRuleEntry::GROUP,
         AccessRuleEntry::ENTRY,
         AccessRuleEntry::SUBTREE,
     ];
@@ -53,94 +44,24 @@ readonly class AccessRuleAttributes
      */
     public static function of(StoredAccessRule $rule): array
     {
-        $attributes = [
-            AttributeTypeOid::NAME_OBJECT_CLASS => [
-                ObjectClassOid::NAME_TOP,
-                ObjectClassOid::NAME_FREEDSX_SERVER_CONFIG,
-                AccessRuleEntry::OBJECT_CLASS,
-            ],
-            AttributeTypeOid::NAME_CN => [$rule->name],
-            AttributeTypeOid::NAME_DESCRIPTION => $rule->description === null
-                ? []
-                : [$rule->description],
-            AccessRuleEntry::ORDER => [(string) $rule->order],
-            AccessRuleEntry::EFFECT => [
-                $rule->isAllow()
-                    ? AccessRuleEntry::ALLOW
-                    : AccessRuleEntry::DENY,
-            ],
-            ...self::subjects($rule->subjects),
-            ...self::scope($rule->scope),
-        ];
+        $effect = $rule->isAllow()
+            ? AccessRuleEntry::ALLOW
+            : AccessRuleEntry::DENY;
 
-        $distinct = [];
-
-        foreach ($attributes as $attribute => $values) {
-            $distinct[$attribute] = self::distinct(
-                $values,
-                areDNs: in_array(
-                    $attribute,
-                    self::DN_VALUED,
-                    true,
+        return RuleAttributes::distinct(
+            [
+                ...RuleAttributes::heading(
+                    AccessRuleEntry::OBJECT_CLASS,
+                    $rule->name,
+                    $rule->order,
+                    $rule->description,
                 ),
-            );
-        }
-
-        return array_filter(
-            $distinct,
-            static fn(array $values): bool => $values !== [],
+                AccessRuleEntry::EFFECT => [$effect],
+                ...RuleSubjectAttributes::of($rule->subjects),
+                ...self::scope($rule->scope),
+            ],
+            self::DN_VALUED,
         );
-    }
-
-    /**
-     * @param list<string> $values
-     *
-     * @return list<string> The values without any the schema would take for one already there.
-     */
-    private static function distinct(
-        array $values,
-        bool $areDNs,
-    ): array {
-        $distinct = [];
-
-        foreach ($values as $value) {
-            $key = $areDNs
-                ? (new Dn($value))->normalizedString()
-                : strtolower($value);
-            $distinct[$key] ??= $value;
-        }
-
-        return array_values($distinct);
-    }
-
-    /**
-     * @param list<AccessSubject> $subjects
-     *
-     * @return array<string, list<string>>
-     */
-    private static function subjects(array $subjects): array
-    {
-        $attributes = [];
-
-        foreach ($subjects as $subject) {
-            $kind = $subject->getKind();
-            $attribute = match ($kind) {
-                AccessSubjectKind::User => AccessRuleEntry::USER,
-                AccessSubjectKind::UserSubtree => AccessRuleEntry::USER_SUBTREE,
-                AccessSubjectKind::Group => AccessRuleEntry::GROUP,
-                AccessSubjectKind::Node => AccessRuleEntry::NODE,
-                default => AccessRuleEntry::IDENTITY,
-            };
-            $attributes[$attribute][] = $attribute === AccessRuleEntry::IDENTITY
-                ? $kind->value
-                : $subject->getValue();
-
-            if ($kind === AccessSubjectKind::Group) {
-                $attributes[AccessRuleEntry::MEMBER_ATTRIBUTE] = [$subject->getMemberAttribute()];
-            }
-        }
-
-        return $attributes;
     }
 
     /**

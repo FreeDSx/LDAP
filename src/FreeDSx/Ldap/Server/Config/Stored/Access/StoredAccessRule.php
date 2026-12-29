@@ -16,10 +16,12 @@ namespace FreeDSx\Ldap\Server\Config\Stored\Access;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\Effect;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjectKind;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubjects;
 
 use function sprintf;
 use function str_starts_with;
-use function strcasecmp;
 use function strcmp;
 use function strtolower;
 
@@ -34,7 +36,7 @@ readonly class StoredAccessRule
 {
     /**
      * @param int $order The lowest is evaluated first, and a deny ahead of an allow of the same order.
-     * @param list<AccessSubject> $subjects
+     * @param list<RuleSubject> $subjects
      *
      * @throws InvalidArgumentException when it is for no one, could never apply, or has a name the server reserves
      */
@@ -54,7 +56,7 @@ readonly class StoredAccessRule
         }
 
         $this->assertName();
-        $this->assertSubjects();
+        RuleSubjects::assertUsable($subjects);
 
         foreach ($scope->grants() as $grant) {
             foreach ($grant->rights as $right) {
@@ -108,29 +110,6 @@ readonly class StoredAccessRule
     /**
      * @throws InvalidArgumentException
      */
-    private function assertSubjects(): void
-    {
-        if ($this->subjects === []) {
-            throw new InvalidArgumentException('A rule must say who it is for.');
-        }
-
-        // The entry of a rule holds one member attribute for all of its groups.
-        $memberAttribute = null;
-        foreach ($this->subjects as $subject) {
-            if ($subject->getKind() !== AccessSubjectKind::Group) {
-                continue;
-            }
-
-            $memberAttribute ??= $subject->getMemberAttribute();
-            if (strcasecmp($memberAttribute, $subject->getMemberAttribute()) !== 0) {
-                throw new InvalidArgumentException('The groups of a rule must list their members in one attribute.');
-            }
-        }
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
     private function assertCanApply(
         AccessRight $right,
         AccessScope $grant,
@@ -146,11 +125,11 @@ readonly class StoredAccessRule
 
         foreach ($this->subjects as $subject) {
             $canApply = match ($subject->getKind()) {
-                AccessSubjectKind::Self => $right->takesTarget()
+                RuleSubjectKind::Self => $right->takesTarget()
                     && $right !== AccessRight::Add
                     && $right !== AccessRight::MoveIn
                     && !($isAllow && $right->changesDn()),
-                AccessSubjectKind::Anonymous => !$isAllow
+                RuleSubjectKind::Anonymous => !$isAllow
                     || ($right !== AccessRight::Extended && $right !== AccessRight::ReadConfidential),
                 default => true,
             };
