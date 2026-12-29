@@ -174,7 +174,8 @@ $policy = new PasswordPolicy(
 );
 ```
 
-**Note**: All durations are in seconds.
+> [!NOTE]
+> All durations are in seconds.
 
 ### In the Directory
 

@@ -36,7 +36,8 @@ Also allow for:
 These were measured on Linux with SQLite storage and 10,000 entries. Each client bound with an argon2id password, then
 searched, modified and compared entries. Clients with larger requests or results need more.
 
-**Note**: Tools such as `top` overstate every runner, since they count shared memory more than once.
+> [!NOTE]
+> Tools such as `top` overstate every runner, since they count shared memory more than once.
 
 ## The Memory Allocator on Linux
 

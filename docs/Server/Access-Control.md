@@ -190,14 +190,14 @@ These controls need an `allow` of `control`, with the OID in `freeDSxAccessContr
 
 ### Groups
 
-> [!WARNING]
-> Anyone who can change a group's `member` values can take its rights. Keep any group your rules name out of a subtree
-> you let others manage.
-
 A rule for a group also covers the members of groups nested in it. A change of members applies within 5 seconds.
 
 Change the rules that name a group before deleting or renaming it. Without its group, an `allow` applies to no one and a
 `deny` applies to every user.
+
+> [!WARNING]
+> Anyone who can change a group's `member` values can take its rights. Keep any group your rules name out of a subtree
+> you let others manage.
 
 ### Granted Only by Name
 
@@ -240,11 +240,6 @@ freeDSxAccessEveryEntry: TRUE
 
 ### Self-Service Attributes
 
-> [!WARNING]
-> Users can change only their own password by default. Think carefully before you let them change anything else. Even an
-> attribute that seems harmless gives a stolen account one more thing to change, and other applications may trust its
-> value.
-
 Lets users change some attributes of their own entry:
 
 ```ldif
@@ -262,6 +257,11 @@ freeDSxAccessEveryEntry: TRUE
 ```
 
 Leave out attributes that identify a user or give them rights, such as `uid`, `mail`, `member` and `objectClass`.
+
+> [!WARNING]
+> Users can change only their own password by default. Think carefully before you let them change anything else. Even an
+> attribute that seems harmless gives a stolen account one more thing to change, and other applications may trust its
+> value.
 
 ### Hiding Entries
 

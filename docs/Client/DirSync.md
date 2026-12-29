@@ -84,7 +84,8 @@ while (true) {
 
 The watch method makes use of an anonymous function and a polling interval (in seconds) to watch for and react to changes:
 
-**Note**: The anonymous function is only called when the Entries object is **NOT** empty (ie. there are actually changes).
+> [!NOTE]
+> The anonymous function is only called when the Entries object is **NOT** empty (ie. there are actually changes).
 
 ```php
 use FreeDSx\Ldap\Entry\Entries;
@@ -147,7 +148,8 @@ You can use the `useCookie()` method to explicitly set the cookie for the sync. 
 that is used to identify the sync. For instance, if you start the sync and want to later restart it, you could save the
 cookie value somewhere then set it here with this method to restart the sync:
 
-**Note**: This assumes that AD will still accept the cookie as valid. It may not depending on the circumstances.
+> [!NOTE]
+> This assumes that AD will still accept the cookie as valid. It may not depending on the circumstances.
 
 ```php
 # Save the cookie off ...

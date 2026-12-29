@@ -230,16 +230,9 @@ to reliably determine when the persist phase begins.
 Cancelling a sync provides a way to tell the server to gracefully end the sync operation. To initiate the cancellation
 process, you must throw a `CancelRequestException` within one of the [sync handlers](#sync-handlers).
 
-**Note**: By default, the handlers will not receive any further messages once a cancellation is issued. To continue to
-receive messages until the server processes the cancellation, you can call `useContinueOnCancel()` on the SyncRepl client.
-
-> [!WARNING]
-> **OpenLDAP may crash when cancelling a SyncRepl operation.**
->
-> Due to a known race condition in OpenLDAP ([ITS#6138](https://www.openldap.com/lists/openldap-bugs/200906/msg00012.html)),
-> sending a Cancel during an active SyncRepl session can cause `slapd` to crash. The race occurs because `cancel.c` sets
-> `o_abandon` before `o_cancel`, creating a window where the Syncprov overlay acts on the abandon flag and tears down
-> the connection before the cancel flag is set — an unintended side effect, not RFC 3909-compliant behaviour.
+> [!NOTE]
+> By default, the handlers will not receive any further messages once a cancellation is issued. To continue to
+> receive messages until the server processes the cancellation, you can call `useContinueOnCancel()` on the SyncRepl client.
 
 ```php
 use FreeDSx\Ldap\Exception\CancelRequestException;
@@ -257,6 +250,14 @@ $ldap
     });
 ```
 
+> [!WARNING]
+> **OpenLDAP may crash when cancelling a SyncRepl operation.**
+>
+> Due to a known race condition in OpenLDAP ([ITS#6138](https://www.openldap.com/lists/openldap-bugs/200906/msg00012.html)),
+> sending a Cancel during an active SyncRepl session can cause `slapd` to crash. The race occurs because `cancel.c` sets
+> `o_abandon` before `o_cancel`, creating a window where the Syncprov overlay acts on the abandon flag and tears down
+> the connection before the cancel flag is set — an unintended side effect, not RFC 3909-compliant behaviour.
+
 # SyncRepl Class Methods
 
 ## useCookie
@@ -265,7 +266,8 @@ You can use the `useCookie()` method to explicitly set the cookie for the sync. 
 that is used to identify the sync. For instance, if you start the sync and want to later restart it, you could save the
 cookie value somewhere then set it here with this method to restart the sync:
 
-**Note**: This assumes that server will still accept the cookie as valid. It may not and decide to force an initial sync.
+> [!NOTE]
+> This assumes that server will still accept the cookie as valid. It may not and decide to force an initial sync.
 
 ```php
 # Set the cookie later to potentially resume the sync where you left off

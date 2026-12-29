@@ -163,7 +163,8 @@ the policy API.
 An [`AuthSettings`](#initial-settings) value for whether authentication (bind) should be required before an operation is
 allowed.
 
-**Note**: Certain LDAP operations implicitly do not require authentication: StartTLS, RootDSE requests, WhoAmI
+> [!NOTE]
+> Certain LDAP operations implicitly do not require authentication: StartTLS, RootDSE requests, WhoAmI
 
 **Default**: `true`
 
@@ -242,8 +243,9 @@ Worker processes the Swoole runner accepts on. `1` runs a single process. `0` au
 limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
 since it already spans cores by forking. The Fiber runner always runs one process.
 
-**Note**: Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
-them all.
+> [!NOTE]
+> Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
+> them all.
 
 **Default**: `1`
 
@@ -324,7 +326,8 @@ or the Swoole extension is not available.
 The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind. See [Sizing](Sizing.md) for
 more on memory.
 
-**Note**: These numbers may vary slightly based on your environment and setup.
+> [!NOTE]
+> These numbers may vary slightly based on your environment and setup.
 
 ### Connections on the Fiber runner
 
@@ -630,7 +633,8 @@ $options = new ServerOptions(
 If set to true, and the transport is `tcp`, the server will use an SSL stream to bind to the IP address. This forces clients
 to use an encrypted stream only for communication to the server.
 
-**Note**: LDAP over SSL, commonly referred to as LDAPS, is not an official LDAP standard. Support is dependent on the client / server specific implementations.
+> [!NOTE]
+> LDAP over SSL, commonly referred to as LDAPS, is not an official LDAP standard. Support is dependent on the client / server specific implementations.
 
 **Default**: `false`
 
@@ -639,7 +643,8 @@ to use an encrypted stream only for communication to the server.
 
 The server certificate to use for clients issuing StartTLS commands to encrypt their TCP session.
 
-**Note**: If no certificate is provided clients will be unable to issue a StartTLS operation.
+> [!NOTE]
+> If no certificate is provided clients will be unable to issue a StartTLS operation.
 
 **Default**: `(null)`
 
@@ -724,7 +729,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout client.key -out clie
     -subj "/DC=com/DC=example/CN=alice" -addext "basicConstraints=critical,CA:FALSE"
 ```
 
-**Note**: Keep `CA:FALSE`. Without it, the certificate can also sign others the server would trust.
+> [!NOTE]
+> Keep `CA:FALSE`. Without it, the certificate can also sign others the server would trust.
 
 **Default**: `(null)`
 
@@ -894,10 +900,11 @@ $server = new LdapServer(
 );
 ```
 
-**Note**: Challenge-based mechanisms (CRAM-MD5, SCRAM-*) require `getSaslIdentity()` to return a
-`SaslIdentity` with a plaintext or recoverable password, or for SCRAM-SHA-256 a stored verifier in the RFC 5803 form
-`SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, with or without a `{SCRAM-SHA-256}` prefix. Return `null`
-to reject SASL for that user.
+> [!NOTE]
+> Challenge-based mechanisms (CRAM-MD5, SCRAM-*) require `getSaslIdentity()` to return a
+> `SaslIdentity` with a plaintext or recoverable password, or for SCRAM-SHA-256 a stored verifier in the RFC 5803 form
+> `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>`, with or without a `{SCRAM-SHA-256}` prefix. Return `null`
+> to reject SASL for that user.
 
 **Default**: `null` (resolved automatically as described above)
 
@@ -940,9 +947,10 @@ $server = new LdapServer(
 
 For fully custom logic, implement `BindNameResolverInterface` and supply it here.
 
-**Note**: If you provide a fully custom authenticator via `setPasswordAuthenticator()`, name resolution for bind
-operations is your responsibility and this option has no effect on bind authentication. It still applies to
-Password Modify requests.
+> [!NOTE]
+> If you provide a fully custom authenticator via `setPasswordAuthenticator()`, name resolution for bind
+> operations is your responsibility and this option has no effect on bind authentication. It still applies to
+> Password Modify requests.
 
 **Default**: `AttributeSearchBindNameResolver` searching `uid` from the root (`DnBindNameResolver` is always tried first)
 
@@ -1460,8 +1468,9 @@ applies to open connections too, from their next request.
 An entry named here, or one above it, can't be deleted, renamed, or moved until the value is removed. Only an
 administrator or the manager can add, rename, or move an entry to a DN named here.
 
-**Note**: A replica that does not hold a group named here
-[refuses every account but the manager](Replication.md#credential-policy). Name only groups that every replica syncs.
+> [!NOTE]
+> A replica that does not hold a group named here
+> [refuses every account but the manager](Replication.md#credential-policy). Name only groups that every replica syncs.
 
 ### Stored Access Rules
 
@@ -1886,13 +1895,15 @@ All mechanisms are handled through `PasswordAuthenticatableInterface` — no sep
 Configure authentication via `setPasswordAuthenticator()` or by implementing `PasswordAuthenticatableInterface`
 on your backend. See [Authentication](General-Usage.md#authentication) for details.
 
-**Note**: The `PLAIN` mechanism transmits credentials in cleartext. It should only be enabled when the connection is
-protected by TLS (via StartTLS or `setUseSsl`).
+> [!NOTE]
+> The `PLAIN` mechanism transmits credentials in cleartext. It should only be enabled when the connection is
+> protected by TLS (via StartTLS or `setUseSsl`).
 
-**Note**: The `EXTERNAL` mechanism authenticates from the verified TLS client certificate rather than `getSaslIdentity()`.
-It is only offered when [setClientCertificates](#setclientcertificates) is `Optional` or `Required`, and the bind is
-rejected on a connection without TLS or a certificate. By default, the certificate subject DN is resolved via the identity
-resolver chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
+> [!NOTE]
+> The `EXTERNAL` mechanism authenticates from the verified TLS client certificate rather than `getSaslIdentity()`.
+> It is only offered when [setClientCertificates](#setclientcertificates) is `Optional` or `Required`, and the bind is
+> rejected on a connection without TLS or a certificate. By default, the certificate subject DN is resolved via the identity
+> resolver chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
 
 See [SASL Authentication](General-Usage.md#sasl-authentication) for full usage details.
 

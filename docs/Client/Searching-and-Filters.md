@@ -300,9 +300,10 @@ possible with a search when using [entry handlers](#entry-handler-searches). It'
 instead of resorting to canceling searches. To cancel a search you can throw a `CancelRequestException` during an [entry handler](#entry-handler-searches)
 to indicate that the search should stop.
 
-**Note**: Cancelling a search is dependent on the server supporting the cancellation of an operation. Additionally, the server
-may have already responded with all entries and it may be too late to cancel said operation. In this case, an `OperationException`
-will be thrown.
+> [!NOTE]
+> Cancelling a search is dependent on the server supporting the cancellation of an operation. Additionally, the server
+> may have already responded with all entries and it may be too late to cancel said operation. In this case, an `OperationException`
+> will be thrown.
 
 ```php
 use FreeDSx\Ldap\Exception\CancelRequestException;

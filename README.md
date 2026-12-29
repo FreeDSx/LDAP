@@ -25,7 +25,8 @@ various RFCs and drafts:
 
 # Documentation
 
-**Note**: If you were previously using a version prior to `1.X`, see the [upgrade doc](UPGRADE-1.0.md) for important changes.
+> [!NOTE]
+> If you were previously using a version prior to `1.X`, see the [upgrade doc](UPGRADE-1.0.md) for important changes.
 
 * [LDAP Client](/docs/Client)
   * [Configuration](/docs/Client/Configuration.md)
