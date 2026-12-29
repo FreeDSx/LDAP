@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -126,18 +127,23 @@ final class DirectoryListenerContributorTest extends TestCase
         );
     }
 
-    public function test_each_client_holds_only_its_socket_when_query_workers_hold_the_storage_connections(): void
-    {
+    #[TestWith([true, 1])]
+    #[TestWith([false, 3])]
+    public function test_each_client_holds_only_its_socket_when_query_workers_take_every_read(
+        bool $takeEveryRead,
+        int $expected,
+    ): void {
         $subject = $this->contributing(
             new ServedSettings(access: $this->access),
             new WorkerLimits(
                 8,
                 4,
+                $takeEveryRead,
             ),
         );
 
         self::assertSame(
-            1,
+            $expected,
             $subject->descriptorsPerClient(),
         );
     }

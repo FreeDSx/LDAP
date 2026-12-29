@@ -64,6 +64,15 @@ final class SortedListQueryTest extends TestCase
         );
     }
 
+    public function test_a_sorted_list_can_take_long(): void
+    {
+        self::assertTrue(self::rootQuery(
+            new SqliteDialect(),
+            null,
+            SortKey::ascending('cn'),
+        )->isLong);
+    }
+
     public function test_sqlite_orders_a_numeric_key_as_a_number(): void
     {
         $query = self::sortedKeys(

@@ -24,13 +24,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\LongReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnectionProvider;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DeferredLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryIndexWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
@@ -46,8 +47,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextK
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\PdoPauseFactory;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
@@ -122,17 +121,8 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             SubstringIndexInterface::class => $this->makeSubstringIndex(...),
             SubstringIndexRebuild::class => $this->makeSubstringIndexRebuild(...),
             SqlFilterDialectInterface::class => $this->makeFilterDialect(...),
-            PdoPauseFactory::class => fn(Container $container): PdoPauseFactory => new PdoPauseFactory(
-                $this->requirePdoConfig($container),
-                $container->get(PdoErrorFactory::class),
-                $container->get(SleeperInterface::class),
-            ),
-            StatementPauseInterface::class => static fn(Container $container): StatementPauseInterface => $container
-                ->get(PdoPauseFactory::class)
-                ->statements(),
             SidecarFilterSql::class => static fn(Container $container): SidecarFilterSql => new SidecarFilterSql(
                 $container->get(PdoDialectInterface::class)->readsSubqueriesWhole(),
-                pause: $container->get(StatementPauseInterface::class),
             ),
             AttributeTargetResolver::class => static fn(Container $container): AttributeTargetResolver
                 => new AttributeTargetResolver(
@@ -143,7 +133,6 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 => new LinkedFilterTranslator(
                     $container->get(LinkedAttributes::class),
                     $container->get(AttributeIndexForms::class),
-                    $container->get(StatementPauseInterface::class),
                 ),
             LeafFilterTranslator::class => $this->makeLeafFilterTranslator(...),
             SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
@@ -156,7 +145,12 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             ),
             SqliteHeapReading::class => static fn(): SqliteHeapReading => new SqliteHeapReading(),
             WriteScope::class => static fn(): WriteScope => new WriteScope(),
-            PdoConnectionProviderInterface::class => $this->makeConnectionProvider(...),
+            StorageConnections::class => $this->makeStorageConnections(...),
+            PdoConnectionProviderInterface::class => static fn(Container $container): PdoConnectionProviderInterface
+                => new RoutingPdoConnectionProvider(
+                    $container->get(StorageConnections::class),
+                    $container->get(WriteScope::class),
+                ),
             ConnectionLoss::class => static fn(Container $container): ConnectionLoss => new ConnectionLoss(
                 $container->get(PdoConnectionProviderInterface::class),
                 $container->get(PdoErrorFactory::class),
@@ -192,13 +186,13 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $container->get(PdoDialectInterface::class),
                 $container->get(ListScopeConditions::class),
             ),
-            ListCountQueries::class => fn(Container $container): ListCountQueries => new ListCountQueries(
+            ListCountQueries::class => static fn(Container $container): ListCountQueries => new ListCountQueries(
                 $container->get(PdoDialectInterface::class),
-                $this->pausingListQuery($container),
+                $container->get(ScopedListQuery::class),
             ),
-            SortedListQuery::class => fn(Container $container): SortedListQuery => new SortedListQuery(
+            SortedListQuery::class => static fn(Container $container): SortedListQuery => new SortedListQuery(
                 $container->get(PdoDialectInterface::class),
-                $this->pausingListQuery($container),
+                $container->get(ScopedListQuery::class),
             ),
             EntryWalkQueries::class => static fn(Container $container): EntryWalkQueries => new EntryWalkQueries(
                 $container->get(PdoDialectInterface::class),
@@ -390,35 +384,29 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         );
     }
 
-    /**
-     * An in-memory database keeps its one connection; otherwise the serialized writer gets its own on first write.
-     */
-    private function makeConnectionProvider(Container $container): PdoConnectionProviderInterface
+    private function makeStorageConnections(Container $container): StorageConnections
     {
+        $config = $this->requirePdoConfig($container);
         $connector = $container->get(PdoConnector::class);
         $initial = $connector->bootstrap();
 
-        // A database no other process can share lives in its connection, and a new one would open it empty.
-        if (!$this->requirePdoConfig($container)->isMultiProcessSafe()) {
-            return new InMemoryPdoConnectionProvider(
+        if ($config->isMultiProcessSafe()) {
+            return $container->get(StorageRuntimeInterface::class)->connections(
+                $config,
                 $initial,
-                $container->get(PdoDialectInterface::class),
+                $connector->open(...),
             );
         }
 
-        $open = $connector->open(...);
+        // A database no other process can share lives in its connection, and a new one would open it empty.
+        $only = new InMemoryPdoConnectionProvider(
+            $initial,
+            $container->get(PdoDialectInterface::class),
+        );
 
-        return new RoutingPdoConnectionProvider(
-            $container->get(StorageRuntimeInterface::class)->readConnections(
-                $this->requirePdoConfig($container),
-                $initial,
-                $open,
-            ),
-            new SharedPdoConnectionProvider(
-                null,
-                $open,
-            ),
-            $container->get(WriteScope::class),
+        return new StorageConnections(
+            $only,
+            $only,
         );
     }
 
@@ -427,22 +415,49 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         $provider = $container->get(PdoConnectionProviderInterface::class);
         $errors = $container->get(PdoErrorFactory::class);
         $connectionLoss = $container->get(ConnectionLoss::class);
+        $statements = new PdoStatementPool(
+            $provider,
+            $errors,
+            $connectionLoss,
+        );
 
         return new PdoConnection(
             $provider,
-            new PdoStatementPool(
-                $provider,
-                $errors,
-                $connectionLoss,
-                pause: $container->get(StatementPauseInterface::class),
-            ),
+            $statements,
             new PdoTransactor(
                 $provider,
-                $container->get(PdoPauseFactory::class)->transactions($container->get(PdoDialectInterface::class)),
+                $container->get(PdoDialectInterface::class),
                 $errors,
                 $connectionLoss,
                 $container->get(SleeperInterface::class),
             ),
+            $this->makeLongReads(
+                $container,
+                $statements,
+            ),
+        );
+    }
+
+    private function makeLongReads(
+        Container $container,
+        PdoStatementPool $others,
+    ): ?LongReads {
+        $provider = $container->get(StorageConnections::class)->longReads;
+        if ($provider === null) {
+            return null;
+        }
+        $errors = $container->get(PdoErrorFactory::class);
+
+        return new LongReads(
+            new PdoStatementPool(
+                $provider,
+                $errors,
+                new ConnectionLoss(
+                    $provider,
+                    $errors,
+                ),
+            ),
+            $others,
         );
     }
 
@@ -550,6 +565,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         $dialect = $container->get(PdoDialectInterface::class);
         $connection = $container->get(PdoConnection::class);
+        $writes = $container->get(WriterQueueInterface::class);
 
         return new PdoChangeJournal(
             $connection,
@@ -557,11 +573,13 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             new PdoJournalGeneration(
                 $dialect,
                 $connection,
+                $writes,
             ),
             $container->get(ServerOptions::class)
                 ->getReplicationConfig()
                 ->getOrigin(),
             sleeper: $container->get(SleeperInterface::class),
+            writes: $writes,
         );
     }
 
@@ -617,19 +635,6 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PdoErrorFactory::class),
             $this->subtreeScope($container),
             $container->get(NamingContextKeys::class),
-        );
-    }
-
-    /**
-     * A sort or a count reads every match in one statement, unlike the batches of an unsorted read.
-     */
-    private function pausingListQuery(Container $container): ScopedListQuery
-    {
-        return new ScopedListQuery(
-            $container->get(PdoDialectInterface::class),
-            $container->get(ListScopeConditions::class),
-            $this->subtreeScope($container),
-            $container->get(StatementPauseInterface::class),
         );
     }
 

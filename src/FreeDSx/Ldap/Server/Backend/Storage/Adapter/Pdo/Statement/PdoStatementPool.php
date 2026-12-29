@@ -17,8 +17,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTxState;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StatementTooLargeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
@@ -46,7 +44,6 @@ final class PdoStatementPool
         private readonly PdoErrorFactory $errors,
         private readonly ConnectionLoss $connectionLoss,
         private readonly int $maxQueries = self::DEFAULT_MAX_QUERIES,
-        private readonly StatementPauseInterface $pause = new NoStatementPause(),
     ) {
         // Make sure we clean-up cached statements when the provider closes the connection.
         $provider->onConnectionClosed($this->forget(...));
@@ -70,10 +67,6 @@ final class PdoStatementPool
         $key = spl_object_id($pdo);
 
         try {
-            $this->pause->starting(
-                $pdo,
-                $state,
-            );
             $statement = $this->lease(
                 $pdo,
                 $key,

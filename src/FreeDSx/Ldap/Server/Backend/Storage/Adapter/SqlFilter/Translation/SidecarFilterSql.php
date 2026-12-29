@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
@@ -38,7 +36,6 @@ final readonly class SidecarFilterSql
     public function __construct(
         private bool $readsValueSetsWhole,
         private ?int $namingContextId = null,
-        private StatementPauseInterface $pause = new NoStatementPause(),
     ) {}
 
     /**
@@ -53,7 +50,6 @@ final readonly class SidecarFilterSql
         return new self(
             $this->readsValueSetsWhole,
             $namingContextId,
-            $this->pause,
         );
     }
 
@@ -160,11 +156,9 @@ final readonly class SidecarFilterSql
             ? ''
             : "s.naming_context_id = $this->namingContextId AND ";
 
-        $conditions = $this->pause->before($namingContext . $condition);
-
         return <<<SQL
             entry_id IN (SELECT s.owner_entry_id FROM entry_attribute_values s
-                WHERE $conditions)
+                WHERE $namingContext$condition)
             SQL;
     }
 

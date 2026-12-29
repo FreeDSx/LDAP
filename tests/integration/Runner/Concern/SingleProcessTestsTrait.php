@@ -96,6 +96,7 @@ trait SingleProcessTestsTrait
             [
                 '--log',
                 '--server-memory-limit=120000000',
+                ...static::untranslatedStorageArgs(),
             ],
         );
         $this->authenticateUser();

@@ -13,76 +13,86 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo;
 
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\SqliteStatementPause;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListQuerySpec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ListScopeConditions;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\ScopedListQuery;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
-use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ListQueryFixtureTrait;
-use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class ScopedListQueryTest extends TestCase
 {
     use ListQueryFixtureTrait;
 
     /**
-     * @return iterable<string, array{ListQuerySpec, string}>
+     * @return iterable<string, array{ListQuerySpec, bool}>
      */
-    public static function pausedListsProvider(): iterable
+    public static function listsProvider(): iterable
     {
-        $filter = new SqlFilterResult(
-            'x = 1',
+        $readsLinks = new SqlFilterResult(
+            'entry_id IN (SELECT 1)',
             [],
+            shape: FilterShape::uncounted(),
+        );
+        $checksEach = new SqlFilterResult(
+            'entry_id IN (SELECT 1)',
+            [],
+            shape: FilterShape::uncounted(),
+            correlatedSql: 'EXISTS (SELECT 1)',
         );
 
         yield 'every entry' => [
-            self::querySpec(filter: $filter),
-            'FROM entries WHERE freedsx_pause() AND (x = 1)',
+            self::querySpec(),
+            false,
         ];
-        yield 'the children of an entry' => [
-            self::querySpec(
-                self::childrenOf('dc=foo,dc=bar'),
-                $filter,
-            ),
-            'WHERE lc_parent_dn = ? AND freedsx_pause() AND (x = 1)',
+        yield 'every entry by a set of links' => [
+            self::querySpec(filter: $readsLinks),
+            true,
         ];
-        yield 'the filtered entries below another' => [
+        yield 'the entries below another by a set of links' => [
             self::querySpec(
                 self::subtreeOf('dc=foo,dc=bar'),
-                $filter,
+                $readsLinks,
             ),
-            'WHERE freedsx_pause() AND (x = 1) AND (lc_dn = ? OR lc_dn LIKE ?',
+            true,
         ];
-        yield 'the entries below another' => [
-            self::querySpec(self::subtreeOf(
-                'dc=foo,dc=bar',
-                SubentryVisibility::Hide,
-            )),
-            'FROM subtree WHERE freedsx_pause() AND entry_id NOT IN',
+        yield 'the children of an entry by a set of links' => [
+            self::querySpec(
+                self::childrenOf('dc=foo,dc=bar'),
+                $readsLinks,
+            ),
+            true,
+        ];
+        yield 'the children of an entry by a check on each' => [
+            self::querySpec(
+                self::childrenOf('dc=foo,dc=bar'),
+                $checksEach,
+            ),
+            false,
         ];
     }
 
-    #[DataProvider('pausedListsProvider')]
-    public function test_the_pause_comes_before_every_condition_on_the_listed_entries(
+    #[DataProvider('listsProvider')]
+    public function test_a_list_is_long_when_its_filter_reads_a_whole_set(
         ListQuerySpec $spec,
-        string $expected,
+        bool $isLong,
     ): void {
         $dialect = new SqliteDialect();
         $subject = new ScopedListQuery(
             $dialect,
             new ListScopeConditions($dialect),
-            DescendantScope::ParentLinks,
-            new SqliteStatementPause(new RecordingSleeper()),
         );
 
-        self::assertStringContainsString(
-            $expected,
-            self::flat($subject->matchingKeys($spec)->sql),
+        self::assertSame(
+            $isLong,
+            $subject->build(
+                $spec,
+                ListColumns::Keys,
+            )->isLong,
         );
     }
 }

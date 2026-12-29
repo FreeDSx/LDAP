@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
@@ -330,6 +331,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
                 ),
                 [$attribute, $trigrams[0], self::UNCOVERED],
                 isExact: false,
+                shape: FilterShape::uncounted(),
             );
         }
 
@@ -343,6 +345,7 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             ),
             [$attribute, ...$trigrams, $attribute, self::UNCOVERED],
             isExact: false,
+            shape: FilterShape::uncounted(),
         );
     }
 }

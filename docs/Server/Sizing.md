@@ -108,7 +108,7 @@ Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);
 The one process gets the whole limit as its `memory_limit`. As on Swoole, it does not count what connections hold outside
 of PHP's own memory, such as the [stack](Configuration.md#setfiberstacksize) each connection runs on.
 
-With MySQL storage it gets three quarters. The [query workers](Configuration.md#setmaxqueryworkers) share the rest, with
+With SQLite or MySQL it gets three quarters. The [query workers](Configuration.md#setmaxqueryworkers) share the rest, with
 at least 64 MiB allowed for each. A worker uses about 12 MiB, and several times the size of an entry while it reads or
 writes a large one.
 

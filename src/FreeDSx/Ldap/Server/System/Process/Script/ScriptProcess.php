@@ -34,9 +34,11 @@ class ScriptProcess
 
     /**
      * @param resource $process
+     * @param resource $connection What the socket reads from and writes to.
      */
     public function __construct(
         private $process,
+        private $connection,
         private readonly SocketInterface $socket,
     ) {}
 
@@ -46,6 +48,14 @@ class ScriptProcess
     public function socket(): SocketInterface
     {
         return $this->socket;
+    }
+
+    public function blockingWait(int $maxMicroseconds): BlockingWait
+    {
+        return new BlockingWait(
+            $this->connection,
+            $maxMicroseconds,
+        );
     }
 
     /**

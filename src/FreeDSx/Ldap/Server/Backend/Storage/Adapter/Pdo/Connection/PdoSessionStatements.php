@@ -45,6 +45,8 @@ readonly class PdoSessionStatements
      */
     private function sqlite(): array
     {
+        $heapLimit = $this->config->getSqliteHeapLimit();
+
         return [
             'PRAGMA busy_timeout = ' . $this->config->getSqliteBusyTimeout(),
             'PRAGMA synchronous = ' . ($this->config->getSqliteDurableCommits() ? 'FULL' : 'NORMAL'),
@@ -52,6 +54,8 @@ readonly class PdoSessionStatements
             'PRAGMA journal_mode = WAL',
             'PRAGMA foreign_keys = ON',
             'PRAGMA temp_store = MEMORY',
+            // SQLite only ever lowers this limit of the whole process, and repeating it changes nothing.
+            ...($heapLimit === null ? [] : ['PRAGMA hard_heap_limit = ' . $heapLimit]),
         ];
     }
 

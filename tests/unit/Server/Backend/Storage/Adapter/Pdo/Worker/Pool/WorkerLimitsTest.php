@@ -29,8 +29,10 @@ final class WorkerLimitsTest extends TestCase
     public static function noWorkersProvider(): array
     {
         return [
-            'SQLite on the fiber runner' => [RunnerConfig::forFiber(), PdoConfig::forSqlite('/var/lib/ldap.sqlite')],
+            'SQLite in memory on the fiber runner' => [RunnerConfig::forFiber(), PdoConfig::forSqlite(':memory:')],
             'memory on the fiber runner' => [RunnerConfig::forFiber(), new InMemoryStorageConfig()],
+            'SQLite on the forking runner' => [RunnerConfig::forPcntl(), self::sqlite()],
+            'SQLite on the Swoole runner' => [RunnerConfig::forSwoole(), self::sqlite()],
             'MySQL on the forking runner' => [RunnerConfig::forPcntl(), self::mysql()],
             'MySQL on the Swoole runner' => [RunnerConfig::forSwoole(), self::mysql()],
         ];
@@ -47,6 +49,7 @@ final class WorkerLimitsTest extends TestCase
         );
 
         self::assertFalse($subject->areNeeded());
+        self::assertFalse($subject->takeEveryRead());
         self::assertSame(
             [0, null, 1_073_741_824],
             [
@@ -65,11 +68,30 @@ final class WorkerLimitsTest extends TestCase
         );
 
         self::assertSame(
-            [12, 4, 16],
+            [12, 4, 16, true],
             [
                 $subject->readers(),
                 $subject->writers(),
                 $subject->total(),
+                $subject->takeEveryRead(),
+            ],
+        );
+    }
+
+    public function test_sqlite_on_the_fiber_runner_writes_with_one_and_leaves_it_the_short_reads(): void
+    {
+        $subject = WorkerLimits::of(
+            RunnerConfig::forFiber()->setMaxQueryWorkers(12),
+            self::sqlite(),
+        );
+
+        self::assertSame(
+            [12, 1, 13, false],
+            [
+                $subject->readers(),
+                $subject->writers(),
+                $subject->total(),
+                $subject->takeEveryRead(),
             ],
         );
     }
@@ -115,6 +137,11 @@ final class WorkerLimitsTest extends TestCase
 
         self::assertNull($subject->memoryOfEach(null));
         self::assertNull($subject->memoryLeft(null));
+    }
+
+    private static function sqlite(): PdoConfig
+    {
+        return PdoConfig::forSqlite('/var/lib/ldap.sqlite');
     }
 
     private static function mysql(): PdoConfig

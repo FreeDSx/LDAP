@@ -31,6 +31,21 @@ final class WorkerDatabaseTest extends TestCase
         $this->subject->configure(ConnectionSettings::of(PdoConfig::forSqlite(':memory:')));
     }
 
+    public function test_it_knows_of_a_transaction_that_a_command_began(): void
+    {
+        $inTransaction = [$this->subject->isInTransaction()];
+
+        foreach (['BEGIN IMMEDIATE', 'ROLLBACK'] as $command) {
+            $this->subject->connection()->exec($command);
+            $inTransaction[] = $this->subject->isInTransaction();
+        }
+
+        self::assertSame(
+            [false, true, false],
+            $inTransaction,
+        );
+    }
+
     public function test_a_kept_statement_is_used_for_the_next_run_of_its_query(): void
     {
         $statement = $this->prepareAndKeep('SELECT 1');

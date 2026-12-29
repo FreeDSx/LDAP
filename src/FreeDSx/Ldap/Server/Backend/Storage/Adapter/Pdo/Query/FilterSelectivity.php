@@ -34,6 +34,11 @@ use function sqrt;
  */
 readonly class FilterSelectivity
 {
+    /**
+     * Checking the DNs of as many matches takes SQLite about 10 ms.
+     */
+    private const LONG_READ = 2_000;
+
     public function __construct(
         private PdoConnection $connection,
         private EntryWalkQueries $queries,
@@ -57,6 +62,26 @@ readonly class FilterSelectivity
             ),
             $cap,
         ) ?? $cap;
+    }
+
+    /**
+     * Whether the filter has enough matches to keep other reads waiting while the DN of each is checked.
+     */
+    public function takesLong(
+        SqlFilterResult $filter,
+        ?int $namingContextId,
+    ): bool {
+        $leaf = $filter->shape->driver;
+        if ($leaf === null || !$this->connection->canReadApart()) {
+            return false;
+        }
+        $matches = $this->countTogether(
+            [$leaf],
+            self::LONG_READ,
+            $namingContextId,
+        );
+
+        return $matches >= self::LONG_READ;
     }
 
     /**
@@ -112,10 +137,7 @@ readonly class FilterSelectivity
         );
 
         return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
+            ->query($query)
             ->fetchIntColumn();
     }
 
@@ -266,10 +288,7 @@ readonly class FilterSelectivity
         );
 
         return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
+            ->query($query)
             ->fetchIntColumn() ?? 0;
     }
 
@@ -286,13 +305,8 @@ readonly class FilterSelectivity
 
     private function lastKey(): int
     {
-        $query = $this->queries->lastKey();
-
         return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
+            ->query($this->queries->lastKey())
             ->fetchIntColumn() ?? 0;
     }
 }

@@ -16,19 +16,19 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTxState;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use PDO;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 
 final class RoutingPdoConnectionProviderTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     private PdoConnectionProviderInterface&MockObject $reads;
 
     private PdoConnectionProviderInterface&MockObject $writes;
+
+    private PdoConnectionProviderInterface&MockObject $longReads;
 
     private WriteScope $scope;
 
@@ -38,11 +38,15 @@ final class RoutingPdoConnectionProviderTest extends TestCase
     {
         $this->reads = $this->createMock(PdoConnectionProviderInterface::class);
         $this->writes = $this->createMock(PdoConnectionProviderInterface::class);
+        $this->longReads = $this->createMock(PdoConnectionProviderInterface::class);
         $this->scope = new WriteScope();
 
         $this->subject = new RoutingPdoConnectionProvider(
-            $this->reads,
-            $this->writes,
+            new StorageConnections(
+                $this->reads,
+                $this->writes,
+                $this->longReads,
+            ),
             $this->scope,
         );
     }
@@ -65,8 +69,6 @@ final class RoutingPdoConnectionProviderTest extends TestCase
 
     public function test_the_writer_gets_the_writes_connection(): void
     {
-        $this->requireSwoole();
-
         $pdo = new PDO('sqlite::memory:');
         $this->writes
             ->method('get')
@@ -90,8 +92,6 @@ final class RoutingPdoConnectionProviderTest extends TestCase
 
     public function test_the_transaction_state_follows_the_connection(): void
     {
-        $this->requireSwoole();
-
         $state = new PdoTxState();
         $this->writes
             ->method('txState')
@@ -124,8 +124,6 @@ final class RoutingPdoConnectionProviderTest extends TestCase
 
     public function test_the_writer_discards_the_writes_connection(): void
     {
-        $this->requireSwoole();
-
         $this->writes
             ->expects(self::once())
             ->method('discard');
@@ -143,8 +141,6 @@ final class RoutingPdoConnectionProviderTest extends TestCase
 
     public function test_the_writer_reads_apart_from_the_writes_connection(): void
     {
-        $this->requireSwoole();
-
         $this->writes
             ->expects(self::once())
             ->method('apart')
@@ -166,9 +162,12 @@ final class RoutingPdoConnectionProviderTest extends TestCase
         );
     }
 
-    public function test_a_caller_outside_the_writer_releases_the_reads_connection(): void
+    public function test_a_caller_outside_the_writer_releases_both_connections_that_it_read_with(): void
     {
         $this->reads
+            ->expects(self::once())
+            ->method('release');
+        $this->longReads
             ->expects(self::once())
             ->method('release');
         $this->writes
@@ -178,7 +177,7 @@ final class RoutingPdoConnectionProviderTest extends TestCase
         $this->subject->release();
     }
 
-    public function test_reset_resets_both_connections(): void
+    public function test_reset_resets_every_connection(): void
     {
         $this->reads
             ->expects(self::once())
@@ -186,11 +185,14 @@ final class RoutingPdoConnectionProviderTest extends TestCase
         $this->writes
             ->expects(self::once())
             ->method('reset');
+        $this->longReads
+            ->expects(self::once())
+            ->method('reset');
 
         $this->subject->reset();
     }
 
-    public function test_a_release_listener_hears_about_both_connections(): void
+    public function test_a_release_listener_hears_about_the_connections_that_it_can_be_given(): void
     {
         $listener = static function (PDO $pdo): void {};
 
@@ -202,6 +204,9 @@ final class RoutingPdoConnectionProviderTest extends TestCase
             ->expects(self::once())
             ->method('onConnectionClosed')
             ->with($listener);
+        $this->longReads
+            ->expects(self::never())
+            ->method('onConnectionClosed');
 
         $this->subject->onConnectionClosed($listener);
     }

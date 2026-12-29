@@ -62,6 +62,7 @@ readonly class ScriptStarter
 
         return new ScriptProcess(
             $process,
+            $connection,
             new Socket(
                 $connection,
                 // What a script does can take any time.

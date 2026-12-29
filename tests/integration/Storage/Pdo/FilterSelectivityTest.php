@@ -16,13 +16,20 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryWalk;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\FilterSelectivity;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterTranslatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SidecarLeaf;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
+
+use function array_map;
+use function range;
+use function strval;
 
 final class FilterSelectivityTest extends TestCase
 {
@@ -132,6 +139,46 @@ final class FilterSelectivityTest extends TestCase
         );
 
         self::assertNotEmpty($this->pdo->runsMatching('FROM entry_attribute_links l'));
+    }
+
+    #[TestWith([1_999, false])]
+    #[TestWith([2_000, true])]
+    public function test_a_filter_takes_long_from_2000_matches_on_where_long_reads_run_apart(
+        int $matches,
+        bool $takesLong,
+    ): void {
+        $this->pdo->exec('UPDATE entry_attribute_values SET value_id = 100000 WHERE value_id = 1');
+        $connections = new SharedPdoConnectionProvider($this->pdo);
+        $this->container = $this->listContainer([
+            StorageConnections::class => new StorageConnections(
+                $connections,
+                $connections,
+                $connections,
+            ),
+        ]);
+        $this->store(
+            'cn=many,dc=example,dc=com',
+            new Attribute(
+                'mail',
+                ...array_map(
+                    strval(...),
+                    range(
+                        1,
+                        $matches,
+                    ),
+                ),
+            ),
+        );
+
+        self::assertSame(
+            $takesLong,
+            $this->container
+                ->get(FilterSelectivity::class)
+                ->takesLong(
+                    $this->translated(Filters::present('mail')),
+                    null,
+                ),
+        );
     }
 
     private function storeMatch(string $dn): void

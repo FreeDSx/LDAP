@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer;
 
+use Fiber;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
@@ -27,8 +28,6 @@ final class WriteScopeTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->requireSwoole();
-
         $this->subject = new WriteScope();
     }
 
@@ -37,16 +36,47 @@ final class WriteScopeTest extends TestCase
         self::assertFalse($this->subject->isActive());
     }
 
-    public function test_it_is_inactive_after_leaving(): void
+    public function test_it_is_active_until_it_is_left(): void
     {
         $this->subject->enter();
+        $wasActive = $this->subject->isActive();
         $this->subject->leave();
 
+        self::assertTrue($wasActive);
         self::assertFalse($this->subject->isActive());
+    }
+
+    public function test_it_is_active_only_in_the_fiber_that_entered_it(): void
+    {
+        $observed = [];
+        $writer = new Fiber(function () use (&$observed): void {
+            $this->subject->enter();
+            $observed['writer'] = $this->subject->isActive();
+            Fiber::suspend();
+            $this->subject->leave();
+        });
+        $reader = new Fiber(function () use (&$observed): void {
+            $observed['reader'] = $this->subject->isActive();
+        });
+
+        $writer->start();
+        $reader->start();
+        $observed['outside of a fiber'] = $this->subject->isActive();
+        $writer->resume();
+
+        self::assertSame(
+            [
+                'writer' => true,
+                'reader' => false,
+                'outside of a fiber' => false,
+            ],
+            $observed,
+        );
     }
 
     public function test_it_is_active_on_the_coroutine_that_entered_it(): void
     {
+        $this->requireSwoole();
         $observed = null;
 
         Coroutine\run(function () use (&$observed): void {
@@ -60,6 +90,7 @@ final class WriteScopeTest extends TestCase
 
     public function test_it_is_inactive_on_another_coroutine_while_held(): void
     {
+        $this->requireSwoole();
         $observed = null;
 
         Coroutine\run(function () use (&$observed): void {
@@ -87,14 +118,12 @@ final class WriteScopeTest extends TestCase
     {
         $observed = [];
 
-        Coroutine\run(function () use (&$observed): void {
-            $this->subject->enter();
-            $this->subject->enter();
-            $this->subject->leave();
-            $observed['afterInner'] = $this->subject->isActive();
-            $this->subject->leave();
-            $observed['afterOuter'] = $this->subject->isActive();
-        });
+        $this->subject->enter();
+        $this->subject->enter();
+        $this->subject->leave();
+        $observed['afterInner'] = $this->subject->isActive();
+        $this->subject->leave();
+        $observed['afterOuter'] = $this->subject->isActive();
 
         self::assertTrue($observed['afterInner']);
         self::assertFalse($observed['afterOuter']);

@@ -15,6 +15,8 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Journal;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoJournalDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
@@ -32,6 +34,7 @@ class PdoJournalGeneration
     public function __construct(
         private readonly PdoJournalDialectInterface $dialect,
         private readonly PdoConnection $connection,
+        private readonly WriterQueueInterface $writes = new ImmediateWriterQueue(),
     ) {}
 
     public function value(): string
@@ -46,10 +49,11 @@ class PdoJournalGeneration
             return $existing;
         }
 
-        $this->connection->execute(
+        // Outside of a transaction it could have another process started for it.
+        $this->writes->run(fn() => $this->connection->atomic(fn() => $this->connection->execute(
             $this->dialect->queryJournalGenerationClaim(),
             [Uuid::v4()],
-        );
+        )));
 
         // Re-read rather than trusting the value just written, since a concurrent minter may have claimed it first.
         return $this->read();

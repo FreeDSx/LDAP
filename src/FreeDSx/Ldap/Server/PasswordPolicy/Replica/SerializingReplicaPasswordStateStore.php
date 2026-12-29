@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordLockoutRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\UserPasswordState;
 
 /**
- * Serializes replica password-state writes through the storage's single writer coroutine; reads run in place.
+ * Serializes replica password-state writes through the storage's single writer; reads run in place.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

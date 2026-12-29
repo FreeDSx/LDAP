@@ -1446,39 +1446,4 @@ trait UnsortedReadContractTests
             );
         }
     }
-
-    private function storeUnsorted(
-        int $i,
-        Attribute ...$attributes,
-    ): void {
-        $this->store(
-            self::unsortedDn($i),
-            ...$attributes,
-        );
-    }
-
-    private static function unsortedDn(int $i): string
-    {
-        return sprintf(
-            'cn=e%05d,%s',
-            $i,
-            self::BASE,
-        );
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function unsortedRange(
-        int $from,
-        int $to,
-    ): array {
-        return array_map(
-            self::unsortedDn(...),
-            range(
-                $from,
-                $to,
-            ),
-        );
-    }
 }

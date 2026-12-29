@@ -79,14 +79,21 @@ readonly class UnsortedListQueries
         if ($spec->sortKeys !== []) {
             throw new RuntimeException('A sorted list is read by its sorted keys.');
         }
+        $seeks = $this->seeksOf($spec);
 
-        return $this->scoped->build(
-            $spec,
-            ListColumns::Keys,
-        )->appending(
-            ' ORDER BY entry_id LIMIT ?',
-            [$count],
-        );
+        return $seeks === []
+            ? $this->scoped->build(
+                $spec,
+                ListColumns::Keys,
+            )->appending(
+                ' ORDER BY entry_id LIMIT ?',
+                [$count],
+            )
+            : $this->candidates(
+                $seeks,
+                $spec,
+                $count,
+            );
     }
 
     /**
@@ -98,20 +105,11 @@ readonly class UnsortedListQueries
         array $seeks,
         ListQuerySpec $spec,
     ): SqlQuery {
-        $limit = $spec->limit ?? throw new RuntimeException(
-            'A streaming list query requires a row bound.',
+        $candidates = $this->candidates(
+            $seeks,
+            $spec,
+            $spec->limit ?? throw new RuntimeException('A streaming list query requires a row bound.'),
         );
-        $candidates = count($seeks) === 1
-            ? $this->candidatesOf(
-                $seeks[0],
-                $spec,
-                $limit,
-            )
-            : $this->mergedCandidates(
-                $seeks,
-                $spec,
-                $limit,
-            );
         $fetchAll = $this->dialect->queryFetchAll($spec->entryColumns());
 
         // MySQL and MariaDB reject LIMIT directly inside IN.
@@ -122,6 +120,7 @@ readonly class UnsortedListQueries
                 ORDER BY entry_id
                 SQL,
             $candidates->params,
+            $candidates->isLong,
         );
     }
 
@@ -136,6 +135,56 @@ readonly class UnsortedListQueries
         return $filter->sidecarSeeks !== []
             && count($filter->sidecarSeeks) <= self::MAX_SEEKS
             && ($filter->sidecarCondition !== null || !$this->dialect->readsSubqueriesWhole());
+    }
+
+    /**
+     * The seeks that lead a subtree search, or none when its filter has no such form.
+     *
+     * @return list<SidecarLeaf>
+     */
+    private function seeksOf(ListQuerySpec $spec): array
+    {
+        $filter = $spec->filter;
+        if ($filter === null || !$spec->scope->subtree) {
+            return [];
+        }
+        if ($this->seeksEach($filter)) {
+            return $filter->sidecarSeeks;
+        }
+
+        return $filter->sidecarCondition === null
+            ? []
+            : [new SidecarLeaf(
+                $filter->sidecarCondition,
+                $filter->params,
+            )];
+    }
+
+    /**
+     * @param non-empty-list<SidecarLeaf> $seeks
+     */
+    private function candidates(
+        array $seeks,
+        ListQuerySpec $spec,
+        int $limit,
+    ): SqlQuery {
+        $candidates = count($seeks) === 1
+            ? $this->candidatesOf(
+                $seeks[0],
+                $spec,
+                $limit,
+            )
+            : $this->mergedCandidates(
+                $seeks,
+                $spec,
+                $limit,
+            );
+
+        return new SqlQuery(
+            $candidates->sql,
+            $candidates->params,
+            $spec->filter?->isBroad === true,
+        );
     }
 
     /**
@@ -276,6 +325,7 @@ readonly class UnsortedListQueries
                 ORDER BY child_keys.entry_id
                 SQL,
             $keys->params,
+            $keys->isLong,
         );
     }
 
@@ -310,34 +360,15 @@ readonly class UnsortedListQueries
      */
     private function tryBuildStreamingQuery(ListQuerySpec $spec): ?SqlQuery
     {
-        if (!$this->isBoundedSubtreeWithFilter($spec)) {
-            return null;
-        }
+        $seeks = $spec->limit === null
+            ? []
+            : $this->seeksOf($spec);
 
-        $filter = $spec->filter;
-        $separate = $this->seeksEach($filter);
-        if (!$separate && $filter->sidecarCondition === null) {
-            return null;
-        }
-
-        return $this->streaming(
-            $separate
-                ? $filter->sidecarSeeks
-                : [new SidecarLeaf(
-                    $filter->sidecarCondition,
-                    $filter->params,
-                )],
-            $spec,
-        );
-    }
-
-    /**
-     * @phpstan-assert-if-true =SqlFilterResult $spec->filter
-     */
-    private function isBoundedSubtreeWithFilter(ListQuerySpec $spec): bool
-    {
-        return $spec->scope->subtree
-            && $spec->limit !== null
-            && $spec->filter !== null;
+        return $seeks === []
+            ? null
+            : $this->streaming(
+                $seeks,
+                $spec,
+            );
     }
 }

@@ -72,6 +72,27 @@ final class EventLoopTaskSpawnerTest extends TestCase
         );
     }
 
+    public function test_a_task_can_wait_for_what_another_one_hands_it(): void
+    {
+        $this->subject->runLoop(function (): void {
+            $channel = $this->subject->channel();
+            $this->subject->spawn(function () use ($channel): void {
+                $this->log->record('waiting');
+                $channel->pop();
+                $this->log->record('received');
+            });
+            $this->subject->spawn(function () use ($channel): void {
+                $this->log->record('handing over');
+                $channel->push(true);
+            });
+        });
+
+        self::assertSame(
+            ['waiting', 'handing over', 'received'],
+            $this->log->entries,
+        );
+    }
+
     public function test_an_error_leaving_a_task_is_recorded_and_the_other_tasks_run_on(): void
     {
         $this->subject->runLoop(function (): void {

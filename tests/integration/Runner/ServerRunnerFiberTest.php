@@ -91,6 +91,24 @@ final class ServerRunnerFiberTest extends ServerRunnerLimitsTestCase
         );
     }
 
+    public function testAQuarterOfTheServerMemoryLimitIsKeptForTheQueryWorkersOfADatabase(): void
+    {
+        $output = $this->createServerProcess(
+            'tcp',
+            [
+                '--log',
+                '--server-memory-limit=120000000',
+                '--storage=sqlite',
+            ],
+        );
+        $this->authenticateUser();
+
+        self::assertStringContainsString(
+            "reason='memory_below_minimum' memory_limit=90000000",
+            $output,
+        );
+    }
+
     /**
      * Only Linux holds a process to a limit of its memory, and may refuse it a huge stack from the start.
      */

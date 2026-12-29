@@ -81,9 +81,12 @@ class WorkerPdo extends PDO
         return $statement;
     }
 
+    /**
+     * Runs a command that may also begin a transaction.
+     */
     public function exec(string $statement): int
     {
-        return $this->run(
+        return $this->askWriter(
             Operation::Command,
             [$statement],
         )->affected;
@@ -94,12 +97,7 @@ class WorkerPdo extends PDO
         if ($this->transaction !== null) {
             throw new PDOException('There is already an active transaction');
         }
-        $this->assertNotLost();
-        $this->transaction = $this->writers->take();
-        $this->askInTransaction(
-            $this->transaction,
-            Operation::Begin,
-        );
+        $this->askWriter(Operation::Begin);
 
         return true;
     }
@@ -168,6 +166,26 @@ class WorkerPdo extends PDO
      * @param array<array-key, mixed> $arguments
      * @throws PDOException
      */
+    private function askWriter(
+        Operation $operation,
+        array $arguments = [],
+    ): WorkerAnswer {
+        if ($this->transaction === null) {
+            $this->assertNotLost();
+            $this->transaction = $this->writers->take();
+        }
+
+        return $this->askInTransaction(
+            $this->transaction,
+            $operation,
+            $arguments,
+        );
+    }
+
+    /**
+     * @param array<array-key, mixed> $arguments
+     * @throws PDOException
+     */
     private function askInTransaction(
         Worker $worker,
         Operation $operation,
@@ -180,7 +198,7 @@ class WorkerPdo extends PDO
                 $arguments,
             );
         } finally {
-            // The database can also end it on its own, such as to resolve a deadlock.
+            // A command may not have begun one, and the database can end it on its own to resolve a deadlock.
             if (!$worker->isInTransaction()) {
                 $this->transaction = null;
                 $this->writers->release($worker);

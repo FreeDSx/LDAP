@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
 use Closure;
 use FreeDSx\Ldap\Server\Backend\ResettableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PooledStatement;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
@@ -44,11 +45,13 @@ readonly class PdoConnection implements
     /**
      * @param PdoStatementPool $statements Must draw from $provider.
      * @param PdoTransactor $transactor Must draw from $provider.
+     * @param ?LongReads $longReads Null when they run like any other read.
      */
     public function __construct(
         private PdoConnectionProviderInterface $provider,
         private PdoStatementPool $statements,
         private PdoTransactor $transactor,
+        private ?LongReads $longReads = null,
     ) {}
 
     /**
@@ -65,6 +68,37 @@ readonly class PdoConnection implements
             $query,
             $params,
         );
+    }
+
+    /**
+     * Reads what the query selects, on another connection when it can take long.
+     *
+     * @throws StorageIoException when the statement cannot be prepared, or the connection to the database is lost
+     * @throws StorageResourceExhaustedException when the database exhausts its available resources
+     */
+    public function query(SqlQuery $query): PooledStatement
+    {
+        return $this->statementsFor($query)->execute(
+            $query->sql,
+            $query->params,
+        );
+    }
+
+    /**
+     * Whether the query runs on another connection, with every row it selects held in memory at once.
+     */
+    public function runsApart(SqlQuery $query): bool
+    {
+        return $this->statementsFor($query) !== $this->statements;
+    }
+
+    /**
+     * Whether a query that can take long may run on another connection at the moment.
+     */
+    public function canReadApart(): bool
+    {
+        // Only the connection of an open transaction sees what it has changed.
+        return $this->longReads !== null && $this->provider->txState()->depth === 0;
     }
 
     /**
@@ -139,5 +173,15 @@ readonly class PdoConnection implements
     {
         $this->provider->reset();
         $this->statements->reset();
+        $this->longReads?->reset();
+    }
+
+    private function statementsFor(SqlQuery $query): PdoStatementPool
+    {
+        if (!$query->isLong || !$this->canReadApart()) {
+            return $this->statements;
+        }
+
+        return $this->longReads?->statements() ?? $this->statements;
     }
 }

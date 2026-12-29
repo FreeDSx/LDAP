@@ -30,12 +30,14 @@ readonly class FilterShape
     /**
      * @param ?LeafRows $rows The rows a leaf matches, or null where storage cannot count them cheaply.
      * @param list<FilterShape> $parts
+     * @param bool $isReadWhole Whether a leaf's set form reads each value or link that matches.
      */
     private function __construct(
         public FilterShapeKind $kind,
         public ?LeafRows $rows = null,
         public ?SidecarLeaf $driver = null,
         public array $parts = [],
+        private bool $isReadWhole = false,
     ) {}
 
     /**
@@ -47,6 +49,7 @@ readonly class FilterShape
             FilterShapeKind::Leaf,
             $leaf->rows(),
             $leaf,
+            isReadWhole: true,
         );
     }
 
@@ -58,6 +61,18 @@ readonly class FilterShape
         return new self(
             FilterShapeKind::Leaf,
             $rows,
+            isReadWhole: true,
+        );
+    }
+
+    /**
+     * A leaf that reads each of its rows, too many for storage to count cheaply.
+     */
+    public static function uncounted(): self
+    {
+        return new self(
+            FilterShapeKind::Leaf,
+            isReadWhole: true,
         );
     }
 
@@ -119,6 +134,7 @@ readonly class FilterShape
                 $this->kind,
                 $this->driver->rows($namingContextId),
                 $this->driver,
+                isReadWhole: $this->isReadWhole,
             );
         }
 
@@ -149,6 +165,20 @@ readonly class FilterShape
             ],
             true,
         );
+    }
+
+    /**
+     * Whether the set form reads every match of a leaf before it returns an entry, however few are wanted.
+     */
+    public function readsWholeSets(): bool
+    {
+        foreach ($this->parts as $part) {
+            if ($part->readsWholeSets()) {
+                return true;
+            }
+        }
+
+        return $this->isReadWhole;
     }
 
     /**

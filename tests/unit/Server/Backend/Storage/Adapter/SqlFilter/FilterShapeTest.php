@@ -150,6 +150,34 @@ final class FilterShapeTest extends TestCase
         );
     }
 
+    public function test_a_shape_reads_whole_sets_when_any_leaf_in_it_does(): void
+    {
+        $sidecar = FilterShape::sidecar($this->leaf);
+        $none = [
+            FilterShape::opaque(),
+            FilterShape::check(),
+            FilterShape::nothing(),
+        ];
+
+        self::assertSame(
+            [true, true, true, true, true, false],
+            array_map(
+                static fn(FilterShape $shape): bool => $shape->readsWholeSets(),
+                [
+                    $sidecar,
+                    $this->linked,
+                    FilterShape::uncounted(),
+                    $sidecar->withinContext(7),
+                    FilterShape::all([
+                        ...$none,
+                        FilterShape::not($sidecar),
+                    ]),
+                    FilterShape::any($none),
+                ],
+            ),
+        );
+    }
+
     public function test_an_equality_on_a_type_with_sidecar_and_linked_targets_counts_a_leaf_for_each(): void
     {
         $shape = FilterShape::any([

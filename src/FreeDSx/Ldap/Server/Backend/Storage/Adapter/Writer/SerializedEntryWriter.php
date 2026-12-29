@@ -25,7 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDelta;
 
 /**
- * Serializes writes through a single writer coroutine; reads run in place, on whichever connection the caller holds.
+ * Serializes writes through a single writer; reads run in place, on whichever connection the caller holds.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

@@ -25,6 +25,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
@@ -37,6 +39,7 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use PDO;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Backend\Storage\RecordingWriterQueue;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -318,6 +321,26 @@ final class PdoChangeJournalTest extends TestCase
         self::assertSame(
             [4_501],
             $this->seqsOf($journal->read()),
+        );
+    }
+
+    public function test_a_long_prune_takes_its_turn_among_the_writes_for_each_transaction(): void
+    {
+        $writes = new RecordingWriterQueue();
+        $journal = $this->journalOn(
+            new PDO('sqlite::memory:'),
+            writes: $writes,
+        );
+        $this->fill(
+            $journal,
+            4_501,
+        );
+
+        $journal->prune(new RetentionPolicy(maxRecords: 1));
+
+        self::assertSame(
+            3,
+            $writes->runs,
         );
     }
 
@@ -710,6 +733,23 @@ final class PdoChangeJournalTest extends TestCase
         );
     }
 
+    public function test_the_generation_takes_its_turn_among_the_writes_only_to_be_minted(): void
+    {
+        $writes = new RecordingWriterQueue();
+        $journal = $this->journalOn(
+            new PDO('sqlite::memory:'),
+            writes: $writes,
+        );
+
+        $journal->generation();
+        $journal->generation();
+
+        self::assertSame(
+            1,
+            $writes->runs,
+        );
+    }
+
     public function test_a_rebuilt_database_does_not_reuse_the_generation_it_replaced(): void
     {
         $original = $this->subject->generation();
@@ -736,6 +776,7 @@ final class PdoChangeJournalTest extends TestCase
     private function journalOn(
         PDO $pdo,
         SleeperInterface $sleeper = new RecordingSleeper(),
+        WriterQueueInterface $writes = new ImmediateWriterQueue(),
     ): PdoChangeJournal {
         $dialect = new SqliteDialect();
         (new PdoSchema(
@@ -753,10 +794,12 @@ final class PdoChangeJournalTest extends TestCase
             new PdoJournalGeneration(
                 $dialect,
                 $connection,
+                $writes,
             ),
             new ReplicaId('node-a'),
             $this->clock,
             $sleeper,
+            $writes,
         );
     }
 

@@ -46,9 +46,13 @@ readonly class WorkerLimits
      */
     private const MIN_MEMORY = 67_108_864;
 
+    /**
+     * @param bool $takeEveryRead Whether short reads run in a worker too.
+     */
     public function __construct(
         private int $readers = 0,
         private int $writers = 0,
+        private bool $takeEveryRead = true,
     ) {}
 
     public static function of(
@@ -57,19 +61,37 @@ readonly class WorkerLimits
     ): self {
         $isNeeded = $runner->getMode() === RunnerMode::Fiber
             && $storage instanceof PdoConfig
-            && $storage->getDriver() === PdoDriver::Mysql;
+            && $storage->isMultiProcessSafe();
 
-        return $isNeeded
-            ? new self(
+        if (!$isNeeded) {
+            return new self();
+        }
+
+        return match ($storage->getDriver()) {
+            // A short read is over sooner than a worker could be asked for it.
+            PdoDriver::Sqlite => new self(
+                $runner->getMaxQueryWorkers(),
+                1,
+                takeEveryRead: false,
+            ),
+            PdoDriver::Mysql => new self(
                 $runner->getMaxQueryWorkers(),
                 self::MAX_WRITERS,
-            )
-            : new self();
+            ),
+        };
     }
 
     public function areNeeded(): bool
     {
         return $this->total() > 0;
+    }
+
+    /**
+     * Whether the server itself reads nothing from the database while it runs.
+     */
+    public function takeEveryRead(): bool
+    {
+        return $this->areNeeded() && $this->takeEveryRead;
     }
 
     public function readers(): int

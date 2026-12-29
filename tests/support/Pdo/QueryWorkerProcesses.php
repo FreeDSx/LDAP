@@ -24,17 +24,17 @@ use const PHP_BINARY;
 use const PHP_OS_FAMILY;
 
 /**
- * The query workers this process started.
+ * The query workers a server started, or this process when no server is named.
  */
 final class QueryWorkerProcesses
 {
     /**
      * @return list<int>
      */
-    public static function ids(): array
+    public static function ids(?int $serverPid = null): array
     {
         exec(
-            self::lookup(),
+            self::lookup($serverPid ?? (int) getmypid()),
             $ids,
         );
 
@@ -44,15 +44,18 @@ final class QueryWorkerProcesses
         );
     }
 
-    public static function kill(): void
+    public static function kill(?int $serverPid = null): void
     {
         if (PHP_OS_FAMILY !== 'Windows') {
-            self::signal(9);
+            self::signal(
+                9,
+                $serverPid,
+            );
 
             return;
         }
 
-        foreach (self::ids() as $id) {
+        foreach (self::ids($serverPid) as $id) {
             exec(sprintf(
                 'taskkill /F /PID %d',
                 $id,
@@ -60,9 +63,11 @@ final class QueryWorkerProcesses
         }
     }
 
-    public static function signal(int $signal): void
-    {
-        foreach (self::ids() as $id) {
+    public static function signal(
+        int $signal,
+        ?int $serverPid = null,
+    ): void {
+        foreach (self::ids($serverPid) as $id) {
             posix_kill(
                 $id,
                 $signal,
@@ -70,13 +75,13 @@ final class QueryWorkerProcesses
         }
     }
 
-    private static function lookup(): string
+    private static function lookup(int $parentPid): string
     {
         if (PHP_OS_FAMILY === 'Windows') {
             return sprintf(
                 'powershell -NoProfile -Command "(Get-CimInstance Win32_Process'
                     . ' -Filter \'ParentProcessId=%d AND Name=\'\'%s\'\'\').ProcessId"',
-                getmypid(),
+                $parentPid,
                 basename(PHP_BINARY),
             );
         }
@@ -84,7 +89,7 @@ final class QueryWorkerProcesses
         // The brackets keep the pattern from matching the shell that runs the lookup.
         return sprintf(
             'pgrep -P %d -f "[w]orker\.php"',
-            getmypid(),
+            $parentPid,
         );
     }
 }

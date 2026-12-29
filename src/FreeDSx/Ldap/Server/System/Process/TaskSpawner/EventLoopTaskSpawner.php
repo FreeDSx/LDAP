@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\System\Process\TaskSpawner;
 
 use Closure;
 use Fiber;
+use FreeDSx\EventLoop\Channel;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\EventLoop\Exception\TaskNotStartedException as NoMemoryForTaskException;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -117,6 +118,16 @@ class EventLoopTaskSpawner implements TaskSpawnerInterface
         });
 
         return $waiting;
+    }
+
+    /**
+     * Makes a channel for one of its tasks to wait on another.
+     *
+     * @return Channel<mixed>
+     */
+    public function channel(): Channel
+    {
+        return new Channel($this->loop);
     }
 
     /**

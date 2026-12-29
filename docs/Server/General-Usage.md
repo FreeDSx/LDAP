@@ -431,7 +431,7 @@ use cases that need durable persistence across restarts with support for concurr
 
 - **PCNTL**: a single shared PDO connection is inherited by all forked child processes. SQLite WAL mode handles concurrent access at the OS level.
 - **Swoole**: each coroutine gets its own PDO connection to avoid blocking (swoole must be compiled with `--enable-swoole-sqlite` for this to fully work).
-- **Fiber**: each request gets a PDO connection of its own. Other clients wait while a query runs, except during a long sorted search.
+- **Fiber**: each request gets a PDO connection of its own. Writes and long searches run in [other processes](Configuration.md#setmaxqueryworkers), which needs PHP's `proc_open()`.
 
 Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the storage to match the configured
 runner, using WAL journal mode:
@@ -583,9 +583,10 @@ that attribute, so filters on it slow down as more entries carry such a value.
 
 ##### setSqliteHeapLimit
 
-The most native memory, in bytes, SQLite may hold in each server process. Every connection in the process shares it,
-and PHP's `memory_limit` does not count it. An operation that needs more than SQLite has left is answered `busy`, and
-the next one runs normally. Seeding, dumping and reindexing run under the same limit.
+The most native memory, in bytes, SQLite may hold in each server process, including each
+[query worker](Configuration.md#setmaxqueryworkers). Every connection in the process shares it, and PHP's `memory_limit`
+does not count it. An operation that needs more than SQLite has left is answered `busy`, and the next one runs normally.
+Seeding, dumping and reindexing run under the same limit.
 
 Each connection a process holds needs its page cache plus about 1.25 MiB, a little over 3 MiB with the default cache
 size. Size the limit for the most connections one process serves at once.

@@ -59,10 +59,7 @@ readonly class ListCounts
         ));
 
         return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
+            ->query($query)
             ->fetchIntColumn();
     }
 
@@ -109,10 +106,7 @@ readonly class ListCounts
         );
 
         return $this->connection
-            ->execute(
-                $query->sql,
-                $query->params,
-            )
+            ->query($query)
             ->fetchIntColumn();
     }
 

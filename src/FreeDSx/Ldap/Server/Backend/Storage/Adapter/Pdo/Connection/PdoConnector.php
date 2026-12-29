@@ -84,7 +84,7 @@ readonly class PdoConnector
         }
 
         try {
-            return $this->connect();
+            return $this->settings->open($this->php);
         } catch (PDOException $e) {
             $this->throwIfResourceExhausted($e);
 
@@ -120,29 +120,5 @@ readonly class PdoConnector
         $heap = SqliteHeap::of($pdo);
         $heap->assertEnforceable();
         $this->heapReading->record($heap);
-    }
-
-    /**
-     * The limit belongs to the whole process and SQLite only ever lowers it; repeating it per connection is harmless.
-     */
-    private function applyHeapLimit(PDO $pdo): void
-    {
-        $limit = $this->config->getSqliteHeapLimit();
-        if ($limit === null) {
-            return;
-        }
-
-        $pdo->exec('PRAGMA hard_heap_limit = ' . $limit);
-    }
-
-    /**
-     * @throws PDOException
-     */
-    private function connect(): PDO
-    {
-        $pdo = $this->settings->open($this->php);
-        $this->applyHeapLimit($pdo);
-
-        return $pdo;
     }
 }

@@ -15,16 +15,12 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Trans
 
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\NoStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\SqliteStatementPause;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Pause\StatementPauseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\AttributeTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LinkedFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\ValidatedAttribute;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
 
 final class LinkedFilterTranslatorTest extends TestCase
 {
@@ -32,27 +28,14 @@ final class LinkedFilterTranslatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = $this->subjectWith(new NoStatementPause());
-    }
+        $schema = SchemaResource::Core->load();
 
-    public function test_a_pause_comes_first_in_the_set_of_links_alone(): void
-    {
-        $filters = $this->subjectWith(new SqliteStatementPause(new RecordingSleeper()))
-            ->translatePresent(new AttributeTargets(
-                ValidatedAttribute::from('member'),
-                ['member'],
-                [],
-                ['member'],
-                [],
-            ));
-
-        self::assertStringContainsString(
-            "WHERE freedsx_pause() AND l.attr_name_lower = 'member'",
-            $filters[0]->sql,
-        );
-        self::assertStringNotContainsString(
-            'freedsx_pause',
-            $filters[0]->correlatedSql ?? '',
+        $this->subject = new LinkedFilterTranslator(
+            new LinkedAttributes($schema),
+            new AttributeIndexForms(
+                $schema,
+                new EqualityComparatorResolver($schema),
+            ),
         );
     }
 
@@ -79,7 +62,7 @@ final class LinkedFilterTranslatorTest extends TestCase
         );
     }
 
-    public function test_translates_forward_and_backlink_presence_as_opaque(): void
+    public function test_presence_reads_each_of_its_links_and_counts_none(): void
     {
         $forward = $this->subject->translatePresent(new AttributeTargets(
             ValidatedAttribute::from('member'),
@@ -101,6 +84,7 @@ final class LinkedFilterTranslatorTest extends TestCase
             $forward,
         );
         self::assertNull($forward[0]->shape->rows);
+        self::assertTrue($forward[0]->shape->readsWholeSets());
         self::assertStringContainsString(
             'SELECT l.owner_entry_id',
             $forward[0]->sql,
@@ -114,6 +98,7 @@ final class LinkedFilterTranslatorTest extends TestCase
             $backward,
         );
         self::assertNull($backward[0]->shape->rows);
+        self::assertTrue($backward[0]->shape->readsWholeSets());
         self::assertStringContainsString(
             'SELECT l.target_entry_id',
             $backward[0]->sql,
@@ -220,20 +205,6 @@ final class LinkedFilterTranslatorTest extends TestCase
         self::assertStringContainsString(
             "l.attr_name_lower IN ('member', 'owner')",
             $arms[0]->sql,
-        );
-    }
-
-    private function subjectWith(StatementPauseInterface $pause): LinkedFilterTranslator
-    {
-        $schema = SchemaResource::Core->load();
-
-        return new LinkedFilterTranslator(
-            new LinkedAttributes($schema),
-            new AttributeIndexForms(
-                $schema,
-                new EqualityComparatorResolver($schema),
-            ),
-            $pause,
         );
     }
 }

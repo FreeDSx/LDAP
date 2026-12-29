@@ -41,10 +41,7 @@ readonly class KeyedRows
      */
     public function keysOf(SqlQuery $query): array
     {
-        $statement = $this->connection->execute(
-            $query->sql,
-            $query->params,
-        );
+        $statement = $this->connection->query($query);
         $keys = [];
 
         while (($key = $statement->fetchIntColumn()) !== null) {
@@ -58,15 +55,17 @@ readonly class KeyedRows
      * The rows of the keys still listed, in the order of the keys.
      *
      * @param list<int> $keys
+     * @param positive-int $atOnce The most rows held in memory.
      * @return Generator<int, array<array-key, mixed>>
      */
     public function rowsOf(
         ListQuerySpec $spec,
         array $keys,
+        int $atOnce = KeyedQueries::KEYS_PER_READ,
     ): Generator {
         $chunks = array_chunk(
             $keys,
-            KeyedQueries::KEYS_PER_READ,
+            $atOnce,
         );
 
         foreach ($chunks as $chunk) {
@@ -84,6 +83,14 @@ readonly class KeyedRows
     }
 
     /**
+     * Whether the rows of a query are better read by their keys, as it would hold all of them in memory at once.
+     */
+    public function readsKeysFirst(SqlQuery $query): bool
+    {
+        return $this->connection->runsApart($query);
+    }
+
+    /**
      * Read whole to release the statement before any row is handed over.
      *
      * @param non-empty-list<int> $keys
@@ -93,14 +100,10 @@ readonly class KeyedRows
         ListQuerySpec $spec,
         array $keys,
     ): array {
-        $query = $this->queries->entries(
+        $statement = $this->connection->query($this->queries->entries(
             $spec,
             $keys,
-        );
-        $statement = $this->connection->execute(
-            $query->sql,
-            $query->params,
-        );
+        ));
         $rows = [];
 
         foreach ($statement->rows() as $row) {
