@@ -80,7 +80,8 @@ object-oriented way. All changes are then sent to LDAP using the LdapClient `upd
 Add values to an attribute using the `add()` method. The method is variadic and expects the attribute name first, and any
 number of values for the remaining parameters.
 
-**Note**: This incrementally adds values to an attribute, it does not replace anything already existing.
+> [!NOTE]
+> This incrementally adds values to an attribute, it does not replace anything already existing.
 
 ```php
 use FreeDSx\Ldap\Exception\OperationException;
@@ -108,7 +109,8 @@ try {
 Set values on an attribute using the `set()` method. The method is variadic and expects the attribute name first, and any
 number of values for the remaining parameters.
 
-**Note**: This replaces any values currently set (or not set) on the attribute.
+> [!NOTE]
+> This replaces any values currently set (or not set) on the attribute.
 
 ```php
 use FreeDSx\Ldap\Exception\OperationException;
@@ -128,7 +130,8 @@ try {
 }
 ```
 
-**Note**: You can also set attributes via magic method property access against the entry object.
+> [!NOTE]
+> You can also set attributes via magic method property access against the entry object.
 
 ```php
 if (!isset($entry->description)) {
@@ -142,7 +145,8 @@ $entry->otherIpPhone = ['12345', '67890'];
 Remove specific values on an attribute using the `remove()` method. The method is variadic and expects the attribute name
 first, and any number of values for the remaining parameters.
 
-**Note**: This removes specific values on the attribute. They must exist, otherwise an OperationException will be thrown.
+> [!NOTE]
+> This removes specific values on the attribute. They must exist, otherwise an OperationException will be thrown.
 
 ```php
 use FreeDSx\Ldap\Exception\OperationException;
@@ -172,8 +176,9 @@ try {
 Reset values on an attribute using the `reset()` method. The method is variadic and expects the attribute name first,
 and any number of additional attribute names for the remaining parameters.
 
-**Note**: This resets all values on the attribute, leaving it completely empty. If the attribute already has no values 
-then an OperationException will be thrown.
+> [!NOTE]
+> This resets all values on the attribute, leaving it completely empty. If the attribute already has no values
+> then an OperationException will be thrown.
 
 ```php
 use FreeDSx\Ldap\Exception\OperationException;
@@ -195,7 +200,8 @@ try {
 }
 ```
 
-**Note**: You can also reset attributes via `unset()` against the entry object attributes.
+> [!NOTE]
+> You can also reset attributes via `unset()` against the entry object attributes.
 
 ```php
 if (!isset($entry->description)) {
@@ -307,7 +313,8 @@ if ($entry->has('description')) {
 }
 ```
 
-**Note**: You can also use the magic `isset()` method against the entry object to check this.
+> [!NOTE]
+> You can also use the magic `isset()` method against the entry object to check this.
 
 ```php
 if (isset($entry->description)) {
@@ -325,7 +332,8 @@ foreach ($entry->getAttributes() as $attribute) {
 }
 ```
 
-**Note**: You can also accomplish the above by just looping over the entry, as it is iterable:
+> [!NOTE]
+> You can also accomplish the above by just looping over the entry, as it is iterable:
 
 ```php
 foreach ($entry as $attribute) {
@@ -410,7 +418,8 @@ foreach($entry->toArray() as $attribute => $values) {
 This static method is available for constructing an entry from an associative array of attributes and values. The first
 parameter is the string DN for the entry, and the second parameter is the associative array of attributes and values.
 
-**Note**: The values of the associative array can be either a string or an array of values. 
+> [!NOTE]
+> The values of the associative array can be either a string or an array of values.
 
 ```php
 use FreeDSx\Ldap\Entry\Entry;

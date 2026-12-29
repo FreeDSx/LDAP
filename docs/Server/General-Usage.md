@@ -290,9 +290,10 @@ is refused the same way. A change to the [stored administrators](Configuration.m
 
 The server can act as a transparent proxy to an upstream LDAP server via a dedicated `LdapProxyServer`.
 
-**Note**: Each client connection gets its own upstream connection. Requests (with their controls) are relayed upstream and
-the responses (with their controls) relayed back. So the upstream is the authority. See
-[Choosing a runner](Configuration.md#choosing-a-runner) for the runners it works on.
+> [!NOTE]
+> Each client connection gets its own upstream connection. Requests (with their controls) are relayed upstream and
+> the responses (with their controls) relayed back. So the upstream is the authority. See
+> [Choosing a runner](Configuration.md#choosing-a-runner) for the runners it works on.
 
 ```php
 use FreeDSx\Ldap\ClientOptions;
@@ -366,8 +367,9 @@ All client LDAP operations (search, add, delete, modify, rename, compare) are ro
 Paging is handled automatically: the connection keeps where each unfinished paged search stopped and resumes it from
 there on the next page request.
 
-**Note**: With the server side sort control, writes between pages can drop, repeat or misplace an entry. RFC 2696 §3
-promises no snapshot. Unsorted paging is unaffected.
+> [!NOTE]
+> With the server side sort control, writes between pages can drop, repeat or misplace an entry. RFC 2696 §3
+> promises no snapshot. Unsorted paging is unaffected.
 
 Authentication is a separate concern handled by `PasswordAuthenticatableInterface`. See [Authentication](#authentication).
 
@@ -757,8 +759,9 @@ base DN leaves out [`cn=config` and `cn=shared`](Configuration.md#directory-stor
 them from its configuration when it starts. Anything added, changed or deleted in them must be redone after a restore,
 before the server takes clients. Add a password policy before seeding any user assigned it.
 
-**Note**: Running dump on a directory that is not being written to produces the best results. A move during the dump can
-skip or repeat part of a subtree.
+> [!NOTE]
+> Running dump on a directory that is not being written to produces the best results. A move during the dump can
+> skip or repeat part of a subtree.
 
 ```php
 use FreeDSx\Ldap\LdapServer;
@@ -993,8 +996,9 @@ The `PLAIN` mechanism extracts the username and password from the SASL credentia
 supplied password against the stored `userPassword` using `PasswordStorageService`, which supports the schemes listed
 above and plaintext. No additional configuration is needed beyond enabling the mechanism.
 
-**Note**: PLAIN transmits credentials in cleartext. Only enable it when the connection is protected by TLS (StartTLS
-or `setUseSsl`).
+> [!NOTE]
+> PLAIN transmits credentials in cleartext. Only enable it when the connection is protected by TLS (StartTLS
+> or `setUseSsl`).
 
 ### Challenge-Based Mechanisms (CRAM-MD5 and SCRAM)
 

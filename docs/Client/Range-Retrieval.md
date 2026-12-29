@@ -112,7 +112,8 @@ echo 'Total members: '.count($allMembers).PHP_EOL;
 This method is used for retrieving the next set of values from a ranged attribute and would be used in the same context
 described above in the `hasMoreValues()` method above.
 
-**Note**: You can optionally pass a second parameter (integer) to this method to control how many values are retrieved at a time.
+> [!NOTE]
+> You can optionally pass a second parameter (integer) to this method to control how many values are retrieved at a time.
 
 ## hasRanged
 
