@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Subject;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\MissingGroupException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
@@ -317,7 +318,7 @@ final class GroupSubjectMatcherTest extends TestCase
         ));
     }
 
-    public function test_it_should_report_it_cannot_decide_when_the_group_entry_is_not_found(): void
+    public function test_it_should_report_a_group_that_does_not_exist(): void
     {
         $this->mockBackend
             ->method('get')
@@ -326,7 +327,7 @@ final class GroupSubjectMatcherTest extends TestCase
         $subject = new GroupSubjectMatcher('cn=admins,dc=foo,dc=bar');
         $subject->setBackend($this->mockBackend);
 
-        $this->expectException(SubjectEvaluationException::class);
+        $this->expectException(MissingGroupException::class);
 
         $subject->matches(
             BindToken::fromDn(

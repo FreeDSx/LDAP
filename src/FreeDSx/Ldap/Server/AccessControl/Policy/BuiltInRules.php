@@ -29,12 +29,15 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\EveryIdentitySubjectMatcher;
+use FreeDSx\Ldap\Server\AccessControl\Subject\NonAdministratorSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
+use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\AccessControl\Target\AdministratorTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 
 /**
- * The access rules every directory applies after the stored ones, in the order they are checked.
+ * The access rules every directory applies around the stored ones, in the order they are checked.
  *
  * @internal
  *
@@ -44,6 +47,26 @@ class BuiltInRules
 {
     private function __construct() {}
 
+    /**
+     * The rule checked ahead of the stored ones to keep anyone they delegate to from becoming an administrator.
+     *
+     * @param list<SubjectMatcherInterface> $administrators
+     */
+    public static function administratorEntries(array $administrators): OperationRule
+    {
+        return OperationRule::deny(
+            new NonAdministratorSubjectMatcher($administrators),
+            new AdministratorTargetMatcher($administrators),
+            OperationType::Add,
+            OperationType::Modify,
+            OperationType::ModifyDn,
+            OperationType::Delete,
+        )->named(BuiltInRule::AdministratorEntries->value);
+    }
+
+    /**
+     * The rules checked after the stored ones.
+     */
     public static function all(): AclRules
     {
         return AclRules::fromEmpty(

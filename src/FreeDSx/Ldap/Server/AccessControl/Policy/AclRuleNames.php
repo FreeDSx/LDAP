@@ -33,7 +33,6 @@ use FreeDSx\Ldap\Server\AccessControl\Subject\AdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\DnSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\GroupSubjectMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
-use FreeDSx\Ldap\Server\AccessControl\Target\NonAdministratorTargetMatcher;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use WeakMap;
@@ -167,13 +166,6 @@ readonly class AclRuleNames
 
     private function target(TargetMatcherInterface $target): TargetMatcherInterface
     {
-        if ($target instanceof NonAdministratorTargetMatcher) {
-            return new NonAdministratorTargetMatcher(
-                $this->target($target->getTarget()),
-                $this->administrators,
-            );
-        }
-
         return $target instanceof DnSpellableInterface
             ? $target->spelledBy($this->spelling)
             : $target;

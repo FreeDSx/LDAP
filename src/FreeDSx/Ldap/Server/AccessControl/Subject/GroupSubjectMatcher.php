@@ -17,6 +17,7 @@ use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\MissingGroupException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -126,8 +127,8 @@ final class GroupSubjectMatcher implements
 
         $entry = $this->groupEntry();
         if ($entry === null) {
-            throw new SubjectEvaluationException(sprintf(
-                'The group "%s" could not be read to determine membership.',
+            throw new MissingGroupException(sprintf(
+                'The group "%s" does not exist.',
                 $this->groupDn->toString(),
             ));
         }

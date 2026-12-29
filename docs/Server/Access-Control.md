@@ -42,6 +42,7 @@ These always apply. A stored rule can allow more or deny more, except where note
 | `built-in:authenticated-reads`   | Anyone who has bound can search and compare                                                          |
 | `built-in:self-password`         | Users can change their own password                                                                  |
 | `built-in:administrators`        | [Administrators](#administrators) can do everything but read passwords                               |
+| `built-in:administrator-entries` | Only administrators and the manager can add, change, rename or delete an administrator's entry or an administrators' group. No stored rule changes this |
 | `built-in:credential-protection` | No one can read passwords, and only administrators can reset them, unlock accounts or assign password policies |
 | `built-in:monitor-access`        | Only administrators can search `cn=monitor`                                                          |
 | `built-in:replicas`              | [Registered nodes](Configuration.md#registered-nodes) can sync the directory                         |
@@ -189,8 +190,8 @@ These controls need an `allow` of `control`, with the OID in `freeDSxAccessContr
 ### Groups
 
 > [!WARNING]
-> Anyone who can change a group's `member` values can take its rights. Keep the administrators' groups, and any group
-> your rules name, out of a subtree you let others manage.
+> Anyone who can change a group's `member` values can take its rights. Keep any group your rules name out of a subtree
+> you let others manage.
 
 A rule for a group also covers the members of groups nested in it. A change of members applies within 5 seconds.
 
@@ -202,8 +203,6 @@ Change the rules that name a group before deleting or renaming it. Without its g
 - `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime` and
   `freeDSxPasswordPolicy`.
 - An `allow` of every entry leaves out `cn=monitor`.
-- A password or account status grant doesn't reach an [administrator's](#administrators) entry, unless the rule covers
-  it with `freeDSxAccessEntry` or is for `administrators` or `self`.
 - A rule reaches a registered node only through `replicas` or `freeDSxSubjectNode`.
 
 ## Common Rules
