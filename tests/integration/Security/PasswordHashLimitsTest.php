@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -189,7 +190,7 @@ final class PasswordHashLimitsTest extends TestCase
                 $this->createMock(Socket::class),
                 new ConnectionContext(),
             )
-            ->get(PasswordAuthenticatableInterface::class);
+            ->get(EntryAuthenticatorInterface::class);
     }
 
     private function optionsWith(

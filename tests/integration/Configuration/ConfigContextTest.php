@@ -28,9 +28,9 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
+use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -117,7 +117,7 @@ final class ConfigContextTest extends TestCase
                 $this->createMock(Socket::class),
                 new ConnectionContext(),
             )
-            ->get(PasswordAuthenticatableInterface::class);
+            ->get(EntryAuthenticatorInterface::class);
         $this->authenticator = new ConfigIdentityAuthenticator(
             $stored,
             null,

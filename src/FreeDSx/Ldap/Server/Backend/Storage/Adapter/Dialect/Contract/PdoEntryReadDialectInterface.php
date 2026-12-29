@@ -26,7 +26,7 @@ interface PdoEntryReadDialectInterface
     public function queryExists(): string;
 
     /**
-     * The entry at the DN. Parameters: [lc_dn]
+     * The entry at the DN, and whether it holds links. Parameters: [lc_dn]
      */
     public function queryFetchEntry(): string;
 
@@ -36,7 +36,7 @@ interface PdoEntryReadDialectInterface
     public function queryFetchEntryForUpdate(bool $withLinkState = true): string;
 
     /**
-     * The entry holding the lowercased entryUUID.
+     * The entry holding the lowercased entryUUID, and whether it holds links.
      *
      * Parameters: [entry_uuid]
      */

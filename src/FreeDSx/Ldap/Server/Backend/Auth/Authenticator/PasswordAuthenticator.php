@@ -25,8 +25,10 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\SaslIdentity;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use FreeDSx\Ldap\Server\Token\EntryPin;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use SensitiveParameter;
 use Throwable;
@@ -36,7 +38,7 @@ use Throwable;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-final readonly class PasswordAuthenticator implements PasswordAuthenticatableInterface
+final readonly class PasswordAuthenticator implements EntryAuthenticatorInterface
 {
     public function __construct(
         private BindNameResolverInterface $resolver,
@@ -57,17 +59,34 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             );
         } catch (AmbiguousBindNameException $ambiguous) {
             $this->denyUncomparedCredentials(
-                $this->storageSelector->serviceForName($name),
+                $this->passwordStorage,
                 $password,
                 $ambiguous,
             );
         }
-
         if ($entry === null) {
             $this->denyUncomparedCredentials(
-                $this->storageSelector->serviceForName($name),
+                $this->passwordStorage,
                 $password,
             );
+        }
+
+        return $this->authenticateEntry(
+            $name,
+            $password,
+            $entry,
+        );
+    }
+
+    public function authenticateEntry(
+        string $name,
+        #[SensitiveParameter]
+        string $password,
+        ?Entry $entry,
+    ): AuthenticatedTokenInterface {
+        // The caller stands in for the check under the policy covering the name.
+        if ($entry === null) {
+            $this->denyCredentials();
         }
 
         $credentials = $this->storedCredentials($entry);
@@ -80,14 +99,24 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
 
         foreach ($credentials as $stored) {
             if ($this->passwordStorage->verify($password, $stored, $entry->getDn())) {
-                return new BindToken(
-                    AuthzId::fromDn($entry->getDn()),
+                return $this->tokenFor(
                     $name,
+                    $entry,
                 );
             }
         }
 
         $this->denyCredentials();
+    }
+
+    public function verifyDummy(
+        #[SensitiveParameter]
+        string $password,
+        ?PasswordPolicy $policy,
+    ): void {
+        $this->storageSelector
+            ->serviceForPolicy($policy)
+            ->verifyDummy($password);
     }
 
     public function getSaslIdentity(
@@ -133,6 +162,24 @@ final readonly class PasswordAuthenticator implements PasswordAuthenticatableInt
             $credentials,
             $entry->getDn(),
         );
+    }
+
+    private function tokenFor(
+        string $name,
+        Entry $entry,
+    ): BindToken {
+        $token = new BindToken(
+            AuthzId::fromDn($entry->getDn()),
+            $name,
+        );
+        $uuid = $entry->getUuid();
+
+        // An empty pin would mean no entry holds the DN.
+        if ($uuid !== null) {
+            $token->pinToEntry(new EntryPin($uuid));
+        }
+
+        return $token;
     }
 
     /**

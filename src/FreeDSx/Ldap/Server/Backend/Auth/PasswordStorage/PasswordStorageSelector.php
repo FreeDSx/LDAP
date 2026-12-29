@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 
 /**
  * The storage service that governs how a given entry's new passwords are encoded.
@@ -27,7 +28,7 @@ interface PasswordStorageSelector
     public function serviceFor(Entry $entry): PasswordStorageService;
 
     /**
-     * The service governing the position named by a bind name that reached no entry.
+     * The service for a policy already resolved, or the default one when none governs.
      */
-    public function serviceForName(string $name): PasswordStorageService;
+    public function serviceForPolicy(?PasswordPolicy $policy): PasswordStorageService;
 }

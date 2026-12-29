@@ -16,6 +16,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Backend\Auth;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
+use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 
 /**
  * A selector that returns one fixed service for every entry.
@@ -29,7 +30,7 @@ final readonly class FixedPasswordStorageSelector implements PasswordStorageSele
         return $this->service;
     }
 
-    public function serviceForName(string $name): PasswordStorageService
+    public function serviceForPolicy(?PasswordPolicy $policy): PasswordStorageService
     {
         return $this->service;
     }

@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Write\Command\ComputeUpdateCommand;
@@ -38,6 +39,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -61,6 +63,8 @@ final class UpdateEntryHandlerTest extends TestCase
 
     private PendingLinkWriter $pending;
 
+    private TransactionalWriteInterface $transaction;
+
     private LdapImporter $importer;
 
     protected function setUp(): void
@@ -79,6 +83,7 @@ final class UpdateEntryHandlerTest extends TestCase
         $this->reader = $container->get(ReadEntryInterface::class);
         $this->writer = $container->get(EntryWriter::class);
         $this->pending = $container->get(PendingLinkWriter::class);
+        $this->transaction = $container->get(TransactionalWriteInterface::class);
 
         $this->importer = $container->get(LdapImporter::class);
         $this->importer->importEntries([
@@ -271,6 +276,66 @@ final class UpdateEntryHandlerTest extends TestCase
                 $queries,
                 $before,
             ),
+        );
+    }
+
+    public function test_modifying_an_entry_opens_one_transaction_and_no_savepoint(): void
+    {
+        $this->pdo->forget();
+
+        $this->modify(Change::replace(
+            'description',
+            'Updated',
+        ));
+
+        self::assertCount(
+            1,
+            $this->pdo->executedMatching('BEGIN'),
+        );
+        self::assertSame(
+            [],
+            $this->pdo->executedMatching('SAVEPOINT'),
+        );
+    }
+
+    public function test_a_modify_that_fails_midway_is_undone_alone_when_the_transaction_goes_on(): void
+    {
+        $this->pdo->exec(
+            <<<SQL
+                CREATE TRIGGER refuse_value BEFORE INSERT ON entry_attribute_values
+                WHEN NEW.value_lower = 'refused'
+                BEGIN SELECT RAISE(ABORT, 'refused'); END
+            SQL,
+        );
+
+        $this->transaction->atomic(function (): void {
+            $this->modify(Change::replace(
+                'description',
+                'Kept',
+            ));
+
+            try {
+                $this->modifyAt(
+                    $this->dnOf('Carol'),
+                    Change::replace(
+                        'description',
+                        'Refused',
+                    ),
+                );
+                self::fail('The modify should have been refused.');
+            } catch (PDOException) {
+            }
+        });
+
+        self::assertSame(
+            [
+                ['Kept'],
+                null,
+            ],
+            [
+                $this->reader->find(new Dn(self::ADMINS))?->get('description')?->getValues(),
+                $this->reader->find(new Dn($this->dnOf('Carol')))?->get('description')?->getValues(),
+            ],
         );
     }
 

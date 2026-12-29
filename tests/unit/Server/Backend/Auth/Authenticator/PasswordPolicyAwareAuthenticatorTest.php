@@ -20,10 +20,10 @@ use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
-use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
@@ -60,7 +60,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
 
     private const NOT_A_POLICY_DN = 'dc=example,dc=com';
 
-    private PasswordAuthenticatableInterface&MockObject $inner;
+    private EntryAuthenticatorInterface&MockObject $inner;
 
     private BindNameResolverInterface&MockObject $nameResolver;
 
@@ -69,6 +69,11 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
      */
     private array $writes;
 
+    /**
+     * @var list<string>
+     */
+    private array $reads;
+
     private PasswordPolicyContext $context;
 
     private RecordingSleeper $sleeper;
@@ -76,9 +81,10 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     protected function setUp(): void
     {
         $this->sleeper = new RecordingSleeper();
-        $this->inner = $this->createMock(PasswordAuthenticatableInterface::class);
+        $this->inner = $this->createMock(EntryAuthenticatorInterface::class);
         $this->nameResolver = $this->createMock(BindNameResolverInterface::class);
         $this->writes = [];
+        $this->reads = [];
         $this->context = new PasswordPolicyContext();
     }
 
@@ -99,6 +105,169 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             $result,
         );
         self::assertNull($this->context->getOutcome());
+    }
+
+    public function test_a_name_admitted_without_an_entry_looks_up_no_policy(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn(null);
+        $this->expectInnerReturnsToken();
+        $this->inner
+            ->expects(self::never())
+            ->method('verifyDummy');
+
+        $this->authenticator(new PasswordPolicy())->authenticate(
+            'foo',
+            'secret',
+        );
+
+        self::assertSame(
+            [],
+            $this->reads,
+        );
+    }
+
+    public function test_a_failure_other_than_wrong_credentials_without_an_entry_looks_up_no_policy(): void
+    {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn(null);
+        $this->inner
+            ->method('authenticateEntry')
+            ->willThrowException(new OperationException(
+                'Server is busy.',
+                ResultCode::BUSY,
+            ));
+        $this->inner
+            ->expects(self::never())
+            ->method('verifyDummy');
+
+        try {
+            $this->authenticator(new PasswordPolicy(lockout: new PasswordLockoutRules(
+                minDelay: 2,
+                maxDelay: 4,
+            )))->authenticate(
+                'foo',
+                'secret',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [
+                    ResultCode::BUSY,
+                    [],
+                    [],
+                ],
+                [
+                    $e->getCode(),
+                    $this->reads,
+                    $this->sleeper->durations,
+                ],
+            );
+        }
+    }
+
+    public function test_an_unknown_name_is_checked_and_delayed_under_the_same_policy(): void
+    {
+        $policy = new PasswordPolicy(lockout: new PasswordLockoutRules(
+            minDelay: 2,
+            maxDelay: 4,
+        ));
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn(null);
+        $this->inner
+            ->method('authenticateEntry')
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
+        $this->inner
+            ->expects(self::once())
+            ->method('verifyDummy')
+            ->with(
+                'wrong',
+                self::identicalTo($policy),
+            );
+
+        try {
+            $this->authenticator($policy)->authenticate(
+                'foo',
+                'wrong',
+            );
+            self::fail('Expected an OperationException.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                [
+                    ResultCode::INVALID_CREDENTIALS,
+                    [2.0],
+                    [ConfigDn::Password->value],
+                ],
+                [
+                    $e->getCode(),
+                    $this->sleeper->durations,
+                    $this->reads,
+                ],
+            );
+        }
+    }
+
+    /**
+     * @return array<string, array{?PasswordPolicy, ?Entry}>
+     */
+    public static function resolvedEntryProvider(): array
+    {
+        return [
+            'an entry a policy governs' => [
+                new PasswordPolicy(),
+                self::entry(),
+            ],
+            'an entry no policy governs' => [
+                null,
+                self::entry(),
+            ],
+            'an entry whose policy cannot be read' => [
+                new PasswordPolicy(),
+                self::entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]),
+            ],
+            'no entry' => [
+                new PasswordPolicy(),
+                null,
+            ],
+        ];
+    }
+
+    #[DataProvider('resolvedEntryProvider')]
+    public function test_the_password_is_checked_against_what_the_name_resolved_to(
+        ?PasswordPolicy $policy,
+        ?Entry $resolved,
+    ): void {
+        $this->nameResolver
+            ->method('resolve')
+            ->willReturn($resolved);
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticateEntry')
+            ->with(
+                'foo',
+                'wrong',
+                self::identicalTo($resolved),
+            )
+            ->willThrowException(new OperationException(
+                'Invalid credentials.',
+                ResultCode::INVALID_CREDENTIALS,
+            ));
+
+        $this->expectExceptionCode(ResultCode::INVALID_CREDENTIALS);
+
+        $this->authenticator(
+            $policy,
+            $this->notAPolicy(),
+        )->authenticate(
+            'foo',
+            'wrong',
+        );
     }
 
     /**
@@ -130,22 +299,33 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
         Closure $innerAnswer,
     ): void {
         $ambiguous = new AmbiguousBindNameException('uid');
+        $policy = new PasswordPolicy(lockout: new PasswordLockoutRules(
+            minDelay: 2,
+            maxDelay: 4,
+        ));
         $this->nameResolver
             ->method('resolve')
             ->willThrowException($ambiguous);
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('verifyDummy')
+            ->with(
+                'secret',
+                self::identicalTo($policy),
+            );
+        $this->inner
+            ->expects(self::once())
+            ->method('authenticateEntry')
+            ->with(
+                'dup',
+                'secret',
+                null,
+            )
             ->willReturnCallback($innerAnswer);
         $refusal = null;
 
         try {
-            $this->authenticator(new PasswordPolicy(
-                lockout: new PasswordLockoutRules(
-                    minDelay: 2,
-                    maxDelay: 4,
-                ),
-            ))->authenticate(
+            $this->authenticator($policy)->authenticate(
                 'dup',
                 'secret',
             );
@@ -159,6 +339,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 'Invalid credentials.',
                 $ambiguous,
                 [2.0],
+                [ConfigDn::Password->value],
                 [],
             ],
             [
@@ -166,6 +347,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
                 $refusal?->getMessage(),
                 $refusal?->getPrevious(),
                 $this->sleeper->durations,
+                $this->reads,
                 $this->writes,
             ],
         );
@@ -199,7 +381,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     ): void {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($isResolved ? $this->entry() : null);
+            ->willReturn($isResolved ? self::entry() : null);
         $this->expectInnerReturnsToken();
         $credentialPolicy = $this->createStub(CredentialPolicyGateInterface::class);
         $credentialPolicy
@@ -241,7 +423,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry());
+            ->willReturn(self::entry());
         $token = $this->expectInnerReturnsToken();
 
         $result = $this->authenticator(null)->authenticate(
@@ -263,7 +445,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->willReturn($this->lockedEntry());
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willReturn(BindToken::fromDn(self::DN));
 
         try {
@@ -293,7 +475,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->willReturn($this->lockedEntry());
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Invalid credentials.',
                 ResultCode::INVALID_CREDENTIALS,
@@ -326,7 +508,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->willReturn($this->lockedEntry());
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willReturn(BindToken::fromDn(self::DN));
 
         try {
@@ -352,10 +534,10 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
+            ->willReturn(self::entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willReturn(BindToken::fromDn(self::DN));
 
         try {
@@ -379,9 +561,9 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
+            ->willReturn(self::entry([PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY => self::NOT_A_POLICY_DN]));
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Invalid credentials.',
                 ResultCode::INVALID_CREDENTIALS,
@@ -415,7 +597,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->method('resolve')
             ->willReturn(null);
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Invalid credentials.',
                 ResultCode::INVALID_CREDENTIALS,
@@ -450,7 +632,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->willReturn($this->lockedEntry());
         $this->inner
             ->expects(self::once())
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Invalid credentials.',
                 ResultCode::INVALID_CREDENTIALS,
@@ -482,7 +664,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             ->method('resolve')
             ->willReturn($this->lockedEntry());
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Server is busy.',
                 ResultCode::BUSY,
@@ -500,7 +682,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry());
+            ->willReturn(self::entry());
         $token = $this->expectInnerReturnsToken();
 
         $result = $this->authenticator(new PasswordPolicy())->authenticate(
@@ -519,9 +701,9 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry());
+            ->willReturn(self::entry());
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Invalid credentials.',
                 ResultCode::INVALID_CREDENTIALS,
@@ -550,9 +732,9 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     {
         $this->nameResolver
             ->method('resolve')
-            ->willReturn($this->entry());
+            ->willReturn(self::entry());
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willThrowException(new OperationException(
                 'Server is busy.',
                 ResultCode::BUSY,
@@ -587,7 +769,11 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     ): PasswordPolicyAwareAuthenticator {
         $backend = $this->createMock(ReadBackendInterface::class);
         $backend->method('get')->willReturnCallback(
-            static fn(Dn $dn): ?Entry => $stored[$dn->toString()] ?? null,
+            function (Dn $dn) use ($stored): ?Entry {
+                $this->reads[] = $dn->toString();
+
+                return $stored[$dn->toString()] ?? null;
+            },
         );
         $updates = $this->createMock(WriteHandlerInterface::class);
         $updates->method('handle')->willReturnCallback(
@@ -657,7 +843,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
             self::DN,
         );
         $this->inner
-            ->method('authenticate')
+            ->method('authenticateEntry')
             ->willReturn($token);
 
         return $token;
@@ -666,7 +852,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
     /**
      * @param array<string, string> $attributes
      */
-    private function entry(array $attributes = []): Entry
+    private static function entry(array $attributes = []): Entry
     {
         return Entry::fromArray(
             new Dn(self::DN),
@@ -676,7 +862,7 @@ final class PasswordPolicyAwareAuthenticatorTest extends TestCase
 
     private function lockedEntry(): Entry
     {
-        return $this->entry([
+        return self::entry([
             PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME => PasswordPolicyOid::PERMANENT_LOCK_SENTINEL,
         ]);
     }

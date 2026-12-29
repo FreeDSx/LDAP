@@ -148,6 +148,7 @@ readonly class EffectivePolicyAttribute
             $entry->getDn(),
             new EntryProjection([
                 strtolower(AttributeTypeOid::NAME_OBJECT_CLASS),
+                strtolower(AttributeTypeOid::NAME_ADMINISTRATIVE_ROLE),
                 strtolower(PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY),
             ]),
         );

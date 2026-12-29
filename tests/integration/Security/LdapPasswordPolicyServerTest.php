@@ -463,6 +463,21 @@ final class LdapPasswordPolicyServerTest extends ServerTestCase
         );
     }
 
+    public function testTheAdministratorReadsThePolicyBelowAnAdministrativePointThatGovernsThePointItself(): void
+    {
+        $this->useSubentryPolicyServer();
+
+        self::assertSame(
+            [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY => ['cn=policy,ou=secure,dc=foo,dc=bar']],
+            $this->asAdministrator()
+                ->readOrFail(
+                    'ou=secure,dc=foo,dc=bar',
+                    [PasswordPolicyOid::NAME_PWD_POLICY_SUBENTRY],
+                )
+                ->toArray(),
+        );
+    }
+
     public function testAPolicyThatCannotBeReadIsStillReportedAsTheOneInEffect(): void
     {
         self::assertSame(
