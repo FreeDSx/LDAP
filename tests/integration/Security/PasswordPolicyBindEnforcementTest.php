@@ -69,6 +69,7 @@ use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Backend\Auth\FixedPasswordStorageSelector;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\PolicyClockTrait;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
@@ -80,6 +81,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
  */
 final class PasswordPolicyBindEnforcementTest extends TestCase
 {
+    use PolicyClockTrait;
     use ServerContainerTrait;
 
     private const NOW = '2026-05-20T12:00:00Z';
@@ -91,8 +93,6 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
     private const PASSWORD = '12345';
 
     private const UNPARSABLE_SPECIFICATION = '{ nonsense "ou=people" }';
-
-    private FrozenClock $clock;
 
     private StorageReadBackend $backend;
 
@@ -1663,15 +1663,6 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         } catch (OperationException) {
             // Expected for the failure-path scenarios under test.
         }
-    }
-
-    private function minutesAgo(int $minutes): string
-    {
-        return GeneralizedTime::format(
-            $this->clock
-                ->now()
-                ->sub(new DateInterval(sprintf('PT%dM', $minutes))),
-        );
     }
 
     private function minutesFromNow(int $minutes): string

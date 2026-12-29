@@ -18,6 +18,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
 use RuntimeException;
 use Symfony\Component\Process\Process;
+use Tests\Integration\FreeDSx\Ldap\Concern\PollingTrait;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
@@ -26,6 +27,7 @@ use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 class ServerTestCase extends LdapTestCase
 {
+    use PollingTrait;
     use RequiresOperatingSystemTrait;
 
     private const SERVER_MAX_WAIT_SECONDS = 30;

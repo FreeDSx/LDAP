@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Control\ProxyAuthorizationControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -31,6 +30,7 @@ use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
+use Tests\Integration\FreeDSx\Ldap\Concern\ClientSessionTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AccessOptionGroup;
 
@@ -39,6 +39,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\AccessOptionGroup;
  */
 final class LdapProxiedAuthorizationControlTest extends ServerTestCase
 {
+    use ClientSessionTrait;
+
     private const PROXIED_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
 
     private const MOVED_DN = 'cn=alice,dc=foo,dc=bar';
@@ -293,7 +295,7 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
                 self::PROXIED_DN,
                 'dc=foo,dc=bar',
             ));
-            $this->assertEndedWithInvalidCredentials($session);
+            self::assertEndedWithInvalidCredentials($session);
         } finally {
             $this->restore(
                 self::MOVED_DN,
@@ -314,7 +316,7 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
                 self::PROXYING_DN,
                 'cn=renamed-user',
             ));
-            $this->assertEndedWithInvalidCredentials($session);
+            self::assertEndedWithInvalidCredentials($session);
         } finally {
             $this->restore(
                 self::RENAMED_PROXYING_DN,
@@ -342,19 +344,6 @@ final class LdapProxiedAuthorizationControlTest extends ServerTestCase
         );
 
         return $session;
-    }
-
-    private function assertEndedWithInvalidCredentials(LdapClient $session): void
-    {
-        try {
-            $session->whoami();
-            self::fail('The session should have been ended with a notice of disconnection.');
-        } catch (NoticeOfDisconnectException $e) {
-            self::assertSame(
-                ResultCode::INVALID_CREDENTIALS,
-                $e->getCode(),
-            );
-        }
     }
 
     private function restore(

@@ -16,28 +16,11 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 
 final class MysqlSubstringIndexChangeTest extends SubstringIndexChangeTestCase
 {
-    private ThrowawayMysqlDatabase $database;
-
-    protected function setUp(): void
-    {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
-    }
-
-    protected function tearDown(): void
-    {
-        if (isset($this->database)) {
-            $this->database->drop();
-        }
-    }
+    use MysqlDatabaseTrait;
 
     public static function switchProvider(): iterable
     {

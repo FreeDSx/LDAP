@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
@@ -34,6 +35,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
  */
 abstract class ReplicationSettingsTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const NODE_PASSWORD = 'a-node-secret-long-enough-for-a-node';
@@ -44,14 +47,9 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
 
         parent::setUp();
 
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--manager',
-                '--require-sync-confidentiality',
-                '--log',
-            ],
+        $this->startServer(
+            '--require-sync-confidentiality',
+            '--log',
         );
         $this->asManager(
             static fn(LdapClient $manager) => $manager->create(NodeFixture::registration(
@@ -176,17 +174,13 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
     public function test_a_sync_over_a_plain_connection_is_served_once_the_manager_lifts_the_requirement(): void
     {
         $this->changeSetting(
+            ConfigDn::Replication->value,
             'freeDSxReplicationConfidentiality',
             'FALSE',
         );
 
         self::assertNull($this->syncFailure($this->nodeClient(startTls: false)));
     }
-
-    /**
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
 
     /**
      * Runs a refresh, returning the refusal's code if any.
@@ -224,19 +218,5 @@ abstract class ReplicationSettingsTestCase extends ServerTestCase
         );
 
         return $client;
-    }
-
-    private function changeSetting(
-        string $attribute,
-        string $value,
-    ): void {
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            ConfigDn::Replication->value,
-            Change::replace(
-                $attribute,
-                $value,
-            ),
-        )));
-        $this->waitForServerOutput('Server configuration reloaded');
     }
 }

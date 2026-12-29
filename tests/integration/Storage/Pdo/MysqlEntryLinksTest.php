@@ -21,35 +21,23 @@ use Generator;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\PdoListFixtureTrait;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 final class MysqlEntryLinksTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use PdoListFixtureTrait;
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     private EntryLinks $subject;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(EntryLinks::class);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_a_large_group_after_a_sparse_batch_is_ranged_without_losing_later_entries(): void

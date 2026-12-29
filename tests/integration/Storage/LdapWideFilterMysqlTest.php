@@ -29,11 +29,7 @@ final class LdapWideFilterMysqlTest extends ServerTestCase
     public function setUp(): void
     {
         $this->requirePcntl();
-        self::$database = ThrowawayMysqlDatabase::create();
-
-        if (self::$database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
+        self::$database = ThrowawayMysqlDatabase::createOrSkip();
         $this->setServerMode('ldap-backend-storage');
 
         parent::setUp();

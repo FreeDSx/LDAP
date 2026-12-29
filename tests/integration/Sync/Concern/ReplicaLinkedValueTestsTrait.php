@@ -294,23 +294,13 @@ trait ReplicaLinkedValueTestsTrait
         string $dn,
         string $attribute,
         array $values,
-        float $timeoutSeconds = 15.0,
     ): array {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $held = array_values($this->tryReadFromReplica(
+        return self::pollFor(
+            fn(): array => array_values($this->tryReadFromReplica(
                 $dn,
                 [$attribute],
-            )?->get($attribute)?->getValues() ?? []);
-
-            if ($held === $values) {
-                return $held;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $held;
+            )?->get($attribute)?->getValues() ?? []),
+            static fn(array $held): bool => $held === $values,
+        );
     }
 }

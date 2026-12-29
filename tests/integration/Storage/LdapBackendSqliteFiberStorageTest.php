@@ -31,21 +31,6 @@ final class LdapBackendSqliteFiberStorageTest extends LdapBackendStorageTestCase
 
     private const MORE_CLIENTS_THAN_FIT = 100;
 
-    public static function setUpBeforeClass(): void
-    {
-        // Intentionally skips the parent to not start its in-memory PCNTL server.
-        static::initSharedServer(
-            'ldap-backend-storage',
-            'tcp',
-            static::storageExtraArgs(),
-        );
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        static::tearDownSharedServer();
-    }
-
     public function testARequestFailedByABrokenDatabaseIsLoggedWhileNoFileCanBeOpened(): void
     {
         $this->requireLinux('Other systems may turn a client away unreported once no file can be opened.');

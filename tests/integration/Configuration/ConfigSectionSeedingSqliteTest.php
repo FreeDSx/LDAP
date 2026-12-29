@@ -15,19 +15,14 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 /**
@@ -35,6 +30,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
  */
 final class ConfigSectionSeedingSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const SET_THEN_REMOVE_LINKED_VALUES = <<<LDIF
         dn: cn=limits,cn=shared
         changetype: modify
@@ -48,24 +45,12 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
         -
         LDIF;
 
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
-
     public function test_a_setting_an_older_version_never_stored_is_stored_on_the_next_start(): void
     {
-        $this->start(new SearchLimitSettings());
+        $this->start();
         $this->leaveAsAnOlderVersionWould('freeDSxLimitTime');
 
-        $this->start(new SearchLimitSettings(maxSearchTimeLimit: 42));
+        $this->start($this->options(new SearchLimitSettings(maxSearchTimeLimit: 42)));
 
         self::assertSame(
             '42',
@@ -78,20 +63,12 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
 
     public function test_a_setting_the_manager_set_and_removed_stays_removed_once_a_value_is_configured(): void
     {
-        $this->start(new SearchLimitSettings());
-        (new LdapServer($this->options(new SearchLimitSettings())))
-            ->applyChanges(new StringLdifLoader(self::SET_THEN_REMOVE_LINKED_VALUES));
+        $this->start();
+        $this->replay(self::SET_THEN_REMOVE_LINKED_VALUES);
 
-        $this->start(new SearchLimitSettings(maxLinkedValues: 50));
+        $this->start($this->options(new SearchLimitSettings(maxLinkedValues: 50)));
 
         self::assertFalse($this->storedLimits()->has('freeDSxLimitLinkedValues'));
-    }
-
-    private function start(SearchLimitSettings $limits): void
-    {
-        Container::forServer($this->options($limits))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
     }
 
     /**
@@ -99,7 +76,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
      */
     private function leaveAsAnOlderVersionWould(string $setting): void
     {
-        $container = Container::forServer($this->options(new SearchLimitSettings()));
+        $container = Container::forServer($this->defaultOptions());
         $container->get(WriteEntryInterface::class)->store($this->storedLimits()
             ->reset($setting)
             ->remove(
@@ -110,10 +87,7 @@ final class ConfigSectionSeedingSqliteTest extends TestCase
 
     private function storedLimits(): Entry
     {
-        return Container::forServer($this->options(new SearchLimitSettings()))
-            ->get(ReadEntryInterface::class)
-            ->find(ConfigDn::Limits->dn()->normalize())
-            ?? throw new RuntimeException('The search limits entry is not stored.');
+        return $this->storedOrFail(ConfigDn::Limits->value);
     }
 
     private function options(SearchLimitSettings $limits): ServerOptions

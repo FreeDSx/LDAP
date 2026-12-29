@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Socket\SocketOptions;
 use FreeDSx\Socket\SocketPool;
@@ -104,6 +105,17 @@ trait RawClientQueueTrait
             $response->getDiagnosticMessage(),
             $message->controls()->getByClass(PwdPolicyResponseControl::class)?->getError(),
         ];
+    }
+
+    private function bindResultCodeOf(LdapMessageResponse $message): int
+    {
+        $response = $message->getResponse();
+        self::assertInstanceOf(
+            BindResponse::class,
+            $response,
+        );
+
+        return $response->getResultCode();
     }
 
     /**

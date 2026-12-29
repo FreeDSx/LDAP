@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Concern\ClientSessionTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
@@ -38,6 +39,8 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
  */
 final class ConfigurationSyncServerTest extends ServerTestCase
 {
+    use ClientSessionTrait;
+
     private const NODE_DN = 'cn=edge1,' . ConfigDn::Nodes->value;
 
     private const OTHER_NODE_DN = 'cn=edge2,' . ConfigDn::Nodes->value;
@@ -77,7 +80,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
     public function test_the_manager_cannot_sync_the_server_configuration(string $base): void
     {
         $this->assertSyncRefused(
-            $this->boundAs(
+            $this->openConnection(
                 AuthOptionGroup::MANAGER_DN,
                 AuthOptionGroup::MANAGER_PASSWORD,
             ),
@@ -89,7 +92,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
     public function test_an_identity_other_than_a_node_cannot_sync_the_shared_configuration(): void
     {
         $this->assertSyncRefused(
-            $this->boundAs(
+            $this->openConnection(
                 'cn=user,dc=foo,dc=bar',
                 '12345',
             ),
@@ -554,7 +557,7 @@ final class ConfigurationSyncServerTest extends ServerTestCase
         $code = null;
 
         try {
-            $this->boundAs(
+            $this->openConnection(
                 $dn,
                 'a-wrong-password',
             );
@@ -570,23 +573,10 @@ final class ConfigurationSyncServerTest extends ServerTestCase
 
     private function asNode(): LdapClient
     {
-        return $this->boundAs(
+        return $this->openConnection(
             self::NODE_DN,
             self::NODE_PASSWORD,
         );
-    }
-
-    private function boundAs(
-        string $dn,
-        string $password,
-    ): LdapClient {
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            $dn,
-            $password,
-        );
-
-        return $client;
     }
 
     private function startServer(string ...$extraArgs): void

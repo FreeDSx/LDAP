@@ -26,7 +26,6 @@ use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\ResponseInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\CramMD5Options;
 use FreeDSx\Sasl\Options\PlainOptions;
@@ -272,7 +271,7 @@ final class SaslIntegrationTest extends ServerTestCase
 
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(2)),
+                $this->bindResultCodeOf($queue->getMessage(2)),
             );
         } finally {
             $queue->close();
@@ -293,7 +292,7 @@ final class SaslIntegrationTest extends ServerTestCase
             ));
             self::assertSame(
                 ResultCode::SASL_BIND_IN_PROGRESS,
-                $this->resultCodeOf($queue->getMessage(1)),
+                $this->bindResultCodeOf($queue->getMessage(1)),
             );
 
             $queue->sendMessage(new LdapMessageRequest(
@@ -303,7 +302,7 @@ final class SaslIntegrationTest extends ServerTestCase
 
             self::assertSame(
                 ResultCode::AUTH_METHOD_UNSUPPORTED,
-                $this->resultCodeOf($queue->getMessage(2)),
+                $this->bindResultCodeOf($queue->getMessage(2)),
             );
         } finally {
             $queue->close();
@@ -331,7 +330,7 @@ final class SaslIntegrationTest extends ServerTestCase
 
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(2)),
+                $this->bindResultCodeOf($queue->getMessage(2)),
             );
         } finally {
             $queue->close();
@@ -417,7 +416,7 @@ final class SaslIntegrationTest extends ServerTestCase
             ));
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(3)),
+                $this->bindResultCodeOf($queue->getMessage(3)),
             );
         } finally {
             $queue->close();
@@ -490,7 +489,7 @@ final class SaslIntegrationTest extends ServerTestCase
 
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(3)),
+                $this->bindResultCodeOf($queue->getMessage(3)),
             );
         } finally {
             $queue->close();
@@ -557,7 +556,7 @@ final class SaslIntegrationTest extends ServerTestCase
 
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(3)),
+                $this->bindResultCodeOf($queue->getMessage(3)),
             );
         } finally {
             $queue->close();
@@ -581,7 +580,7 @@ final class SaslIntegrationTest extends ServerTestCase
             ));
             self::assertSame(
                 ResultCode::INVALID_CREDENTIALS,
-                $this->resultCodeOf($queue->getMessage(2)),
+                $this->bindResultCodeOf($queue->getMessage(2)),
             );
 
             $queue->sendMessage(new LdapMessageRequest(
@@ -590,7 +589,7 @@ final class SaslIntegrationTest extends ServerTestCase
             ));
             self::assertSame(
                 ResultCode::SUCCESS,
-                $this->resultCodeOf($queue->getMessage(3)),
+                $this->bindResultCodeOf($queue->getMessage(3)),
             );
         } finally {
             $queue->close();
@@ -672,9 +671,9 @@ final class SaslIntegrationTest extends ServerTestCase
                 ResultCode::SUCCESS,
             ],
             [
-                $this->resultCodeOf($scram),
-                $this->resultCodeOf($plain),
-                $this->resultCodeOf($simple),
+                $this->bindResultCodeOf($scram),
+                $this->bindResultCodeOf($plain),
+                $this->bindResultCodeOf($simple),
             ],
         );
     }
@@ -777,16 +776,5 @@ final class SaslIntegrationTest extends ServerTestCase
         $queue->close();
 
         return $response;
-    }
-
-    private function resultCodeOf(LdapMessageResponse $message): int
-    {
-        $response = $message->getResponse();
-        self::assertInstanceOf(
-            BindResponse::class,
-            $response,
-        );
-
-        return $response->getResultCode();
     }
 }

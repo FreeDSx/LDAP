@@ -185,13 +185,7 @@ final class CredentialMemberSetsTest extends TestCase
 
     private function mysql(): ThrowawayMysqlDatabase
     {
-        $this->mysql ??= ThrowawayMysqlDatabase::create();
-
-        if ($this->mysql === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-
-        return $this->mysql;
+        return $this->mysql ??= ThrowawayMysqlDatabase::createOrSkip();
     }
 
     /**

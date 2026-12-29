@@ -24,8 +24,6 @@ use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_filter;
 use function count;
-use function microtime;
-use function usleep;
 
 trait ReloadTestsTrait
 {
@@ -45,11 +43,11 @@ trait ReloadTestsTrait
         try {
             $before = $this->seesItsSn($session);
             $this->denySn();
-            $denied = $this->becomesTrue(fn(): bool => !$this->seesItsSn($session));
+            $denied = $this->pollUntil(fn(): bool => !$this->seesItsSn($session));
             $flagFile->write('reloaded');
             $this->reloadServer();
             // The rule change reloads the server too, and the output of both is the same.
-            $reloaded = $this->becomesTrue(
+            $reloaded = $this->pollUntil(
                 fn(): bool => $this->advertisedAltServer() === FileFlagConfigReloader::ALT_SERVER,
             );
 
@@ -85,7 +83,7 @@ trait ReloadTestsTrait
 
         $before = $paging->getEntries()->toArray();
         $this->denySn();
-        self::assertTrue($this->becomesTrue(fn(): bool => !$this->seesItsSn($session)));
+        self::assertTrue($this->pollUntil(fn(): bool => !$this->seesItsSn($session)));
         $after = $paging->getEntries()->toArray();
 
         self::assertSame(
@@ -158,24 +156,6 @@ trait ReloadTestsTrait
     private function seesItsSn(LdapClient $session): bool
     {
         return $session->readOrFail('cn=user,dc=foo,dc=bar')->has('sn');
-    }
-
-    /**
-     * @param callable(): bool $condition
-     */
-    private function becomesTrue(callable $condition): bool
-    {
-        $deadline = microtime(true) + 15.0;
-
-        while (!$condition()) {
-            if (microtime(true) >= $deadline) {
-                return false;
-            }
-
-            usleep(100_000);
-        }
-
-        return true;
     }
 
     /**

@@ -14,17 +14,10 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\RuntimeException;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
-use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 
 use function array_filter;
 use function array_map;
@@ -36,22 +29,12 @@ use function in_array;
  */
 final class ConfigEntryUuidSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const LEGACY_UUIDS = [
         ConfigDn::Shared->value => 'f5ddc0f1-0000-4000-8000-000000000002',
         ConfigDn::Limits->value => 'f5ddc0f1-0000-4000-8000-000000000003',
     ];
-
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
 
     public function test_every_configuration_entry_keeps_its_uuid_across_restarts(): void
     {
@@ -73,9 +56,9 @@ final class ConfigEntryUuidSqliteTest extends TestCase
     public function test_a_uuid_an_earlier_version_stored_is_kept_on_a_later_start(): void
     {
         $this->start();
-        $writes = Container::forServer($this->options())->get(WriteEntryInterface::class);
+        $writes = Container::forServer($this->defaultOptions())->get(WriteEntryInterface::class);
         foreach (self::LEGACY_UUIDS as $dn => $uuid) {
-            $writes->store($this->stored($dn)->set(
+            $writes->store($this->storedOrFail($dn)->set(
                 'entryUUID',
                 $uuid,
             ));
@@ -86,17 +69,10 @@ final class ConfigEntryUuidSqliteTest extends TestCase
         self::assertSame(
             self::LEGACY_UUIDS,
             [
-                ConfigDn::Shared->value => $this->stored(ConfigDn::Shared->value)->getUuid(),
-                ConfigDn::Limits->value => $this->stored(ConfigDn::Limits->value)->getUuid(),
+                ConfigDn::Shared->value => $this->storedOrFail(ConfigDn::Shared->value)->getUuid(),
+                ConfigDn::Limits->value => $this->storedOrFail(ConfigDn::Limits->value)->getUuid(),
             ],
         );
-    }
-
-    private function start(): void
-    {
-        Container::forServer($this->options())
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
     }
 
     /**
@@ -106,7 +82,7 @@ final class ConfigEntryUuidSqliteTest extends TestCase
     {
         // Only a replica creates the entries for its syncs and its own credential.
         return array_map(
-            fn(ConfigDn $dn): ?string => $this->stored($dn->value)->getUuid(),
+            fn(ConfigDn $dn): ?string => $this->storedOrFail($dn->value)->getUuid(),
             array_values(array_filter(
                 ConfigDn::cases(),
                 static fn(ConfigDn $dn): bool => !in_array(
@@ -120,18 +96,5 @@ final class ConfigEntryUuidSqliteTest extends TestCase
                 ),
             )),
         );
-    }
-
-    private function stored(string $dn): Entry
-    {
-        return Container::forServer($this->options())
-            ->get(ReadEntryInterface::class)
-            ->find((new Dn($dn))->normalize())
-            ?? throw new RuntimeException('The configuration entry is not stored.');
-    }
-
-    private function options(): ServerOptions
-    {
-        return new ServerOptions(TestServerOptions::database($this->database->config()));
     }
 }

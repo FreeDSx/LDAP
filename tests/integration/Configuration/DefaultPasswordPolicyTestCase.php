@@ -13,11 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
-use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -25,6 +23,7 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 use function str_repeat;
@@ -34,6 +33,8 @@ use function str_repeat;
  */
 abstract class DefaultPasswordPolicyTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const DEFAULT_DN = ConfigDn::DefaultPasswordPolicy->value;
 
     private const STAFF_DN = 'cn=staff,' . ConfigDn::PasswordPolicies->value;
@@ -46,14 +47,7 @@ abstract class DefaultPasswordPolicyTestCase extends ServerTestCase
 
         parent::setUp();
 
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--password-policy=standard',
-                '--manager',
-            ],
-        );
+        $this->startServer('--password-policy=standard');
     }
 
     public function test_the_standard_policy_takes_a_password_of_twelve_characters_and_no_shorter(): void
@@ -209,13 +203,6 @@ abstract class DefaultPasswordPolicyTestCase extends ServerTestCase
         );
     }
 
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
     private static function staffPolicy(): Entry
     {
         return Entry::fromArray(
@@ -268,37 +255,8 @@ abstract class DefaultPasswordPolicyTestCase extends ServerTestCase
         )));
     }
 
-    private function managerResult(
-        RequestInterface $request,
-        Control ...$controls,
-    ): int {
-        return self::resultOf(fn() => $this->writeAsManager(
-            $request,
-            ...$controls,
-        ));
-    }
-
-    private function writeAsManager(
-        RequestInterface $request,
-        Control ...$controls,
-    ): void {
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(
-            $request,
-            ...$controls,
-        ));
-    }
-
-    /**
-     * The result code the work is answered with, success when it throws nothing.
-     */
-    private static function resultOf(callable $work): int
+    private function writeAsManager(RequestInterface $request): void
     {
-        try {
-            $work();
-
-            return ResultCode::SUCCESS;
-        } catch (OperationException $e) {
-            return $e->getCode();
-        }
+        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive($request));
     }
 }

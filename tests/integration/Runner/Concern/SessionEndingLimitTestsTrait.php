@@ -17,13 +17,12 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
-use FreeDSx\Ldap\Search\Filters;
 use Tests\Support\FreeDSx\Ldap\Protocol\NestedSequenceRequest;
+use Tests\Support\FreeDSx\Ldap\Protocol\SearchFixture;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 use function array_fill;
@@ -131,7 +130,7 @@ trait SessionEndingLimitTestsTrait
         try {
             $queue->sendMessage(new LdapMessageRequest(
                 2,
-                self::searchPastTheAnonymousSize(),
+                SearchFixture::pastTheAnonymousSize(),
             ));
             self::assertSame(
                 [2 => ResultCode::SUCCESS],
@@ -184,7 +183,7 @@ trait SessionEndingLimitTestsTrait
         try {
             $queue->sendMessage(new LdapMessageRequest(
                 $messageId,
-                self::searchPastTheAnonymousSize(),
+                SearchFixture::pastTheAnonymousSize(),
             ));
             $queue->getMessage();
             self::fail('The connection ended without a notice of disconnection.');
@@ -209,21 +208,5 @@ trait SessionEndingLimitTestsTrait
                 6_000_000,
             ),
         );
-    }
-
-    /**
-     * A base search a little over the 256 KiB a session without a bind may send, matching nothing.
-     */
-    private static function searchPastTheAnonymousSize(): SearchRequest
-    {
-        return Operations::search(Filters::equal(
-            'jpegPhoto',
-            str_repeat(
-                'x',
-                300_000,
-            ),
-        ))
-            ->base('dc=foo,dc=bar')
-            ->useBaseScope();
     }
 }

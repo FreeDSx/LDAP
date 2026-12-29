@@ -24,21 +24,6 @@ final class LdapBackendStorageFiberTest extends LdapBackendStorageTestCase
 {
     use LinkedValueAsWrittenTestsTrait;
 
-    public static function setUpBeforeClass(): void
-    {
-        // Intentionally skips the parent to not start its in-memory PCNTL server.
-        static::initSharedServer(
-            'ldap-backend-storage',
-            'tcp',
-            static::storageExtraArgs(),
-        );
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        static::tearDownSharedServer();
-    }
-
     protected static function storageExtraArgs(): array
     {
         return [...parent::storageExtraArgs(), '--storage=memory', '--runner=fiber'];

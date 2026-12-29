@@ -29,34 +29,17 @@ class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
 
     public static function setUpBeforeClass(): void
     {
-        self::$database = ThrowawayMysqlDatabase::create();
+        self::$database = ThrowawayMysqlDatabase::createOrSkip();
 
-        if (self::$database === null) {
-            return;
-        }
-
-        static::initSharedServer(
-            'ldap-backend-storage',
-            'tcp',
-            static::storageExtraArgs(),
-        );
+        parent::setUpBeforeClass();
     }
 
     public static function tearDownAfterClass(): void
     {
-        static::tearDownSharedServer();
+        parent::tearDownAfterClass();
 
         self::$database?->drop();
         self::$database = null;
-    }
-
-    public function setUp(): void
-    {
-        if (self::$database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-
-        parent::setUp();
     }
 
     /**

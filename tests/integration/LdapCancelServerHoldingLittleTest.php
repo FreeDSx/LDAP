@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Search\Filters;
+use Tests\Support\FreeDSx\Ldap\Protocol\SearchFixture;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 
 final class LdapCancelServerHoldingLittleTest extends ServerTestCase
@@ -52,7 +52,7 @@ final class LdapCancelServerHoldingLittleTest extends ServerTestCase
 
         try {
             $queue->sendMessage(...[
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 ...$this->comparesFillingTheIdentityShare(),
                 new LdapMessageRequest(
                     90,
@@ -86,7 +86,7 @@ final class LdapCancelServerHoldingLittleTest extends ServerTestCase
 
         try {
             $queue->sendMessage(...[
-                $this->searchOfEveryEntry(2),
+                SearchFixture::everyEntry(2),
                 ...$this->comparesFillingTheIdentityShare(),
                 new LdapMessageRequest(
                     90,
@@ -154,16 +154,6 @@ final class LdapCancelServerHoldingLittleTest extends ServerTestCase
                 1,
                 30,
             ),
-        );
-    }
-
-    private function searchOfEveryEntry(int $messageId): LdapMessageRequest
-    {
-        return new LdapMessageRequest(
-            $messageId,
-            Operations::search(Filters::present('objectClass'))
-                ->base('dc=foo,dc=bar')
-                ->useSubtreeScope(),
         );
     }
 }

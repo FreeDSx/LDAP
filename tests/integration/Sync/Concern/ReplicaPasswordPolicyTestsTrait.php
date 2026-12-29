@@ -354,13 +354,9 @@ trait ReplicaPasswordPolicyTestsTrait
         );
     }
 
-    private function waitForProviderLock(
-        string $dn,
-        float $timeoutSeconds = 15.0,
-    ): bool {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
+    private function waitForProviderLock(string $dn): bool
+    {
+        return $this->pollUntil(function () use ($dn): bool {
             $locked = false;
             $this->writeToProvider(static function (LdapClient $provider) use ($dn, &$locked): void {
                 $locked = $provider->read(
@@ -369,13 +365,7 @@ trait ReplicaPasswordPolicyTestsTrait
                 )?->get(PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME) !== null;
             });
 
-            if ($locked) {
-                return true;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return false;
+            return $locked;
+        });
     }
 }

@@ -30,7 +30,6 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
-use Throwable;
 
 use function strtolower;
 
@@ -59,11 +58,6 @@ final class LdapExternalSaslServerTest extends ServerTestCase
 
     private const SELF_SIGNED_KEY = __DIR__ . '/../../resources/cert/test-cases/ext-self-signed.key';
 
-    /**
-     * @var LdapClient[]
-     */
-    private array $certificateClients = [];
-
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
@@ -77,20 +71,6 @@ final class LdapExternalSaslServerTest extends ServerTestCase
                 '--external',
             ],
         );
-    }
-
-    public function tearDown(): void
-    {
-        foreach ($this->certificateClients as $client) {
-            try {
-                $client->unbind();
-            } catch (Throwable) {
-                // The connection may already be closed; ignore unbind failures.
-            }
-        }
-        $this->certificateClients = [];
-
-        parent::tearDown();
     }
 
     public function testItBindsViaSaslExternalAsTheCertificateIdentity(): void
@@ -270,7 +250,7 @@ final class LdapExternalSaslServerTest extends ServerTestCase
         string $cert,
         string $key,
     ): LdapClient {
-        $client = new LdapClient(
+        return $this->getClient(
             (new ClientOptions())
                 ->setServers(['127.0.0.1'])
                 ->setPort(TestWorker::port())
@@ -280,8 +260,5 @@ final class LdapExternalSaslServerTest extends ServerTestCase
                 ->setSslCert($cert)
                 ->setSslCertKey($key),
         );
-        $this->certificateClients[] = $client;
-
-        return $client;
     }
 }

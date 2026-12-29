@@ -20,17 +20,17 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
 final class MysqlPendingLinkTest extends TestCase
 {
+    use MysqlDatabaseTrait;
+
     private const TEAM = 'cn=team,dc=example,dc=com';
 
     private const ALICE = 'cn=alice,dc=example,dc=com';
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     private Container $subject;
 
@@ -38,23 +38,12 @@ final class MysqlPendingLinkTest extends TestCase
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->subject = KeyedNamingContexts::in(
-            Container::forServer(TestServerOptions::forStorage($database->config())),
+            Container::forServer(TestServerOptions::forStorage($this->database->config())),
         );
         $this->other = KeyedNamingContexts::in(
-            Container::forServer(TestServerOptions::forStorage($database->config())),
+            Container::forServer(TestServerOptions::forStorage($this->database->config())),
         );
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_a_value_another_connection_parked_after_the_transaction_began_is_linked(): void

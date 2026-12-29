@@ -14,43 +14,28 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
 use Tests\Integration\FreeDSx\Ldap\Configuration\DirectorySettingsTestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 
 /**
  * A forked client process shares the parent's database session, and a reload must not read on one it inherited.
  */
 final class DirectorySettingsPcntlMysqlTest extends DirectorySettingsTestCase
 {
-    private ?ThrowawayMysqlDatabase $database = null;
+    use MysqlDatabaseTrait;
 
     public function setUp(): void
     {
         $this->requirePcntl();
-        $this->database = ThrowawayMysqlDatabase::create();
-
-        if ($this->database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
 
         parent::setUp();
     }
 
-    public function tearDown(): void
-    {
-        parent::tearDown();
-
-        $this->database?->drop();
-    }
-
     protected function serverArgs(): array
     {
-        $database = $this->database;
-        assert($database !== null);
-
         return [
             '--runner=pcntl',
             '--storage=mysql',
-            '--mysql-dsn=' . $database->dsn(),
+            '--mysql-dsn=' . $this->database->dsn(),
         ];
     }
 }

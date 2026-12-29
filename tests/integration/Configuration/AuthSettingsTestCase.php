@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
@@ -32,6 +33,8 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class AuthSettingsTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const AUTH_DN = ConfigDn::Auth->value;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -47,10 +50,11 @@ abstract class AuthSettingsTestCase extends ServerTestCase
 
     public function test_an_anonymous_bind_the_manager_allows_is_accepted_on_a_new_connection(): void
     {
-        $this->startServer();
+        $this->startServer('--log');
         $refusedCode = $this->anonymousBindFailure();
 
         $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthAllowAnonymous',
             'TRUE',
         );
@@ -63,9 +67,10 @@ abstract class AuthSettingsTestCase extends ServerTestCase
 
     public function test_a_confidentiality_requirement_the_manager_sets_refuses_a_cleartext_bind_until_starttls(): void
     {
-        $this->startServer();
+        $this->startServer('--log');
 
         $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthConfidentiality',
             'credentialBind',
         );
@@ -81,10 +86,14 @@ abstract class AuthSettingsTestCase extends ServerTestCase
 
     public function test_authentication_the_manager_requires_refuses_a_search_without_a_bind_on_a_new_connection(): void
     {
-        $this->startServer(['--allow-anonymous-writes']);
+        $this->startServer(
+            '--log',
+            '--allow-anonymous-writes',
+        );
         $acceptedCode = $this->unboundSearchFailure();
 
         $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthRequired',
             'TRUE',
         );
@@ -97,10 +106,11 @@ abstract class AuthSettingsTestCase extends ServerTestCase
 
     public function test_a_sasl_mechanism_the_manager_allows_is_offered_on_a_new_connection(): void
     {
-        $this->startServer();
+        $this->startServer('--log');
         $refused = [$this->offeredMechanisms(), $this->plainBindFailure()];
 
         $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthSaslMechanism',
             'PLAIN',
         );
@@ -120,17 +130,22 @@ abstract class AuthSettingsTestCase extends ServerTestCase
     public function test_the_cleartext_bind_warning_judges_the_stored_requirement_on_each_reload_and_restart(): void
     {
         $warning = ServerEvent::CleartextBindsAllowed->messageTemplate();
-        $firstStart = $this->startServer();
+        $firstStart = $this->startServer('--log');
 
         $reload = $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthAllowAnonymous',
             'TRUE',
         );
         $this->changeSetting(
+            self::AUTH_DN,
             'freeDSxAuthConfidentiality',
             'credentialBind',
         );
-        $restart = $this->startServer(['--keep-db']);
+        $restart = $this->startServer(
+            '--log',
+            '--keep-db',
+        );
 
         self::assertSame(
             [true, true, false],
@@ -158,7 +173,7 @@ abstract class AuthSettingsTestCase extends ServerTestCase
         int $expectedCode,
         string $storedValue,
     ): void {
-        $this->startServer();
+        $this->startServer('--log');
 
         $refusedCode = $this->asManager(static function (LdapClient $manager) use ($attribute, $value): ?int {
             try {
@@ -205,48 +220,6 @@ abstract class AuthSettingsTestCase extends ServerTestCase
             ResultCode::CONSTRAINT_VIOLATION,
             'EXTERNAL',
         ];
-    }
-
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
-    /**
-     * @param list<string> $extraArgs
-     * @return string what the server wrote while starting
-     */
-    private function startServer(array $extraArgs = []): string
-    {
-        return $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--manager',
-                '--log',
-                ...$extraArgs,
-            ],
-        );
-    }
-
-    /**
-     * @return string what the server wrote up to adopting the change
-     */
-    private function changeSetting(
-        string $attribute,
-        string $value,
-    ): string {
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            self::AUTH_DN,
-            Change::replace(
-                $attribute,
-                $value,
-            ),
-        )));
-
-        return $this->waitForServerOutput('Server configuration reloaded');
     }
 
     private function anonymousBindFailure(): ?int

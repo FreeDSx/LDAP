@@ -14,11 +14,9 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
-use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Exception\UnreadableRuleException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
@@ -26,22 +24,19 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 /**
@@ -49,6 +44,8 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
  */
 final class OfflineStoredSettingsSqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
     private const TWO_PASSWORDS_LDIF = <<<LDIF
@@ -71,18 +68,6 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         freeDSxPasswordMaxValues: 2
         -
         LDIF;
-
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
 
     public function test_an_offline_seed_holds_to_a_password_maximum_the_directory_raised(): void
     {
@@ -194,11 +179,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
             UnreadableRuleException::class,
             $refusal,
         );
-        self::assertNull(
-            Container::forServer($this->options(1))
-                ->get(ReadEntryInterface::class)
-                ->find($rule->getDn()->normalize()),
-        );
+        self::assertNull($this->stored($rule->getDn()->toString()));
     }
 
     /**
@@ -242,9 +223,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
 
     private function serveOnce(): void
     {
-        Container::forServer($this->options(1))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
+        $this->start($this->options(1));
     }
 
     /**
@@ -262,17 +241,12 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
 
     private function storedPasswordEntry(): Entry
     {
-        return Container::forServer($this->options(1))
-            ->get(ReadEntryInterface::class)
-            ->find(ConfigDn::Password->dn()->normalize())
-            ?? throw new RuntimeException('The password entry is not stored.');
+        return $this->storedOrFail(ConfigDn::Password->value);
     }
 
     private function storedPasswordCount(): int
     {
-        return Container::forServer($this->options(1))
-            ->get(ReadEntryInterface::class)
-            ->find((new Dn(self::USER_DN))->normalize())
+        return $this->stored(self::USER_DN)
             ?->get('userPassword')
             ?->count() ?? 0;
     }
@@ -309,7 +283,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
      */
     private function options(int $maxPasswordValues): ServerOptions
     {
-        $options = new ServerOptions(TestServerOptions::database($this->database->config()));
+        $options = $this->defaultOptions();
         $options->getSchemaConfig()
             ->setValidationMode(SchemaValidationMode::Off)
             ->addSource(FixedSchemaSource::withAttributeTypes(new AttributeType(

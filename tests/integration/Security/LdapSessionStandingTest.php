@@ -25,11 +25,14 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\PlainOptions;
+use Tests\Integration\FreeDSx\Ldap\Concern\ClientSessionTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 
 final class LdapSessionStandingTest extends ServerTestCase
 {
+    use ClientSessionTrait;
+
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -59,7 +62,7 @@ final class LdapSessionStandingTest extends ServerTestCase
 
     public function testASessionWhoseAccountIsDisabledIsEndedWithANoticeOfDisconnection(): void
     {
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
 
         $this->asAdministrator()->sendAndReceive(Operations::modify(
             self::USER_DN,
@@ -69,12 +72,12 @@ final class LdapSessionStandingTest extends ServerTestCase
             ),
         ));
 
-        $this->assertEndedWithInvalidCredentials($session);
+        self::assertEndedWithInvalidCredentials($session);
     }
 
     public function testASessionCannotActAsANewEntryAddedAtItsDn(): void
     {
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
         $administrator = $this->asAdministrator();
         $administrator->delete(self::USER_DN);
         $administrator->create(Entry::fromArray(
@@ -99,7 +102,7 @@ final class LdapSessionStandingTest extends ServerTestCase
                 $e->getCode(),
             );
         }
-        $this->sessionAs(
+        $this->openConnection(
             self::USER_DN,
             self::NEW_OWNER_PASSWORD,
         );
@@ -128,7 +131,7 @@ final class LdapSessionStandingTest extends ServerTestCase
             ),
         ));
 
-        $this->assertEndedWithInvalidCredentials($session);
+        self::assertEndedWithInvalidCredentials($session);
     }
 
     public function testASaslBindActingAsADisabledAccountIsRefusedWithInvalidCredentials(): void
@@ -155,7 +158,7 @@ final class LdapSessionStandingTest extends ServerTestCase
 
     public function testASessionFollowsItsEntryWhenItIsMovedAndWhenItsParentIsRenamed(): void
     {
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
         $administrator = $this->asAdministrator();
         $administrator->create(Entry::fromArray(
             self::STAFF_DN,
@@ -203,7 +206,7 @@ final class LdapSessionStandingTest extends ServerTestCase
 
     public function testASessionRenamedAwayStaysWithItsEntryWhenANewEntryTakesTheOldDn(): void
     {
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
         $administrator = $this->asAdministrator();
         $administrator->sendAndReceive(Operations::rename(
             self::USER_DN,
@@ -247,7 +250,7 @@ final class LdapSessionStandingTest extends ServerTestCase
             'tcp',
             ['--max-failure=' . self::LOCKING_FAILURES],
         );
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
 
         $this->failBinds(self::LOCKING_FAILURES);
 
@@ -256,12 +259,12 @@ final class LdapSessionStandingTest extends ServerTestCase
             $session->whoami(),
         );
         $this->expectException(BindException::class);
-        $this->sessionAs(self::USER_DN);
+        $this->openConnection(self::USER_DN);
     }
 
     public function testAnAdministratorPasswordResetLeavesAnOpenSessionWorking(): void
     {
-        $session = $this->sessionAs(self::USER_DN);
+        $session = $this->openConnection(self::USER_DN);
 
         $this->asAdministrator()->sendAndReceive(Operations::modify(
             self::USER_DN,
@@ -284,12 +287,12 @@ final class LdapSessionStandingTest extends ServerTestCase
             'tcp',
             ['--manager'],
         );
-        $session = $this->sessionAs(
+        $session = $this->openConnection(
             self::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,
         );
 
-        $this->sessionAs(
+        $this->openConnection(
             self::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,
         )->sendAndReceive(Operations::modify(
@@ -300,32 +303,19 @@ final class LdapSessionStandingTest extends ServerTestCase
             ),
         ));
 
-        $this->assertEndedWithInvalidCredentials($session);
+        self::assertEndedWithInvalidCredentials($session);
         $this->expectException(BindException::class);
-        $this->sessionAs(
+        $this->openConnection(
             self::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,
         );
-    }
-
-    private function sessionAs(
-        string $dn,
-        string $password = self::PASSWORD,
-    ): LdapClient {
-        $client = $this->buildClient('tcp');
-        $client->bind(
-            $dn,
-            $password,
-        );
-
-        return $client;
     }
 
     private function failBinds(int $times): void
     {
         for ($i = 0; $i < $times; $i++) {
             try {
-                $this->sessionAs(
+                $this->openConnection(
                     self::USER_DN,
                     'not-the-password',
                 );
@@ -337,19 +327,6 @@ final class LdapSessionStandingTest extends ServerTestCase
 
     private function asAdministrator(): LdapClient
     {
-        return $this->sessionAs(self::ADMIN_DN);
-    }
-
-    private function assertEndedWithInvalidCredentials(LdapClient $session): void
-    {
-        try {
-            $session->whoami();
-            self::fail('The session should have been ended with a notice of disconnection.');
-        } catch (NoticeOfDisconnectException $e) {
-            self::assertSame(
-                ResultCode::INVALID_CREDENTIALS,
-                $e->getCode(),
-            );
-        }
+        return $this->openConnection(self::ADMIN_DN);
     }
 }

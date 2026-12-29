@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
+use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\UnsortedReadContractTests;
 
 use function array_chunk;
@@ -30,28 +30,16 @@ use function array_chunk;
  */
 final class MysqlUnsortedReadsTest extends TestCase
 {
+    use MysqlDatabaseTrait;
     use UnsortedReadContractTests;
-
-    private ?ThrowawayMysqlDatabase $database = null;
 
     protected function setUp(): void
     {
-        $database = ThrowawayMysqlDatabase::create();
-
-        if ($database === null) {
-            self::markTestSkipped('MySQL is not available (set MYSQL_DSN and ensure the server is reachable).');
-        }
-        $this->database = $database;
         $this->openListStoreOn(
-            $database->recordingConnection(),
-            $database->config(),
+            $this->database->recordingConnection(),
+            $this->database->config(),
         );
         $this->subject = $this->container->get(UnsortedReads::class);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database?->drop();
     }
 
     public function test_a_child_list_filters_and_resumes_before_limiting_each_page_of_keys(): void

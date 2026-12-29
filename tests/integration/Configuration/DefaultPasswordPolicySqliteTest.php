@@ -14,28 +14,22 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Entry\Dn;
-use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\LdapServer;
-use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageScheme;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
-use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 
 /**
  * Stores the default password policy in a database that each start and offline write opens afresh.
  */
 final class DefaultPasswordPolicySqliteTest extends TestCase
 {
+    use StoredConfigurationTrait;
+
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
     private const USER = <<<LDIF
@@ -72,21 +66,9 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
         changetype: delete
         LDIF;
 
-    private ThrowawaySqliteDatabase $database;
-
-    protected function setUp(): void
-    {
-        $this->database = ThrowawaySqliteDatabase::create();
-    }
-
-    protected function tearDown(): void
-    {
-        $this->database->drop();
-    }
-
     public function test_a_server_told_nothing_about_passwords_stores_the_standard_policy_as_its_default(): void
     {
-        $this->start(new InitialSettings());
+        $this->start();
 
         self::assertSame(
             ['12', ConfigDn::DefaultPasswordPolicy->value],
@@ -99,10 +81,10 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_policy_changed_in_the_directory_is_kept_by_a_restart(): void
     {
-        $this->start(new InitialSettings());
+        $this->start();
         $this->replay(self::SHORTER_MINIMUM);
 
-        $this->start(new InitialSettings());
+        $this->start();
 
         self::assertSame(
             '8',
@@ -112,10 +94,10 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_default_removed_from_the_directory_stays_removed_after_a_restart(): void
     {
-        $this->start(new InitialSettings());
+        $this->start();
         $this->replay(self::NO_DEFAULT);
 
-        $this->start(new InitialSettings());
+        $this->start();
 
         self::assertSame(
             [null, null],
@@ -128,22 +110,22 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_a_server_started_without_a_policy_stays_without_one_once_the_default_is_cleared(): void
     {
-        $this->start((new InitialSettings())->setPasswordPolicy(null));
+        $this->start($this->options(null));
         $this->replay(self::CLEAR_DEFAULT);
 
-        $this->start(new InitialSettings());
+        $this->start();
 
         self::assertNull($this->storedDefault());
     }
 
     public function test_a_server_starts_with_a_default_that_is_missing_and_an_offline_replay_clears_it(): void
     {
-        $this->start(new InitialSettings());
-        Container::forServer($this->options(new InitialSettings()))
+        $this->start();
+        Container::forServer($this->defaultOptions())
             ->get(WriteEntryInterface::class)
             ->remove(ConfigDn::DefaultPasswordPolicy->dn()->normalize());
 
-        $this->start((new InitialSettings())->setPasswordPolicy(new PasswordPolicy()));
+        $this->start($this->options(new PasswordPolicy()));
         $this->replay(self::CLEAR_DEFAULT);
 
         self::assertNull($this->storedDefault());
@@ -151,11 +133,10 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
 
     public function test_an_offline_replay_hashes_under_the_configured_policy_before_any_is_stored(): void
     {
-        $server = new LdapServer($this->options((new InitialSettings())->setPasswordPolicy(
-            new PasswordPolicy(storageScheme: PasswordStorageScheme::Ssha),
-        )));
-
-        $server->applyChanges(new StringLdifLoader(self::USER));
+        $this->replay(
+            self::USER,
+            $this->options(new PasswordPolicy(storageScheme: PasswordStorageScheme::Ssha)),
+        );
 
         self::assertStringStartsWith(
             PasswordStorageScheme::Ssha->value,
@@ -163,19 +144,6 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
                 ?->get('userPassword')
                 ?->firstValue(),
         );
-    }
-
-    private function start(InitialSettings $initial): void
-    {
-        Container::forServer($this->options($initial))
-            ->get(DirectoryPreparationInterface::class)
-            ->prepareToServe();
-    }
-
-    private function replay(string $ldif): void
-    {
-        (new LdapServer($this->options(new InitialSettings())))
-            ->applyChanges(new StringLdifLoader($ldif));
     }
 
     private function storedMinLength(): ?string
@@ -192,18 +160,11 @@ final class DefaultPasswordPolicySqliteTest extends TestCase
             ?->firstValue();
     }
 
-    private function stored(string $dn): ?Entry
+    private function options(?PasswordPolicy $policy): ServerOptions
     {
-        return Container::forServer($this->options(new InitialSettings()))
-            ->get(ReadEntryInterface::class)
-            ->find((new Dn($dn))->normalize());
-    }
+        $options = $this->defaultOptions();
+        $options->getInitialSettings()->setPasswordPolicy($policy);
 
-    private function options(InitialSettings $initial): ServerOptions
-    {
-        return new ServerOptions(
-            TestServerOptions::database($this->database->config()),
-            initialSettings: $initial,
-        );
+        return $options;
     }
 }

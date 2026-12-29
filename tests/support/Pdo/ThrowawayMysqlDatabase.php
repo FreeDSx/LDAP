@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStateme
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use PDO;
 use PDOException;
+use PHPUnit\Framework\Assert;
 
 use function array_replace;
 use function bin2hex;
@@ -41,32 +42,20 @@ final class ThrowawayMysqlDatabase
     ) {}
 
     /**
-     * Creates the database, or answers null when MYSQL_DSN names no reachable server.
+     * Skips the running test when MYSQL_DSN names no reachable server.
      */
-    public static function create(): ?self
+    public static function skipWithoutServer(): void
     {
-        $dsn = getenv('MYSQL_DSN');
+        self::connectOrSkip();
+    }
 
-        if (!extension_loaded('pdo_mysql') || $dsn === false || $dsn === '') {
-            return null;
-        }
-        $user = getenv('MYSQL_USER') ?: 'root';
-        $password = getenv('MYSQL_PASSWORD') ?: 'root';
-        $serverDsn = self::withoutDatabase($dsn);
-
-        try {
-            $server = new PDO(
-                $serverDsn,
-                $user,
-                $password,
-                [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_TIMEOUT => 2,
-                ],
-            );
-        } catch (PDOException) {
-            return null;
-        }
+    /**
+     * Creates the database, or skips the running test when MYSQL_DSN names no reachable server.
+     */
+    public static function createOrSkip(): self
+    {
+        $server = self::connectOrSkip();
+        $serverDsn = self::serverDsn();
         $name = 'freedsx_' . bin2hex(random_bytes(6));
         $server->exec("CREATE DATABASE `{$name}`");
 
@@ -74,8 +63,8 @@ final class ThrowawayMysqlDatabase
             $server,
             $name,
             "{$serverDsn};dbname={$name}",
-            $user,
-            $password,
+            self::serverUser(),
+            self::serverPassword(),
         );
     }
 
@@ -126,6 +115,51 @@ final class ThrowawayMysqlDatabase
     {
         gc_collect_cycles();
         $this->server->exec("DROP DATABASE IF EXISTS `{$this->name}`");
+    }
+
+    private static function connectOrSkip(): PDO
+    {
+        return self::connect() ?? Assert::markTestSkipped(
+            'MySQL is not available (set MYSQL_DSN and ensure the server is reachable).',
+        );
+    }
+
+    private static function connect(): ?PDO
+    {
+        $serverDsn = self::serverDsn();
+
+        if (!extension_loaded('pdo_mysql') || $serverDsn === '') {
+            return null;
+        }
+
+        try {
+            return new PDO(
+                $serverDsn,
+                self::serverUser(),
+                self::serverPassword(),
+                [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 2,
+                ],
+            );
+        } catch (PDOException) {
+            return null;
+        }
+    }
+
+    private static function serverDsn(): string
+    {
+        return self::withoutDatabase(getenv('MYSQL_DSN') ?: '');
+    }
+
+    private static function serverUser(): string
+    {
+        return getenv('MYSQL_USER') ?: 'root';
+    }
+
+    private static function serverPassword(): string
+    {
+        return getenv('MYSQL_PASSWORD') ?: 'root';
     }
 
     /**

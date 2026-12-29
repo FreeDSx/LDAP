@@ -182,24 +182,14 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         string $dn,
         bool $gone = false,
         array $attributes = ['*', '+'],
-        float $timeoutSeconds = 15.0,
     ): ?Entry {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $entry = $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
+        return self::pollFor(
+            fn(): ?Entry => $this->asManager(static fn(LdapClient $manager): ?Entry => $manager->read(
                 $dn,
                 $attributes,
-            ));
-
-            if (($entry === null) === $gone) {
-                return $entry;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $entry;
+            )),
+            static fn(?Entry $entry): bool => ($entry === null) === $gone,
+        );
     }
 
     /**
@@ -209,24 +199,14 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         string $dn,
         string $attribute,
         string $value,
-        float $timeoutSeconds = 15.0,
     ): ?string {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $held = $this->waitForReplicaConfig(
+        return self::pollFor(
+            fn(): ?string => $this->waitForReplicaConfig(
                 $dn,
                 attributes: [$attribute],
-            )?->get($attribute)?->firstValue();
-
-            if ($held === $value) {
-                return $held;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $held;
+            )?->get($attribute)?->firstValue(),
+            static fn(?string $held): bool => $held === $value,
+        );
     }
 
     protected function providerClient(): LdapClient
@@ -260,65 +240,25 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
         }
     }
 
-    protected function waitForReplica(
-        string $dn,
-        float $timeoutSeconds = 15.0,
-    ): ?Entry {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $entry = $this->tryReadFromReplica($dn);
-
-            if ($entry !== null) {
-                return $entry;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return null;
-    }
-
-    protected function waitForReplicaGone(
-        string $dn,
-        float $timeoutSeconds = 15.0,
-    ): ?Entry {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $entry = $this->tryReadFromReplica($dn);
-
-            if ($entry === null) {
-                return null;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $entry;
+    protected function waitForReplicaGone(string $dn): ?Entry
+    {
+        return self::pollFor(
+            fn(): ?Entry => $this->tryReadFromReplica($dn),
+            static fn(?Entry $entry): bool => $entry === null,
+        );
     }
 
     protected function waitForReplicaUuid(
         string $dn,
         string $uuid,
-        float $timeoutSeconds = 15.0,
     ): ?string {
-        $deadline = microtime(true) + $timeoutSeconds;
-
-        do {
-            $held = $this->tryReadFromReplica(
+        return self::pollFor(
+            fn(): ?string => $this->tryReadFromReplica(
                 $dn,
                 ['entryUUID'],
-            )?->get('entryUUID')?->firstValue();
-
-            if ($held === $uuid) {
-                return $held;
-            }
-
-            usleep(100_000);
-        } while (microtime(true) < $deadline);
-
-        return $held;
+            )?->get('entryUUID')?->firstValue(),
+            static fn(?string $held): bool => $held === $uuid,
+        );
     }
 
     /**

@@ -24,8 +24,6 @@ use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\LdapMessageResponse;
-use FreeDSx\Ldap\Protocol\Queue\Response\PasswordPolicyResponseInterceptor;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Schema\Schema;
@@ -47,7 +45,6 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Constraint\PasswordChangeConstraintChain;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyBindGuard;
 use FreeDSx\Ldap\Server\PasswordPolicy\Guard\PasswordPolicyChangeGuard;
-use FreeDSx\Ldap\Server\PasswordPolicy\HistoryEntry;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
@@ -55,11 +52,12 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordChangeRules;
 use FreeDSx\Ldap\Server\PasswordPolicy\Rules\PasswordQualityRules;
 use FreeDSx\Ldap\Server\Token\BindToken;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 use PHPUnit\Framework\TestCase;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Socket;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\PolicyClockTrait;
+use Tests\Support\FreeDSx\Ldap\Server\PasswordPolicy\PolicyResponseTrait;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -69,19 +67,15 @@ use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
  */
 final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
 {
+    use PolicyClockTrait;
+    use PolicyResponseTrait;
     use ServerContainerTrait;
 
     private const NOW = '2026-05-20T12:00:00Z';
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
-    private FrozenClock $clock;
-
     private StorageReadBackend $backend;
-
-    private PasswordPolicyContext $context;
-
-    private ?LdapMessageResponse $response = null;
 
     protected function setUp(): void
     {
@@ -456,24 +450,6 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
         );
     }
 
-    private function handle(
-        ServerDispatchHandler $handler,
-        LdapMessageRequest $request,
-        TokenInterface $token,
-    ): void {
-        $stream = $handler->handleRequest($request, $token);
-        $messages = [...$stream->messages];
-        self::assertCount(1, $messages);
-        $this->response = (new PasswordPolicyResponseInterceptor($this->context))->intercept($messages[0]);
-    }
-
-    private function handledResponse(): LdapMessageResponse
-    {
-        self::assertNotNull($this->response);
-
-        return $this->response;
-    }
-
     private function modify(string $newPassword): LdapMessageRequest
     {
         return new LdapMessageRequest(
@@ -517,13 +493,5 @@ final class PasswordPolicyPlainModifyEnforcementTest extends TestCase
         }
 
         return false;
-    }
-
-    private function historyValue(string $plaintext): string
-    {
-        return HistoryEntry::forStoredPassword(
-            $this->clock->now(),
-            '{BCRYPT}' . password_hash($plaintext, PASSWORD_BCRYPT, ['cost' => 4]),
-        )->encode();
     }
 }

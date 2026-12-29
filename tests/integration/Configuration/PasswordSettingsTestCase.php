@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
 /**
@@ -27,6 +28,8 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
  */
 abstract class PasswordSettingsTestCase extends ServerTestCase
 {
+    use ManagedServerTrait;
+
     private const PASSWORD_DN = ConfigDn::Password->value;
 
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
@@ -41,14 +44,9 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
 
         parent::setUp();
 
-        $this->createServerProcess(
-            'tcp',
-            [
-                ...$this->serverArgs(),
-                '--password-policy=lockout',
-                '--manager',
-                '--log',
-            ],
+        $this->startServer(
+            '--password-policy=lockout',
+            '--log',
         );
     }
 
@@ -60,6 +58,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         );
 
         $this->changeSetting(
+            self::PASSWORD_DN,
             'freeDSxPasswordAllowPreHashed',
             'TRUE',
         );
@@ -85,6 +84,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         );
 
         $this->changeSetting(
+            self::PASSWORD_DN,
             'freeDSxPasswordMaxValues',
             '2',
         );
@@ -107,6 +107,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         $withinDefault = $this->lastSuccessAfterTwoBinds();
 
         $this->changeSetting(
+            self::PASSWORD_DN,
             'freeDSxPasswordLastSuccessPrecision',
             '0',
         );
@@ -192,27 +193,6 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
             ResultCode::INVALID_ATTRIBUTE_SYNTAX,
             'FALSE',
         ];
-    }
-
-    /**
-     * The runner and storage the server is started with.
-     *
-     * @return list<string>
-     */
-    abstract protected function serverArgs(): array;
-
-    private function changeSetting(
-        string $attribute,
-        string $value,
-    ): void {
-        $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
-            self::PASSWORD_DN,
-            Change::replace(
-                $attribute,
-                $value,
-            ),
-        )));
-        $this->waitForServerOutput('Server configuration reloaded');
     }
 
     /**

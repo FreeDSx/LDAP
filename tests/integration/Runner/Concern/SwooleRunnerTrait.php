@@ -27,6 +27,9 @@ trait SwooleRunnerTrait
         parent::setUp();
     }
 
+    /**
+     * @return list<string>
+     */
     protected static function runnerArgs(): array
     {
         return ['--runner=swoole'];
