@@ -329,7 +329,10 @@ abstract class AccessSettingsTestCase extends ServerTestCase
             ],
             [
                 $whileNamed,
-                self::resultOf(static fn() => $take($client)),
+                self::resultOnceChanged(
+                    static fn() => $take($client),
+                    $whileNamed,
+                ),
             ],
         );
     }
@@ -426,24 +429,41 @@ abstract class AccessSettingsTestCase extends ServerTestCase
      */
     private static function resetResult(LdapClient $client): int
     {
-        return self::resultOf(static fn() => $client->sendAndReceive(new PasswordModifyRequest(
+        return self::resultOf(static fn() => self::resetPassword($client));
+    }
+
+    private static function resetPassword(LdapClient $client): void
+    {
+        $client->sendAndReceive(new PasswordModifyRequest(
             self::ALICE_DN,
             null,
             'a-reset-password',
-        )));
+        ));
+    }
+
+    private static function resetResultOnceChanged(
+        LdapClient $client,
+        int $before,
+    ): int {
+        return self::resultOnceChanged(
+            static fn() => self::resetPassword($client),
+            $before,
+        );
     }
 
     /**
      * Retries until the result differs, since an open connection follows a change only after the modify is answered.
+     *
+     * @param callable(): mixed $work
      */
-    private static function resetResultOnceChanged(
-        LdapClient $client,
+    private static function resultOnceChanged(
+        callable $work,
         int $before,
     ): int {
         $deadline = microtime(true) + self::FOLLOW_SECONDS;
 
         do {
-            $result = self::resetResult($client);
+            $result = self::resultOf($work);
 
             if ($result !== $before) {
                 return $result;

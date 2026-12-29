@@ -68,15 +68,12 @@ readonly class AttributeGrant
                 );
             }
 
-            foreach ($this->namedParts() as [$names, $reachesCredentials]) {
+            if ($this->attributes->names !== []) {
                 $rules[] = new AttributeModifyRule(
                     $this->effect,
                     $this->subject,
-                    $this->entries->forOperation(
-                        $target,
-                        $reachesCredentials,
-                    ),
-                    $names,
+                    $this->entries->forOperation($target),
+                    $this->attributes->names,
                 );
             }
         }
@@ -108,14 +105,13 @@ readonly class AttributeGrant
      */
     public function filter(): array
     {
-        $names = $this->attributes->named();
         $rules = [];
 
         if ($this->attributes->isEvery) {
             $rules[] = $this->filterRule()->except($this->protectedFromAllow());
         }
-        if ($names !== []) {
-            $rules[] = $this->filterRule(...$names);
+        if ($this->attributes->names !== []) {
+            $rules[] = $this->filterRule(...$this->attributes->names);
         }
 
         return $rules;
@@ -123,16 +119,14 @@ readonly class AttributeGrant
 
     public function confidential(): ConfidentialAccessRule
     {
-        $names = $this->attributes->named();
-
         return $this->effect === Effect::Allow
             ? ConfidentialAccessRule::allow(
                 $this->subject,
-                ...$names,
+                ...$this->attributes->names,
             )
             : ConfidentialAccessRule::deny(
                 $this->subject,
-                ...$names,
+                ...$this->attributes->names,
             );
     }
 
@@ -154,7 +148,6 @@ readonly class AttributeGrant
      */
     private function attributeRules(AttributeAccess $access): array
     {
-        $isWrite = $access !== AttributeAccess::Read;
         $rules = [];
 
         foreach ($this->scope->targets as $target) {
@@ -169,37 +162,18 @@ readonly class AttributeGrant
                 );
             }
 
-            foreach ($this->namedParts() as [$names, $reachesCredentials]) {
+            if ($this->attributes->names !== []) {
                 $rules[] = new AttributeRule(
                     $this->effect,
                     $this->subject,
-                    $isWrite && $reachesCredentials
-                        ? $this->entries->forCredentials($target)
-                        : $this->entries->named($target),
-                    $names,
+                    $this->entries->named($target),
+                    $this->attributes->names,
                     $access,
                 );
             }
         }
 
         return $rules;
-    }
-
-    /**
-     * @return list<array{non-empty-list<string>, bool}>
-     */
-    private function namedParts(): array
-    {
-        $parts = [];
-
-        if ($this->attributes->ordinary !== []) {
-            $parts[] = [$this->attributes->ordinary, false];
-        }
-        if ($this->attributes->protected !== []) {
-            $parts[] = [$this->attributes->protected, true];
-        }
-
-        return $parts;
     }
 
     /**

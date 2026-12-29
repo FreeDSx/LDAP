@@ -24,11 +24,15 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 
+use function array_fill_keys;
+use function array_keys;
 use function array_map;
 use function array_values;
 use function microtime;
@@ -48,6 +52,10 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private const ALICE_DN = 'cn=alice,ou=people,dc=foo,dc=bar';
 
     private const GROUP_DN = 'cn=helpdesk,dc=foo,dc=bar';
+
+    private const ADMINS_DN = 'cn=directory admins,dc=foo,dc=bar';
+
+    private const OPERATORS_DN = 'cn=operators,dc=foo,dc=bar';
 
     private const LOCK = PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME;
 
@@ -260,6 +268,114 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_help_desk_managing_every_entry_cannot_become_an_administrator(): void
+    {
+        $user = $this->openConnection(self::USER_DN);
+        $join = Change::add(
+            'member',
+            self::USER_DN,
+        );
+        $this->asManager(static function (LdapClient $manager): void {
+            $manager->create(self::group(
+                self::GROUP_DN,
+                self::ADMIN_DN,
+            ));
+            $manager->create(self::group(
+                self::OPERATORS_DN,
+                self::ALICE_DN,
+            ));
+            $manager->create(self::group(
+                self::ADMINS_DN,
+                self::OPERATORS_DN,
+            ));
+            $manager->sendAndReceive(Operations::modify(
+                ConfigDn::Access->value,
+                Change::add(
+                    AccessSection::ADMINISTRATOR_GROUP,
+                    self::ADMINS_DN,
+                ),
+            ));
+        });
+        $before = self::changeResult(
+            $user,
+            self::GROUP_DN,
+            $join,
+        );
+        $this->addRule(AccessRuleFixture::allow(
+            'manage everything',
+            [
+                AccessRuleEntry::RIGHT => [],
+                AccessRuleEntry::PRESET => ['manageEntries'],
+                AccessRuleEntry::IDENTITY => [],
+                AccessRuleEntry::USER => [self::USER_DN],
+            ],
+        ));
+
+        self::assertSame(
+            [
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $before,
+                self::resultOnceChanged(
+                    static fn(): int => self::changeResult(
+                        $user,
+                        self::GROUP_DN,
+                        $join,
+                    ),
+                    $before,
+                ),
+            ],
+        );
+
+        $writes = [
+            'join the administrators' => Operations::modify(
+                self::ADMINS_DN,
+                $join,
+            ),
+            'join a nested group' => Operations::modify(
+                self::OPERATORS_DN,
+                $join,
+            ),
+            'change an administrator' => Operations::modify(
+                self::ALICE_DN,
+                Change::replace(
+                    'description',
+                    'changed',
+                ),
+            ),
+            'rename an administrator' => Operations::rename(
+                self::ALICE_DN,
+                'cn=renamed',
+            ),
+            'delete an administrator' => Operations::delete(self::ALICE_DN),
+            'delete a nested group' => Operations::delete(self::OPERATORS_DN),
+        ];
+
+        self::assertSame(
+            array_fill_keys(
+                array_keys($writes),
+                ResultCode::INSUFFICIENT_ACCESS_RIGHTS,
+            ),
+            array_map(
+                static fn(RequestInterface $write): int => self::requestResult(
+                    $user,
+                    $write,
+                ),
+                $writes,
+            ),
+        );
+        self::assertSame(
+            ResultCode::SUCCESS,
+            self::changeResult(
+                $this->openConnection(self::ADMIN_DN),
+                self::ADMINS_DN,
+                $join,
+            ),
+        );
+    }
+
     public function test_an_allow_of_every_attribute_leaves_the_protected_ones_out(): void
     {
         $user = $this->openConnection(self::USER_DN);
@@ -460,6 +576,19 @@ abstract class AccessRulesTestCase extends ServerTestCase
     private function addRule(Entry $rule): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create($rule));
+    }
+
+    private static function group(
+        string $dn,
+        string $member,
+    ): Entry {
+        return Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => 'groupOfNames',
+                'member' => $member,
+            ],
+        );
     }
 
     private static function hidingPeople(string $name = 'hide people'): Entry

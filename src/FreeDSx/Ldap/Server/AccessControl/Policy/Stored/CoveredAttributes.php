@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessScope;
 
 use function array_map;
 use function array_values;
-use function in_array;
 use function strtolower;
 
 /**
@@ -44,14 +43,12 @@ readonly class CoveredAttributes
     ];
 
     /**
-     * @param list<string> $ordinary
-     * @param list<string> $protected
+     * @param list<string> $names
      * @param list<string> $protectedNames The names of every protected attribute.
      */
     private function __construct(
         public bool $isEvery,
-        public array $ordinary,
-        public array $protected,
+        public array $names,
         public array $protectedNames,
     ) {}
 
@@ -60,39 +57,17 @@ readonly class CoveredAttributes
         Schema $schema,
     ): self {
         $primary = static fn(string $name): string => strtolower($schema->canonicalAttributeName($name));
-        $protectedNames = array_values(array_map(
-            $primary,
-            self::PROTECTED,
-        ));
-        $ordinary = [];
-        $protected = [];
-
-        foreach ($scope->namedAttributes() as $attribute) {
-            $name = $primary($attribute);
-
-            if (in_array($name, $protectedNames, true)) {
-                $protected[] = $name;
-            } else {
-                $ordinary[] = $name;
-            }
-        }
 
         return new self(
             $scope->coversEveryAttribute(),
-            $ordinary,
-            $protected,
-            $protectedNames,
+            array_values(array_map(
+                $primary,
+                $scope->namedAttributes(),
+            )),
+            array_values(array_map(
+                $primary,
+                self::PROTECTED,
+            )),
         );
-    }
-
-    /**
-     * @return list<string>
-     */
-    public function named(): array
-    {
-        return [
-            ...$this->ordinary,
-            ...$this->protected,
-        ];
     }
 }

@@ -564,90 +564,6 @@ final class AccessRuleCompilerTest extends TestCase
         ];
     }
 
-    public function test_a_password_grant_over_a_subtree_does_not_reach_an_administrators_entry(): void
-    {
-        $this->serve(self::allow(self::people(
-            AccessRight::Modify,
-            'userPassword',
-            'cn',
-        )));
-
-        self::assertTrue($this->mayModify('userPassword'));
-        self::assertTrue($this->mayWrite(
-            'userPassword',
-            AttributeAccess::Modify,
-        ));
-
-        $this->person = $this->administrator;
-        self::assertFalse($this->mayModify('userPassword'));
-        self::assertFalse($this->mayWrite(
-            'userPassword',
-            AttributeAccess::Modify,
-        ));
-        self::assertTrue($this->mayModify('cn'));
-    }
-
-    public function test_a_password_grant_does_not_reach_an_administrator_named_by_a_group(): void
-    {
-        $this->administrators = new AccessSettings(administratorGroups: ['cn=admins,dc=foo,dc=bar']);
-        $this->serve(self::allow(self::people(
-            AccessRight::Modify,
-            'userPassword',
-        )));
-        $this->useDirectoryWithStaffGroup();
-
-        self::assertTrue($this->mayModify('userPassword'));
-
-        $this->person = $this->administrator;
-        self::assertFalse($this->mayModify('userPassword'));
-    }
-
-    public function test_a_password_grant_naming_an_administrators_entry_reaches_it(): void
-    {
-        $this->serve(self::allow(new AccessScope(
-            [AccessRight::Modify],
-            [AccessTarget::entry(self::ADMINISTRATOR)],
-            ['userPassword'],
-        )));
-        $this->person = $this->administrator;
-
-        self::assertTrue($this->mayModify('userPassword'));
-        self::assertTrue($this->mayWrite(
-            'userPassword',
-            AttributeAccess::Modify,
-        ));
-    }
-
-    #[DataProvider('ownPasswordSubjectProvider')]
-    public function test_a_password_grant_to_administrators_or_self_reaches_an_administrators_entry(
-        AccessSubjectKind $kind,
-    ): void {
-        $this->serve(self::allow(
-            self::people(
-                AccessRight::Modify,
-                'userPassword',
-            ),
-            AccessSubject::identity($kind),
-        ));
-        $this->token = BindToken::fromDn(self::ADMINISTRATOR);
-        $this->person = $this->administrator;
-
-        self::assertTrue($this->mayModify('userPassword'));
-        self::assertTrue($this->mayWrite(
-            'userPassword',
-            AttributeAccess::Modify,
-        ));
-    }
-
-    /**
-     * @return iterable<string, array{AccessSubjectKind}>
-     */
-    public static function ownPasswordSubjectProvider(): iterable
-    {
-        yield 'administrators' => [AccessSubjectKind::Administrators];
-        yield 'self' => [AccessSubjectKind::Self];
-    }
-
     #[DataProvider('subjectProvider')]
     public function test_a_rule_is_for_its_subject_alone(
         AccessSubject $who,
@@ -952,34 +868,6 @@ final class AccessRuleCompilerTest extends TestCase
         );
     }
 
-    #[DataProvider('accountPresetProvider')]
-    public function test_a_preset_over_accounts_does_not_reach_an_administrators_entry(
-        AccessPreset $preset,
-        string $attribute,
-    ): void {
-        $this->serve(self::allow(self::presetOnPeople($preset)));
-
-        self::assertTrue($this->mayModify($attribute));
-
-        $this->person = $this->administrator;
-        self::assertFalse($this->mayModify($attribute));
-    }
-
-    /**
-     * @return iterable<string, array{AccessPreset, string}>
-     */
-    public static function accountPresetProvider(): iterable
-    {
-        yield 'the password' => [
-            AccessPreset::PasswordReset,
-            'userPassword',
-        ];
-        yield 'the lock' => [
-            AccessPreset::AccountStatus,
-            'pwdAccountLockedTime',
-        ];
-    }
-
     public function test_password_policy_state_access_allows_seeing_every_state_attribute_and_changing_none(): void
     {
         $this->serve(
@@ -1077,10 +965,6 @@ final class AccessRuleCompilerTest extends TestCase
             Entry::fromArray(
                 self::GROUP,
                 ['objectClass' => ['groupOfUniqueNames'], 'cn' => ['staff'], 'uniqueMember' => [self::HELPDESK]],
-            ),
-            Entry::fromArray(
-                'cn=admins,dc=foo,dc=bar',
-                ['objectClass' => ['groupOfNames'], 'cn' => ['admins'], 'member' => [self::ADMINISTRATOR]],
             ),
         )));
     }

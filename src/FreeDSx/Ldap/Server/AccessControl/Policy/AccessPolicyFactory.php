@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\AccessRuleCompiler;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 
 /**
- * Builds the access policy of the stored access settings and the built-in rules after them.
+ * Builds the access policy of the stored access settings and the built-in rules around them.
  *
  * @internal
  *
@@ -42,6 +42,10 @@ readonly class AccessPolicyFactory
 
         $stored = (new AccessRuleCompiler($schema))->compile($access->getRules());
 
-        return new RuleBasedAccessControl($names->canonicalize(BuiltInRules::all()->prepend(...$stored)));
+        $rules = $names->canonicalize(BuiltInRules::all()->prepend(...$stored));
+
+        return new RuleBasedAccessControl($rules->prepend(
+            BuiltInRules::administratorEntries($rules->getAdministrators()),
+        ));
     }
 }

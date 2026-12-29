@@ -22,6 +22,8 @@ namespace FreeDSx\Ldap\Server\AccessControl\Rule;
  */
 enum BuiltInRule: string
 {
+    case AdministratorEntries = 'built-in:administrator-entries';
+
     case Administrators = 'built-in:administrators';
 
     case AuthenticatedReads = 'built-in:authenticated-reads';
