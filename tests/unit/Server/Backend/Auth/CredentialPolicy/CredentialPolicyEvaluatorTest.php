@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\SubjectEvaluationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
@@ -195,16 +196,22 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         );
     }
 
-    public function test_an_access_control_naming_no_administrators_refuses(): void
+    public function test_an_access_control_naming_no_administrators_refuses_and_keeps_the_cause(): void
     {
         $subject = $this->evaluator(new ReloadableAccessControl($this->createMock(AccessControlInterface::class)));
 
+        $decision = $this->decideBy(
+            $subject,
+            self::ALICE,
+        );
+
         $this->assertDecision(
             CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
-            $this->decideBy(
-                $subject,
-                self::ALICE,
-            ),
+            $decision,
+        );
+        self::assertInstanceOf(
+            SubjectEvaluationException::class,
+            $decision->cause,
         );
     }
 
@@ -721,8 +728,9 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         );
     }
 
-    public function test_a_failure_deciding_an_account_held_here_is_undecided(): void
+    public function test_a_failure_deciding_an_account_held_here_is_undecided_and_kept_as_the_cause(): void
     {
+        $failure = new OperationException('The read failed.');
         $backend = $this->createMock(ReadBackendInterface::class);
         $backend
             ->method('get')
@@ -732,7 +740,7 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             ));
         $backend
             ->method('isGroupMember')
-            ->willThrowException(new OperationException('The read failed.'));
+            ->willThrowException($failure);
         $subject = $this->evaluator(
             $this->accessControl(AclRules::fromEmpty()),
             $backend,
@@ -746,7 +754,10 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             ),
         );
 
-        self::assertTrue($decision->isUndecided());
+        self::assertSame(
+            [true, $failure],
+            [$decision->isUndecided(), $decision->cause],
+        );
     }
 
     public function test_an_administrators_group_is_read_again_on_each_resolve(): void
@@ -787,8 +798,9 @@ final class CredentialPolicyEvaluatorTest extends TestCase
         );
     }
 
-    public function test_an_administrators_group_that_cannot_be_decided_refuses(): void
+    public function test_an_administrators_group_that_cannot_be_decided_refuses_and_keeps_the_cause(): void
     {
+        $failure = new OperationException('unreadable');
         $backend = $this->createStub(ReadBackendInterface::class);
         $backend
             ->method('get')
@@ -798,18 +810,20 @@ final class CredentialPolicyEvaluatorTest extends TestCase
             ));
         $backend
             ->method('isGroupMember')
-            ->willThrowException(new OperationException('unreadable'));
+            ->willThrowException($failure);
         $rules = AclRules::fromEmpty()->replaceAdministrators(Subject::group(self::SITE));
 
-        $this->assertDecision(
-            CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided),
-            $this->decideBy(
-                $this->evaluator(
-                    $this->accessControl($rules),
-                    $backend,
-                ),
-                self::ALICE,
+        $decision = $this->decideBy(
+            $this->evaluator(
+                $this->accessControl($rules),
+                $backend,
             ),
+            self::ALICE,
+        );
+
+        self::assertSame(
+            [CredentialPolicyReason::AdministratorsUndecided, $failure],
+            [$decision->reason, $decision->cause],
         );
     }
 

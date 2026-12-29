@@ -88,13 +88,19 @@ final class DefaultPolicySourceTest extends TestCase
         );
     }
 
-    public function test_a_default_that_is_not_stored_is_unreadable(): void
+    public function test_a_default_that_is_not_stored_is_unreadable_and_says_why(): void
     {
         $this->storeSettings(ConfigDn::DefaultPasswordPolicy->value);
 
-        $this->expectException(UnreadablePasswordPolicyException::class);
-
-        $this->subject->current();
+        try {
+            $this->subject->current();
+            self::fail('Expected the missing default policy to be unreadable.');
+        } catch (UnreadablePasswordPolicyException $e) {
+            self::assertSame(
+                'The entry of the default password policy does not exist.',
+                $e->getPrevious()?->getMessage(),
+            );
+        }
     }
 
     public function test_a_default_naming_an_entry_outside_the_shared_policies_is_unreadable(): void

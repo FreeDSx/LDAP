@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedAdministrators;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -126,18 +127,34 @@ final class NodeCredentialAdmissionTest extends TestCase
         $this->admits(NodeFixture::token(NodeFixture::entry()));
     }
 
-    public function test_an_account_that_cannot_be_decided_is_unavailable(): void
+    public function test_an_account_that_cannot_be_decided_is_unavailable_with_what_failed_as_the_cause(): void
     {
+        $failure = new StorageIoException('The connection to the database was lost.');
         $this->policies
             ->method('read')
             ->willReturn(new CredentialPolicy());
         $this->evaluator
             ->method('decideHeld')
-            ->willReturn(CredentialPolicyDecision::refuse(CredentialPolicyReason::AdministratorsUndecided));
+            ->willReturn(CredentialPolicyDecision::undecided(
+                CredentialPolicyReason::AdministratorsUndecided,
+                $failure,
+            ));
 
-        $this->expectExceptionCode(ResultCode::UNAVAILABLE);
+        $this->expectExceptionObject(new OperationException(
+            'The credential policy of the node could not be decided.',
+            ResultCode::UNAVAILABLE,
+        ));
 
-        $this->admits(NodeFixture::token(NodeFixture::entry()));
+        try {
+            $this->admits(NodeFixture::token(NodeFixture::entry()));
+        } catch (OperationException $e) {
+            self::assertSame(
+                $failure,
+                $e->getPrevious(),
+            );
+
+            throw $e;
+        }
     }
 
     private function admits(TokenInterface $token): bool

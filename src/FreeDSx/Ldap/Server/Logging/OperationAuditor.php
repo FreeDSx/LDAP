@@ -15,15 +15,19 @@ namespace FreeDSx\Ldap\Server\Logging;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\Request\CompareRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
+use Throwable;
 
 /**
  * Builds the per-operation audit event shape and routes it through {@see EventLogger}.
@@ -33,6 +37,52 @@ use FreeDSx\Ldap\Server\Token\TokenInterface;
 final readonly class OperationAuditor
 {
     public function __construct(private EventLogger $eventLogger) {}
+
+    public function recordBindSuccess(
+        LdapMessageRequest $message,
+        TokenInterface $token,
+    ): void {
+        $request = $message->getRequest();
+
+        if (!$request instanceof BindRequest) {
+            return;
+        }
+
+        $this->eventLogger->record(
+            ServerEvent::BindSuccess,
+            $this->bindContext($request),
+            subject: $token,
+            message: $message,
+        );
+    }
+
+    /**
+     * Records a refused bind, given the name that asked for it when the bind got far enough to read one.
+     */
+    public function recordBindFailure(
+        LdapMessageRequest $message,
+        OperationException $exception,
+        ?string $username,
+        ?Throwable $cause = null,
+    ): void {
+        $request = $message->getRequest();
+
+        // A failure of the server itself is logged once for any request, outside the bind.
+        if (!$request instanceof BindRequest || ServerFailure::behind($exception) !== null) {
+            return;
+        }
+
+        $this->eventLogger->recordFailure(
+            ServerEvent::BindFailure,
+            $exception,
+            $this->bindContext($request),
+            subject: $username === null
+                ? null
+                : [EventContext::USERNAME => $username],
+            message: $message,
+            cause: $cause,
+        );
+    }
 
     public function recordWriteSuccess(
         LdapMessageRequest $message,
@@ -97,10 +147,7 @@ final readonly class OperationAuditor
             ServerEvent::CompareCompleted,
             [
                 EventContext::MATCH => $match,
-                EventContext::TARGET => [
-                    EventContext::DN => $request->getDn()->toString(),
-                    EventContext::ATTRIBUTE => $request->getFilter()->getAttribute(),
-                ],
+                EventContext::TARGET => $this->compareTarget($request),
             ],
             subject: $token,
             message: $message,
@@ -134,6 +181,10 @@ final readonly class OperationAuditor
         OperationException $exception,
         TokenInterface $token,
     ): void {
+        if ($this->recordServerFailure($message, $exception, $token)) {
+            return;
+        }
+
         $event = ServerEvent::fromOperationException(
             $exception,
             ServerEvent::AuthorizationDeniedRead,
@@ -163,6 +214,10 @@ final readonly class OperationAuditor
         OperationException $exception,
         TokenInterface $token,
     ): void {
+        if ($this->recordServerFailure($message, $exception, $token)) {
+            return;
+        }
+
         $event = ServerEvent::fromOperationException(
             $exception,
             ServerEvent::AuthorizationDeniedRead,
@@ -177,12 +232,7 @@ final readonly class OperationAuditor
         $this->eventLogger->recordFailure(
             $event,
             $exception,
-            [
-                EventContext::TARGET => [
-                    EventContext::DN => $request->getDn()->toString(),
-                    EventContext::ATTRIBUTE => $request->getFilter()->getAttribute(),
-                ],
-            ],
+            [EventContext::TARGET => $this->compareTarget($request)],
             subject: $token,
             message: $message,
         );
@@ -210,6 +260,10 @@ final readonly class OperationAuditor
         ?Dn $targetDn,
         TokenInterface $token,
     ): void {
+        if ($this->recordServerFailure($message, $exception, $token)) {
+            return;
+        }
+
         $event = ServerEvent::fromOperationException(
             $exception,
             ServerEvent::AuthorizationDeniedWrite,
@@ -240,6 +294,10 @@ final readonly class OperationAuditor
         OperationException $exception,
         TokenInterface $token,
     ): void {
+        if ($this->recordServerFailure($message, $exception, $token)) {
+            return;
+        }
+
         $event = ServerEvent::fromOperationException(
             $exception,
             ServerEvent::AuthorizationDeniedWrite,
@@ -256,6 +314,64 @@ final readonly class OperationAuditor
             subject: $token,
             message: $message,
         );
+    }
+
+    /**
+     * Records a request answered before any handler could process it.
+     */
+    public function recordUnprocessed(
+        LdapMessageRequest $message,
+        OperationException $exception,
+        TokenInterface $token,
+    ): void {
+        if ($this->recordServerFailure($message, $exception, $token)) {
+            return;
+        }
+
+        $this->eventLogger->recordFailure(
+            ServerEvent::OperationRefused,
+            $exception,
+            message: $message,
+            cause: $exception->getPrevious(),
+        );
+    }
+
+    /**
+     * Records a request that failed because of the server itself.
+     *
+     * @return bool whether the server was at fault.
+     */
+    public function recordServerFailure(
+        LdapMessageRequest $message,
+        OperationException $exception,
+        TokenInterface $token,
+    ): bool {
+        $failure = ServerFailure::behind($exception);
+
+        if ($failure === null) {
+            return false;
+        }
+
+        $request = $message->getRequest();
+
+        $this->eventLogger->record(
+            ServerEvent::OperationFailed,
+            [
+                EventContext::OPERATION => OperationType::classify($request)->value,
+                ...$this->targetContext($request),
+                ...($request instanceof SaslBindRequest ? [EventContext::MECHANISM => $request->getMechanism()] : []),
+                EventContext::RESULT_CODE => $exception->getCode(),
+                EventContext::REASON => $failure->reason->value,
+            ],
+            // A bind that failed has no identity yet, only the name it asked for.
+            subject: $request instanceof SimpleBindRequest
+                ? [EventContext::USERNAME => $request->getUsername()]
+                : $token,
+            message: $message,
+            cause: $failure->cause,
+        );
+
+        return true;
     }
 
     /**
@@ -284,6 +400,19 @@ final readonly class OperationAuditor
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    private function bindContext(BindRequest $request): array
+    {
+        return [
+            EventContext::MECHANISM => $request instanceof SaslBindRequest
+                ? $request->getMechanism()
+                : 'simple',
+            EventContext::VERSION => $request->getVersion(),
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $extra
      * @return array<string, mixed>
      */
@@ -305,6 +434,23 @@ final readonly class OperationAuditor
     }
 
     /**
+     * @return array<string, array<string, mixed>>
+     */
+    private function targetContext(RequestInterface $request): array
+    {
+        $target = match (true) {
+            $request instanceof SearchRequest => $this->searchTarget($request),
+            $request instanceof CompareRequest => $this->compareTarget($request),
+            OperationTargetDn::of($request) !== null => $this->writeTargetFor($request),
+            default => null,
+        };
+
+        return $target === null
+            ? []
+            : [EventContext::TARGET => $target];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function searchTarget(SearchRequest $request): array
@@ -312,6 +458,17 @@ final readonly class OperationAuditor
         return [
             EventContext::BASE_DN => (string) $request->getBaseDn(),
             EventContext::SCOPE => $request->getScope(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function compareTarget(CompareRequest $request): array
+    {
+        return [
+            EventContext::DN => $request->getDn()->toString(),
+            EventContext::ATTRIBUTE => $request->getFilter()->getAttribute(),
         ];
     }
 

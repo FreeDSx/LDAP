@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedAdministrators;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\ResolvedCredentialPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OperationSignalledException;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Read\NoChangeReadGuard;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\NoOperationSignal;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
@@ -130,16 +131,29 @@ final class PolicyCredentialWithholdingTest extends TestCase
         );
     }
 
-    public function test_an_account_that_cannot_be_decided_ends_the_sync(): void
+    public function test_an_account_that_cannot_be_decided_ends_the_sync_with_what_failed_as_the_cause(): void
     {
-        $this->decides(CredentialPolicyDecision::refuse(CredentialPolicyReason::Undecided));
+        $failure = new StorageIoException('The connection to the database was lost.');
+        $this->decides(CredentialPolicyDecision::undecided(
+            CredentialPolicyReason::Undecided,
+            $failure,
+        ));
 
         $this->expectExceptionObject(new OperationException(
             'The credentials a node may be sent could not be decided.',
             ResultCode::UNAVAILABLE,
         ));
 
-        $this->subject()->withheldFrom($this->account());
+        try {
+            $this->subject()->withheldFrom($this->account());
+        } catch (OperationException $e) {
+            self::assertSame(
+                $failure,
+                $e->getPrevious(),
+            );
+
+            throw $e;
+        }
     }
 
     public function test_a_policy_that_cannot_be_read_is_not_served(): void

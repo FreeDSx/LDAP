@@ -34,9 +34,8 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\SaslBindPolicyEnforcer;
-use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
-use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Operation\FailureAnswerTrait;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -67,7 +66,7 @@ class SaslBind implements BindInterface
         private readonly SaslInterface $sasl = new Sasl(),
         private readonly OfferedSaslMechanisms $mechanisms = new OfferedSaslMechanisms(),
         private readonly ResponseFactory $responseFactory = new ResponseFactory(),
-        private readonly EventLogger $eventLogger = new EventLogger(null),
+        private readonly OperationAuditor $auditor = new OperationAuditor(new EventLogger(null)),
         private readonly ?SaslBindPolicyEnforcer $policyEnforcer = null,
     ) {}
 
@@ -108,30 +107,18 @@ class SaslBind implements BindInterface
                 $mechName,
             );
         } catch (OperationException $e) {
-            $this->eventLogger->recordFailure(
-                ServerEvent::BindFailure,
+            $this->auditor->recordBindFailure(
+                $message,
                 $e,
-                [
-                    EventContext::MECHANISM => $mechNameStr,
-                    EventContext::VERSION => $request->getVersion(),
-                ],
-                subject: $attemptedUsername !== null
-                    ? [EventContext::USERNAME => $attemptedUsername]
-                    : null,
-                message: $message,
+                $attemptedUsername,
             );
 
             throw $e;
         }
 
-        $this->eventLogger->record(
-            ServerEvent::BindSuccess,
-            [
-                EventContext::MECHANISM => $mechNameStr,
-                EventContext::VERSION => $request->getVersion(),
-            ],
-            subject: $token,
-            message: $message,
+        $this->auditor->recordBindSuccess(
+            $message,
+            $token,
         );
 
         return $token;

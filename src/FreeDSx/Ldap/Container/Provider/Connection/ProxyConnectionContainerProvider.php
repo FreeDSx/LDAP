@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerStartTlsHandler;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Middleware\Gate\ConfidentialityMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Identity\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Identity\BindMiddleware;
@@ -104,7 +105,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
                     ->getRunnerConfig()
                     ->sharesProcess(),
             ),
-            eventLogger: $container->get(EventLogger::class),
+            auditor: $container->get(OperationAuditor::class),
         );
     }
 

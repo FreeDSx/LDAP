@@ -127,7 +127,7 @@ class PolicyCredentialWithholding implements CredentialWithholdingInterface
         }
         // Sending the entry without its credentials would have the node drop ones it may hold.
         if ($decision->isUndecided()) {
-            self::failUnavailable();
+            self::failUnavailable($decision->cause);
         }
 
         return Entry::raw(

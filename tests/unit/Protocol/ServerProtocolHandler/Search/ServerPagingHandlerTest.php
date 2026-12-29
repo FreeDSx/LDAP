@@ -71,6 +71,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
+use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Paging\PageFiller;
 use FreeDSx\Ldap\Server\Paging\PagingRequest;
 use FreeDSx\Ldap\Server\Paging\PagingRequestFingerprint;
@@ -90,6 +95,7 @@ use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
@@ -1828,6 +1834,39 @@ class ServerPagingHandlerTest extends TestCase
                 $this->pagingSessions->has('foo'),
                 $this->donePagingControl()->getCookie(),
             ],
+        );
+    }
+
+    public function test_a_storage_outage_is_logged_with_what_failed(): void
+    {
+        $this->mockBackend
+            ->method('search')
+            ->willThrowException(new StorageIoException('The connection to the database was lost.'));
+
+        $outcome = $this->drive(
+            $this->makeHandler(),
+            $this->makeSearchMessage(),
+        );
+        self::assertInstanceOf(
+            SearchOperationResult::class,
+            $outcome,
+        );
+
+        $logger = new RecordingLogger();
+        $outcome->record(
+            new OperationAuditor(new EventLogger(
+                $logger,
+                EventLogPolicy::all(),
+            )),
+            $this->mockToken,
+        );
+
+        self::assertSame(
+            [StorageIoException::class],
+            $logger->valuesOf(
+                ServerEvent::OperationFailed,
+                EventContext::EXCEPTION_CLASS,
+            ),
         );
     }
 

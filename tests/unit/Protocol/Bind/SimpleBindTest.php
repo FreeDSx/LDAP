@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
+use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -130,10 +131,10 @@ final class SimpleBindTest extends TestCase
         $subject = new SimpleBind(
             $this->mockQueue,
             $this->mockAuthenticator,
-            new EventLogger(
+            new OperationAuditor(new EventLogger(
                 $logger,
                 EventLogPolicy::all(),
-            ),
+            )),
         );
 
         try {

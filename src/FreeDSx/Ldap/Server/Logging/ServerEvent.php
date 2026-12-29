@@ -49,6 +49,7 @@ enum ServerEvent: string
     case ControlAuthorizationDenied     = 'ldap.authz.denied.control';
     case CriticalControlRejected        = 'ldap.control.critical.rejected';
     case OperationRefused               = 'ldap.operation.refused';
+    case OperationFailed                = 'ldap.operation.failed';
     case SchemaViolation                = 'ldap.schema.violation';
     case SyncEntrySkipped               = 'ldap.sync.entry_skipped';
     case SyncHistoryDiverged            = 'ldap.sync.history_diverged';
@@ -122,6 +123,7 @@ enum ServerEvent: string
     public function level(): string
     {
         return match ($this) {
+            self::OperationFailed,
             self::StartRefused,
             self::ServerAcceptFailed,
             self::ClientError,
@@ -211,6 +213,7 @@ enum ServerEvent: string
             self::ControlAuthorizationDenied => 'Access control denied a control.',
             self::CriticalControlRejected => 'A critical control the server does not support or will not apply was rejected.',
             self::OperationRefused => 'An operation was refused before it was processed.',
+            self::OperationFailed => 'A request failed because of an error in the server.',
             self::SchemaViolation => 'An add or modify violated the schema.',
             self::SyncEntrySkipped => 'An entry was left out of a content synchronization.',
             self::SyncHistoryDiverged => 'A sync consumer read changes this server no longer has and is sent a full refresh.',
