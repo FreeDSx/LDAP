@@ -18,19 +18,23 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\FiberPdoConnectio
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionPool;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\WorkerPdoFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
+use FreeDSx\Ldap\Server\Initialization\Requirement\QueryWorkerRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 
 /**
- * Storage reached from a task for each client (a query blocks all of them unless it pauses).
+ * Storage reached from a task for each client (a query blocks all of them unless it pauses or runs in another process).
  *
  * @internal
  *
@@ -39,11 +43,15 @@ use PDO;
 class FiberStorageRuntime implements StorageRuntimeInterface
 {
     public function __construct(
+        private readonly WorkerLimits $limits,
         private readonly EventLoopTaskSpawner $tasks,
         private readonly ClockInterface $clock,
+        private readonly WorkerPdoFactory $workers,
+        private readonly PhpRuntime $php,
     ) {}
 
     public function readConnections(
+        PdoConfig $config,
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface {
@@ -53,7 +61,12 @@ class FiberStorageRuntime implements StorageRuntimeInterface
                 $open,
             ),
             new PdoConnectionPool(
-                $open,
+                $this->limits->areNeeded()
+                    ? $this->workers->opener(
+                        $config,
+                        $this->limits,
+                    )
+                    : $open,
                 $this->clock,
             ),
             $this->tasks,
@@ -61,7 +74,7 @@ class FiberStorageRuntime implements StorageRuntimeInterface
     }
 
     /**
-     * There is nothing to queue since no other task runs inside a write transaction.
+     * There is nothing to queue since one task at a time writes to SQLite, and MySQL takes several.
      */
     public function writerQueue(
         PdoConfig $config,
@@ -73,6 +86,11 @@ class FiberStorageRuntime implements StorageRuntimeInterface
 
     public function checks(ServerOptions $options): ConfigurationChecks
     {
-        return new ConfigurationChecks([new SeveralConnectionsStorageRequirement($options)]);
+        $requirements = [new SeveralConnectionsStorageRequirement($options)];
+        if ($this->limits->areNeeded()) {
+            $requirements[] = new QueryWorkerRequirement($this->php);
+        }
+
+        return new ConfigurationChecks($requirements);
     }
 }

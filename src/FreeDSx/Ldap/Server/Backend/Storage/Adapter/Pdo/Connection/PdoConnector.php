@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedExcept
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnusableSubstringIndexException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
 
@@ -35,10 +36,11 @@ readonly class PdoConnector
 {
     public function __construct(
         private PdoConfig $config,
-        private PdoSessionStatements $sessionStatements,
+        private ConnectionSettings $settings,
         private PdoSchemaStartup $schema,
         private PdoErrorFactory $errors,
         private SqliteHeapReading $heapReading,
+        private PhpRuntime $php,
     ) {}
 
     /**
@@ -138,30 +140,7 @@ readonly class PdoConnector
      */
     private function connect(): PDO
     {
-        $arguments = [
-            $this->config->getDsn(),
-            $this->config->getUsername(),
-            $this->config->getPassword(),
-            $this->config->getPdoOptions(),
-        ];
-        // PHP 8.5 deprecates what is special to a driver on any class but the driver's own.
-        $pdo = PHP_VERSION_ID < 80400
-            ? new PDO(...$arguments)
-            : PDO::connect(...$arguments);
-
-        // The storage depends on both, so neither is left to the configurable driver options.
-        $pdo->setAttribute(
-            PDO::ATTR_ERRMODE,
-            PDO::ERRMODE_EXCEPTION,
-        );
-        $pdo->setAttribute(
-            PDO::ATTR_DEFAULT_FETCH_MODE,
-            PDO::FETCH_ASSOC,
-        );
-
-        foreach ($this->sessionStatements->all() as $statement) {
-            $pdo->exec($statement);
-        }
+        $pdo = $this->settings->open($this->php);
         $this->applyHeapLimit($pdo);
 
         return $pdo;

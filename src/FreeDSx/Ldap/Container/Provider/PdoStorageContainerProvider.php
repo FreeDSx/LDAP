@@ -22,11 +22,11 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoTransactor;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
@@ -100,6 +100,7 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -150,7 +151,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             PdoSchema::class => $this->makeSchema(...),
             PdoSchemaStartup::class => $this->makeSchemaStartup(...),
             PdoConnector::class => $this->makeConnector(...),
-            PdoSessionStatements::class => fn(Container $container): PdoSessionStatements => new PdoSessionStatements(
+            ConnectionSettings::class => fn(Container $container): ConnectionSettings => ConnectionSettings::of(
                 $this->requirePdoConfig($container),
             ),
             SqliteHeapReading::class => static fn(): SqliteHeapReading => new SqliteHeapReading(),
@@ -381,10 +382,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         return new PdoConnector(
             $this->requirePdoConfig($container),
-            $container->get(PdoSessionStatements::class),
+            $container->get(ConnectionSettings::class),
             $container->get(PdoSchemaStartup::class),
             $container->get(PdoErrorFactory::class),
             $container->get(SqliteHeapReading::class),
+            $container->get(PhpRuntime::class),
         );
     }
 
@@ -408,6 +410,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
 
         return new RoutingPdoConnectionProvider(
             $container->get(StorageRuntimeInterface::class)->readConnections(
+                $this->requirePdoConfig($container),
                 $initial,
                 $open,
             ),

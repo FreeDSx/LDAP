@@ -104,14 +104,15 @@ readonly class SqliteError implements PdoErrorInterface
     }
 
     /**
-     * With no server to lose, a database file that can no longer be read or opened stands in for one.
+     * There is no server to lose, only the database file or a process that has it open.
      */
     public function isConnectionLost(): bool
     {
-        return $this->info->hasDriverCode(
-            self::ERROR_IO,
-            self::ERROR_CANT_OPEN,
-        );
+        return $this->info->isConnectionException()
+            || $this->info->hasDriverCode(
+                self::ERROR_IO,
+                self::ERROR_CANT_OPEN,
+            );
     }
 
     public function isStatementTooLarge(): bool

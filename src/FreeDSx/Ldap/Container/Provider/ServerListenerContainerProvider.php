@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\WorkerPdoFactory;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
@@ -75,6 +77,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
+use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
@@ -144,8 +147,9 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             LongLivedTasks::class => static fn(): LongLivedTasks => new LongLivedTasks(),
             ClockInterface::class => static fn(): ClockInterface => new SystemClock(),
             PhpRuntime::class => static fn(): PhpRuntime => new PhpRuntime(),
+            PhpIni::class => static fn(Container $c): PhpIni => new PhpIni($c->get(PhpRuntime::class)),
             SystemResources::class => static fn(Container $c): SystemResources => new SystemResources(
-                ini: new PhpIni($c->get(PhpRuntime::class)),
+                ini: $c->get(PhpIni::class),
             ),
             EventLoop::class => static fn(): EventLoop => EventLoop::create(),
             EventLoopTaskSpawner::class => $this->makeEventLoopTaskSpawner(...),
@@ -154,13 +158,21 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ConnectionCeiling::class => static fn(Container $c): ConnectionCeiling => new ConnectionCeiling(
                 $c->get(SocketRuntimeInterface::class)->watchableStreams(),
-                $c->get(PhpRuntime::class)->isWindows()
-                    ? ConnectionCeiling::SPARE_SOCKETS
-                    : ConnectionCeiling::SPARE_DESCRIPTORS,
+                $c->get(WorkerLimits::class)->total() + (
+                    $c->get(PhpRuntime::class)->isWindows()
+                        ? ConnectionCeiling::SPARE_SOCKETS
+                        : ConnectionCeiling::SPARE_DESCRIPTORS
+                ),
             ),
             RuntimeInterface::class => $this->makeRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
             StorageRuntimeInterface::class => $this->makeStorageRuntime(...),
+            ScriptStarter::class => static fn(Container $c): ScriptStarter => new ScriptStarter(
+                $c->get(SocketRuntimeInterface::class)->io(),
+                $c->get(PhpRuntime::class),
+                $c->get(PhpIni::class),
+            ),
+            WorkerPdoFactory::class => $this->makeWorkerPdoFactory(...),
             SleeperInterface::class => static fn(Container $c): SleeperInterface => $c->get(RuntimeInterface::class)
                 ->sleeper(),
             StartupTaskRunnerInterface::class => static fn(Container $c): StartupTaskRunnerInterface => $c
@@ -285,10 +297,24 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
             RunnerMode::Swoole => new SwooleStorageRuntime(),
             RunnerMode::Fiber => new FiberStorageRuntime(
+                $container->get(WorkerLimits::class),
                 $container->get(EventLoopTaskSpawner::class),
                 $container->get(ClockInterface::class),
+                $container->get(WorkerPdoFactory::class),
+                $container->get(PhpRuntime::class),
             ),
         };
+    }
+
+    private function makeWorkerPdoFactory(Container $container): WorkerPdoFactory
+    {
+        return new WorkerPdoFactory(
+            $container->get(EventLoop::class),
+            $container->get(EventLoopTaskSpawner::class),
+            $container->get(ClockInterface::class),
+            $container->get(ServerListenerOptionsInterface::class)->getRunnerConfig(),
+            $container->get(ScriptStarter::class),
+        );
     }
 
     private function makeServerRunner(Container $container): ServerRunnerInterface
@@ -449,10 +475,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         $runnerConfig = $container->get(ServerListenerOptionsInterface::class)->getRunnerConfig();
         $workers = $container->get(WorkerLimit::class)->workers();
+        $queryWorkers = $container->get(WorkerLimits::class);
 
         return new ServerMemory(
             resources: $container->get(SystemResources::class),
-            bytes: $runnerConfig->getMemoryLimit(),
+            bytes: $queryWorkers->memoryLeft($runnerConfig->getMemoryLimit()),
             processes: $workers > 1 ? $workers + 1 : 1,
             isProcessPerConnection: !$runnerConfig->sharesProcess(),
             fiberStackSize: $runnerConfig->getMode() === RunnerMode::Fiber

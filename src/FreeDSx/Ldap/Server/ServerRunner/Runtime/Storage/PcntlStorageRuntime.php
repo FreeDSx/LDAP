@@ -35,6 +35,7 @@ use PDO;
 class PcntlStorageRuntime implements StorageRuntimeInterface
 {
     public function readConnections(
+        PdoConfig $config,
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface {

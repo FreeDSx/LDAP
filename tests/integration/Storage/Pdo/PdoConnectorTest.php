@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnector;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSel
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -155,7 +156,7 @@ final class PdoConnectorTest extends TestCase
 
         return new PdoConnector(
             $this->config,
-            new PdoSessionStatements($this->config),
+            ConnectionSettings::of($this->config),
             new PdoSchemaStartup(
                 $this->schema(),
                 new SubstringIndexChooser(
@@ -170,6 +171,7 @@ final class PdoConnectorTest extends TestCase
             ),
             $errors,
             new SqliteHeapReading(),
+            new PhpRuntime(),
         );
     }
 

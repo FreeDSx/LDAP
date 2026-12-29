@@ -40,10 +40,12 @@ jobs:
             suite: integration-directory
             label: ' with MariaDB 11.8'
             exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
+          # Without PCNTL the plain suites already run on fibers.
           - operating-system: windows-latest
             php-versions: '8.3'
+            database: 'mysql:8.4'
             suite: integration
-            exclude-groups: --exclude-group runner-twin-fiber
+            exclude-groups: --exclude-group runner-twin-fiber --exclude-group runner-twin-fiber-mysql
           - operating-system: windows-latest
             php-versions: '8.4'
             suite: integration
@@ -56,7 +58,7 @@ jobs:
             suite: integration
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }} (${{ matrix.suite }})
     steps:
-      # Linux: the matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on other platforms.
+      # The matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on the legs without one.
       # Durability is traded for speed (memory-backed datadir, no binlog, no flush per commit) since the data is throwaway.
       - name: Start MySQL
         if: runner.os == 'Linux'
@@ -75,6 +77,24 @@ jobs:
               || status=$?
             echo "$status" > "$RUNNER_TEMP/mysql-start.status"
           ) > "$RUNNER_TEMP/mysql-start.log" 2>&1 &
+
+      # The Windows image ships MySQL without a database or a running server.
+      - name: Start MySQL (Windows)
+        if: runner.os == 'Windows' && matrix.database
+        shell: bash
+        run: |
+          directory="${RUNNER_TEMP//\\//}"
+          printf '%s\n' \
+            '[mysqld]' \
+            "datadir=$directory/mysql" \
+            'skip-log-bin' \
+            'innodb-flush-log-at-trx-commit=0' \
+            'innodb-doublewrite=0' \
+            > "$directory/my.ini"
+          mysqld --defaults-file="$directory/my.ini" --initialize-insecure --console
+          mysqld --install MySQL --defaults-file="$directory/my.ini"
+          net start MySQL
+          mysql -u root -e "ALTER USER root@localhost IDENTIFIED BY 'root'; CREATE DATABASE freedsx"
 
       - name: Checkout
         uses: actions/checkout@v3
@@ -111,7 +131,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: pdo_sqlite, sockets, gmp
+          extensions: pdo_sqlite, pdo_mysql, sockets, gmp
           coverage: none
           tools: composer:2.9
 
@@ -185,7 +205,7 @@ jobs:
 
       - name: Run Integration Tests
         env:
-          MYSQL_DSN: ${{ runner.os == 'Linux' && 'mysql:host=127.0.0.1;port=3306;dbname=freedsx' || '' }}
+          MYSQL_DSN: ${{ matrix.database && 'mysql:host=127.0.0.1;port=3306;dbname=freedsx' || '' }}
           MYSQL_USER: root
           MYSQL_PASSWORD: root
         run: composer run-script test-integration -- --testsuite ${{ matrix.suite }} ${{ matrix.exclude-groups }}

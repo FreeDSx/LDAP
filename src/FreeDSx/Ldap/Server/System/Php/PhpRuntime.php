@@ -17,7 +17,9 @@ use function defined;
 use function extension_loaded;
 use function function_exists;
 
+use const PHP_BINARY;
 use const PHP_OS_FAMILY;
+use const PHP_VERSION_ID;
 
 /**
  * What the running PHP provides.
@@ -52,5 +54,21 @@ class PhpRuntime
     public function receivesConsoleEvents(): bool
     {
         return defined('PHP_WINDOWS_EVENT_CTRL_C');
+    }
+
+    /**
+     * Whether PDO has a class for each driver, with the constants and methods special to it.
+     */
+    public function hasPdoDriverClasses(): bool
+    {
+        return PHP_VERSION_ID >= 80400;
+    }
+
+    /**
+     * The path of the PHP executable.
+     */
+    public function binary(): string
+    {
+        return PHP_BINARY;
     }
 }

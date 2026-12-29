@@ -107,6 +107,10 @@ Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);
 The one process gets the whole limit as its `memory_limit`. As on Swoole, it does not count what connections hold outside
 of PHP's own memory, such as the [stack](Configuration.md#setfiberstacksize) each connection runs on.
 
+With MySQL storage it gets three quarters. The [query workers](Configuration.md#setmaxqueryworkers) share the rest, with
+at least 64 MiB allowed for each. A worker uses about 12 MiB, and several times the size of an entry while it reads or
+writes a large one.
+
 ## PHP's memory_limit
 
 Each server process needs a `memory_limit` of at least 128M, and more with in-memory storage. A server refuses to start
@@ -144,9 +148,10 @@ adding tens of thousands of members to a group. Split the request, or set
 ## Open Files, Processes and Database Connections
 
 * PCNTL runs one process for each connection. Check `ulimit -u`, and the process limit of the container or service.
-* Swoole and Fiber need up to 3 open files for each connection with SQLite, 2 with MySQL. `ulimit -n` applies to each
-  worker, and connections are not always spread evenly between them.
+* Swoole and Fiber need up to 3 open files for each connection with SQLite. With MySQL, Swoole needs 2 and Fiber 1.
+  `ulimit -n` applies to each worker, and connections are not always spread evenly between them.
 * Before PHP 8.6, the Fiber runner serves only the connections among its first 1,024 open files, whatever `ulimit -n`
   allows. See [Connections on the Fiber runner](Configuration.md#connections-on-the-fiber-runner).
-* MySQL storage needs one database connection for each client, or on Fiber for each request in progress. MySQL allows 151
-  by default. Raise its `max_connections` above [setMaxConnections](Configuration.md#setmaxconnections).
+* MySQL storage needs one database connection for each client, or on Fiber for each
+  [query worker](Configuration.md#setmaxqueryworkers). MySQL allows 151 by default. Raise its `max_connections` above
+  [setMaxConnections](Configuration.md#setmaxconnections).

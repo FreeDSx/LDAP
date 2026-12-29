@@ -71,10 +71,12 @@ trait ConnectionLossTestsTrait
         ));
     }
 
+    abstract protected static function databaseDsn(): string;
+
     private function dropTheServersDatabaseConnections(): void
     {
         $pdo = new PDO(
-            (string) getenv('MYSQL_DSN'),
+            static::databaseDsn(),
             getenv('MYSQL_USER') ?: 'root',
             getenv('MYSQL_PASSWORD') ?: 'root',
             [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],

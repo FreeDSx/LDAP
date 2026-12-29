@@ -38,6 +38,7 @@ interface StorageRuntimeInterface
      * @param Closure(): PDO $open
      */
     public function readConnections(
+        PdoConfig $config,
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface;

@@ -66,6 +66,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryIndexShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
@@ -593,6 +594,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             LongLivedTasks::class => $this->makeLongLivedTasks(...),
             ListenerContributorInterface::class => $this->makeListenerContributor(...),
             DirectoryPreparationInterface::class => $this->makeDirectoryPreparation(...),
+            WorkerLimits::class => static fn(Container $c): WorkerLimits => WorkerLimits::of(
+                $c->get(ServerOptions::class)->getRunnerConfig(),
+                $c->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig(),
+            ),
         ];
     }
 
@@ -1410,6 +1415,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $this->makeServedAdvisories($container),
             ),
             $container->get(DirectorySettingsInterface::class),
+            $container->get(WorkerLimits::class),
         );
     }
 

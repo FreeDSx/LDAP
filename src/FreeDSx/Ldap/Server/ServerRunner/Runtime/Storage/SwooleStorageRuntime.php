@@ -37,6 +37,7 @@ use PDO;
 class SwooleStorageRuntime implements StorageRuntimeInterface
 {
     public function readConnections(
+        PdoConfig $config,
         PDO $initial,
         Closure $open,
     ): PdoConnectionProviderInterface {

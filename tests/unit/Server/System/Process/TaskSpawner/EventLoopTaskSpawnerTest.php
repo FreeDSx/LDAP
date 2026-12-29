@@ -99,6 +99,39 @@ final class EventLoopTaskSpawnerTest extends TestCase
         $this->subject->runLoop(static fn() => throw new RuntimeException('The server cannot start.'));
     }
 
+    public function test_what_runs_at_the_end_of_the_loop_waits_for_every_task(): void
+    {
+        $this->subject->onLoopEnd(fn() => $this->log->record('loop ended'));
+
+        $this->subject->runLoop(function (): void {
+            $this->subject->spawn(function (): void {
+                $this->loop->sleep(0.001);
+                $this->log->record('last task');
+            });
+        });
+
+        self::assertSame(
+            ['last task', 'loop ended'],
+            $this->log->entries,
+        );
+    }
+
+    public function test_what_runs_at_the_end_of_the_loop_runs_when_the_first_task_fails_too(): void
+    {
+        $this->subject->onLoopEnd(fn() => $this->log->record('loop ended'));
+
+        try {
+            $this->subject->runLoop(static fn() => throw new RuntimeException('The server cannot start.'));
+        } catch (RuntimeException) {
+            $this->log->record('failure seen');
+        }
+
+        self::assertSame(
+            ['loop ended', 'failure seen'],
+            $this->log->entries,
+        );
+    }
+
     public function test_what_runs_as_a_task_ends_belongs_to_that_task_only(): void
     {
         $this->subject->runLoop(function (): void {
