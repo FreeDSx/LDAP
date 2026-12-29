@@ -62,7 +62,8 @@ final readonly class OperationAuditor
         );
     }
 
-    public function recordAccessRuleChange(
+    public function recordRuleChange(
+        ServerEvent $event,
         string $rule,
         LdapMessageRequest $message,
         TokenInterface $token,
@@ -70,7 +71,7 @@ final readonly class OperationAuditor
         $request = $message->getRequest();
 
         $this->eventLogger->record(
-            ServerEvent::AccessRuleChanged,
+            $event,
             [
                 EventContext::RULE => $rule,
                 EventContext::OPERATION => OperationType::fromRequest($request)?->value,

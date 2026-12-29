@@ -117,9 +117,9 @@ final class ConfigContextWriteServerTest extends ServerTestCase
                 'cn=caps',
             ),
         ];
-        yield 'add beneath the search limits' => [
+        yield 'add beneath the password settings' => [
             Operations::add(Entry::fromArray(
-                'cn=extra,' . ConfigDn::Limits->value,
+                'cn=extra,' . ConfigDn::Password->value,
                 [
                     'objectClass' => ['applicationProcess'],
                     'cn' => ['extra'],

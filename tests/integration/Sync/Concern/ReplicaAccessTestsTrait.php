@@ -25,6 +25,7 @@ use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
@@ -43,6 +44,7 @@ use Tests\Support\FreeDSx\Ldap\LdapReplicaCommand;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\SyncOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -531,6 +533,36 @@ trait ReplicaAccessTestsTrait
         );
     }
 
+    public function test_a_search_limit_rule_stored_on_the_provider_caps_a_search_on_the_replica(): void
+    {
+        self::assertNotNull($this->waitForReplica(self::ADMITTED_ACCOUNT));
+        $before = $this->searchResultOnReplica();
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(LimitRuleFixture::entry(
+            'one entry',
+            [
+                RuleSubjectAttributes::IDENTITY => [],
+                RuleSubjectAttributes::USER => [self::POLICY_ACCOUNT],
+                LimitRuleFixture::SIZE => ['1'],
+            ],
+        )));
+        $isCapped = $this->pollUntil(
+            fn(): bool => $this->searchResultOnReplica() === ResultCode::SIZE_LIMIT_EXCEEDED,
+        );
+
+        $this->asProviderManager(
+            static fn(LdapClient $manager) => $manager->delete(LimitRuleFixture::dn('one entry')),
+        );
+
+        self::assertSame(
+            [ResultCode::SUCCESS, true, true],
+            [
+                $before,
+                $isCapped,
+                $this->pollUntil(fn(): bool => $this->searchResultOnReplica() === ResultCode::SUCCESS),
+            ],
+        );
+    }
+
     public function test_a_deny_the_replica_cannot_read_leaves_an_open_connection_unavailable(): void
     {
         $this->createServerProcess(
@@ -668,6 +700,20 @@ trait ReplicaAccessTestsTrait
         );
 
         return $client;
+    }
+
+    /**
+     * The result of a search for more than one entry on a new connection to the replica.
+     */
+    private function searchResultOnReplica(): int
+    {
+        return $this->resultCodeOf(static function (LdapClient $client): void {
+            $client->bind(
+                self::POLICY_ACCOUNT,
+                '12345',
+            );
+            $client->search(Operations::search(Filters::present('objectClass'))->base('dc=foo,dc=bar'));
+        });
     }
 
     /**

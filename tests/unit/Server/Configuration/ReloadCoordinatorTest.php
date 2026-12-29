@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -447,6 +448,7 @@ final class ReloadCoordinatorTest extends TestCase
             $storage,
             new ConfigSections([new LimitsSection()]),
             new StoredAccessRules($storage),
+            new StoredLimitRules($storage),
         ));
     }
 }

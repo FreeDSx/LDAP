@@ -30,6 +30,8 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 
 final class WriteOperationResultTest extends TestCase
 {
@@ -146,6 +148,37 @@ final class WriteOperationResultTest extends TestCase
                 'userPassword' => ['new-secret'],
             ],
         ))];
+    }
+
+    #[DataProvider('ruleProvider')]
+    public function test_a_change_to_a_rule_is_logged_with_the_event_of_its_kind(
+        Entry $rule,
+        ServerEvent $event,
+    ): void {
+        $this->record(new AddRequest($rule));
+
+        self::assertSame(
+            ['a rule, by name'],
+            $this->logger->valuesOf(
+                $event,
+                EventContext::RULE,
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{Entry, ServerEvent}>
+     */
+    public static function ruleProvider(): iterable
+    {
+        yield 'an access rule' => [
+            AccessRuleFixture::deny('a rule\2c by name'),
+            ServerEvent::AccessRuleChanged,
+        ];
+        yield 'a search limit rule' => [
+            LimitRuleFixture::entry('a rule\2c by name'),
+            ServerEvent::LimitRuleChanged,
+        ];
     }
 
     private function record(RequestInterface $request): void

@@ -14,11 +14,14 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config\Stored;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\SearchLimits;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
 use function sprintf;
 
 final class SearchLimitSettingsTest extends TestCase
@@ -96,5 +99,98 @@ final class SearchLimitSettingsTest extends TestCase
             ),
             $subject->toSearchLimits(),
         );
+    }
+
+    public function test_the_rules_are_held_in_the_order_they_are_evaluated(): void
+    {
+        $subject = new SearchLimitSettings(rules: [
+            self::rule(
+                'last',
+                order: 20,
+            ),
+            self::rule('second'),
+            self::rule('first'),
+        ]);
+
+        self::assertSame(
+            ['first', 'second', 'last'],
+            array_column(
+                $subject->getRules(),
+                'name',
+            ),
+        );
+    }
+
+    public function test_the_stored_rules_take_the_place_of_the_configured_ones_and_leave_the_caps(): void
+    {
+        $subject = new SearchLimitSettings(
+            maxSearchSize: 500,
+            rules: [self::rule('configured')],
+        );
+
+        $served = $subject->withRules(
+            self::rule(
+                'later',
+                order: 20,
+            )->toStored(),
+            self::rule('stored')->toStored(),
+        );
+
+        self::assertSame(
+            [
+                500,
+                ['stored', 'later'],
+                ['configured'],
+            ],
+            [
+                $served->getMaxSearchSize(),
+                array_column(
+                    $served->getRules(),
+                    'name',
+                ),
+                array_column(
+                    $subject->getRules(),
+                    'name',
+                ),
+            ],
+        );
+    }
+
+    public function test_two_rules_of_the_same_name_are_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('a name of its own');
+
+        new SearchLimitSettings(rules: [
+            self::rule('hr sync'),
+            self::rule('HR Sync'),
+        ]);
+    }
+
+    public function test_a_rule_that_cannot_be_used_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The search limit rule "for no one" cannot be used');
+
+        new SearchLimitSettings(rules: [
+            SearchLimitRule::for(
+                'for no one',
+                order: 10,
+                limits: new SearchLimits(maxSearchSize: 3),
+            ),
+        ]);
+    }
+
+    private static function rule(
+        string $name,
+        int $order = 10,
+    ): SearchLimitRule {
+        $rule = SearchLimitRule::for(
+            $name,
+            $order,
+            new SearchLimits(maxSearchSize: 3),
+        );
+
+        return $rule->to(RuleSubject::anyone());
     }
 }

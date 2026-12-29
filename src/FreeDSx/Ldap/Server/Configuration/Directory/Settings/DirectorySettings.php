@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -30,7 +31,8 @@ readonly class DirectorySettings implements DirectorySettingsInterface
     public function __construct(
         private ReadEntryInterface $storage,
         private ConfigSections $sections,
-        private StoredAccessRules $rules,
+        private StoredAccessRules $accessRules,
+        private StoredLimitRules $limitRules,
     ) {}
 
     public function servedOver(ServerOptions $options): ServedSettings
@@ -48,10 +50,13 @@ readonly class DirectorySettings implements DirectorySettingsInterface
             }
         }
 
-        $read = $this->rules->read();
-        (new NotAdoptedLog($options))->recordSkipped(...$read->skipped);
+        $accessRules = $this->accessRules->read();
+        (new NotAdoptedLog($options))->recordSkipped(...$accessRules->skipped);
 
-        return $served->with(access: $served->access->withRules(...$read->rules));
+        return $served->with(
+            searchLimits: $served->searchLimits->withRules(...$this->limitRules->read()),
+            access: $served->access->withRules(...$accessRules->rules),
+        );
     }
 
     public function ownsAny(): bool

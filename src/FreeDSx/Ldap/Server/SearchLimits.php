@@ -13,6 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+
+use function array_filter;
+use function sprintf;
+
 /**
  * Groups the server-side search limit caps. Null on any field leaves it unset, and zero means no limit.
  */
@@ -44,6 +49,47 @@ final readonly class SearchLimits
             maxLinkedValues: $this->maxLinkedValues ?? $default->maxLinkedValues,
             maxSearchVlvLookthrough: $this->maxSearchVlvLookthrough ?? $default->maxSearchVlvLookthrough,
         );
+    }
+
+    /**
+     * The caps by name, without any left unset.
+     *
+     * @internal
+     *
+     * @return array<string, int>
+     */
+    public function caps(): array
+    {
+        return array_filter(
+            [
+                'maxSearchSize' => $this->maxSearchSize,
+                'maxSearchTimeLimit' => $this->maxSearchTimeLimit,
+                'maxSearchPageSize' => $this->maxSearchPageSize,
+                'maxSearchLookthrough' => $this->maxSearchLookthrough,
+                'maxSearchPagedLookthrough' => $this->maxSearchPagedLookthrough,
+                'maxSearchVlvLookthrough' => $this->maxSearchVlvLookthrough,
+                'maxPagingSessions' => $this->maxPagingSessions,
+                'maxLinkedValues' => $this->maxLinkedValues,
+            ],
+            static fn(?int $cap): bool => $cap !== null,
+        );
+    }
+
+    /**
+     * @internal
+     *
+     * @throws InvalidArgumentException when a cap is negative
+     */
+    public function assertNotNegative(): void
+    {
+        foreach ($this->caps() as $name => $cap) {
+            if ($cap < 0) {
+                throw new InvalidArgumentException(sprintf(
+                    'The search limit "%s" cannot be negative.',
+                    $name,
+                ));
+            }
+        }
     }
 
     /**

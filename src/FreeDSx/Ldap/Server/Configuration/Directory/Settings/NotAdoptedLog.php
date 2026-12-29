@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
+use FreeDSx\Ldap\Exception\UnreadableRuleException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -56,7 +56,19 @@ readonly class NotAdoptedLog
         );
     }
 
-    public function recordSkipped(UnreadableAccessRuleException ...$rules): void
+    /**
+     * Records the rule that keeps every rule of its kind from being adopted.
+     */
+    public function recordUnreadable(UnreadableRuleException $rule): void
+    {
+        $this->record(
+            $rule->dn,
+            SharedConfigNotAdoptedReason::Invalid,
+            $rule,
+        );
+    }
+
+    public function recordSkipped(UnreadableRuleException ...$rules): void
     {
         foreach ($rules as $rule) {
             $this->record(

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Operation;
 
 use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -22,7 +23,9 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\AccessControl\OperationTargetDn;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleEntry;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
@@ -78,7 +81,7 @@ final readonly class WriteOperationResult implements AuditableResult
             $auditor,
             $token,
         );
-        $this->recordAccessRuleChange(
+        $this->recordRuleChange(
             $auditor,
             $token,
         );
@@ -114,20 +117,34 @@ final readonly class WriteOperationResult implements AuditableResult
         return false;
     }
 
-    private function recordAccessRuleChange(
+    private function recordRuleChange(
         OperationAuditor $auditor,
         TokenInterface $token,
     ): void {
         $target = OperationTargetDn::of($this->message->getRequest());
-
-        if ($target === null || !AccessRuleEntry::isRule($target)) {
+        if ($target === null) {
             return;
         }
 
-        $auditor->recordAccessRuleChange(
+        $event = self::ruleChangeAt($target);
+        if ($event === null) {
+            return;
+        }
+
+        $auditor->recordRuleChange(
+            $event,
             Rdn::unescape($target->getRdn()->getValue()),
             $this->message,
             $token,
         );
+    }
+
+    private static function ruleChangeAt(Dn $target): ?ServerEvent
+    {
+        return match (true) {
+            AccessRuleEntry::isRule($target) => ServerEvent::AccessRuleChanged,
+            LimitRuleEntry::isRule($target) => ServerEvent::LimitRuleChanged,
+            default => null,
+        };
     }
 }

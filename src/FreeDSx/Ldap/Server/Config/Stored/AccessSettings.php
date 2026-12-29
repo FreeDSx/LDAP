@@ -16,12 +16,10 @@ namespace FreeDSx\Ldap\Server\Config\Stored;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
 
 use function array_map;
-use function array_unique;
-use function count;
 use function usort;
 
 /**
@@ -58,7 +56,13 @@ final class AccessSettings
             static fn(AccessRule $rule): StoredAccessRule => $rule->toStored(),
             $rules,
         ));
-        self::assertNamedApart(...$this->rules);
+        RuleName::assertDistinct(
+            ConfigDn::Access,
+            ...array_map(
+                static fn(StoredAccessRule $rule): string => $rule->name,
+                $this->rules,
+            ),
+        );
     }
 
     /**
@@ -113,21 +117,6 @@ final class AccessSettings
         );
 
         return $rules;
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    private static function assertNamedApart(StoredAccessRule ...$rules): void
-    {
-        $names = array_map(
-            static fn(StoredAccessRule $rule): string => AccessRuleEntry::dnOf($rule)->normalize()->toString(),
-            $rules,
-        );
-
-        if (count(array_unique($names)) !== count($names)) {
-            throw new InvalidArgumentException('Each access rule must have a name of its own.');
-        }
     }
 
     /**

@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
 use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -123,19 +121,20 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
                 $input,
                 'max-paging-sessions',
             ),
-        ));
-
-        $options->setSearchLimitRules((new SearchLimitRules())->withRules(
-            ...$this->lookthroughRule(
-                $input,
-                'administrators-lookthrough',
-                Subject::administrators(),
-            ),
-            ...$this->lookthroughRule(
-                $input,
-                'authenticated-lookthrough',
-                Subject::authenticated(),
-            ),
+            rules: [
+                ...$this->lookthroughRule(
+                    $input,
+                    'administrators-lookthrough',
+                    order: 10,
+                    subject: RuleSubject::administrators(),
+                ),
+                ...$this->lookthroughRule(
+                    $input,
+                    'authenticated-lookthrough',
+                    order: 20,
+                    subject: RuleSubject::authenticated(),
+                ),
+            ],
         ));
     }
 
@@ -145,7 +144,8 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
     private function lookthroughRule(
         InputInterface $input,
         string $option,
-        SubjectMatcherInterface $subject,
+        int $order,
+        RuleSubject $subject,
     ): array {
         $lookthrough = $this->getCountOption(
             $input,
@@ -156,9 +156,12 @@ final class SearchLimitOptionGroup implements ServerOptionGroupInterface
             return [];
         }
 
-        return [SearchLimitRule::for(
-            $subject,
+        $rule = SearchLimitRule::for(
+            $option,
+            $order,
             new SearchLimits(maxSearchLookthrough: $lookthrough),
-        )];
+        );
+
+        return [$rule->to($subject)];
     }
 }

@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
@@ -35,6 +36,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Middleware\StubMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Middleware\ThrowingMiddlewareHandler;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\RecordingReloadRequester;
 
 final class ConfigChangeReloadMiddlewareTest extends TestCase
@@ -47,7 +49,10 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
     {
         $this->reloads = new RecordingReloadRequester();
         $this->subject = new ConfigChangeReloadMiddleware(
-            new ConfigSections([new LimitsSection()]),
+            new ConfigSections([
+                new LimitsSection(),
+                new AccessSection(),
+            ]),
             $this->reloads,
         );
     }
@@ -81,6 +86,7 @@ final class ConfigChangeReloadMiddlewareTest extends TestCase
             ),
         )];
         yield 'a delete of an access rule' => [Operations::delete(AccessRuleFixture::dn('a rule'))];
+        yield 'an add of a search limit rule' => [Operations::add(LimitRuleFixture::entry('a rule'))];
     }
 
     public function test_a_stored_setting_change_whose_answer_fails_to_write_still_reloads_the_server(): void

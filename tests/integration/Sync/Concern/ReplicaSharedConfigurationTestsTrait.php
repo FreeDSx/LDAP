@@ -33,6 +33,7 @@ use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationResumeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnadoptableSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnreadableAccessRuleScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnreadableLimitRuleScenario;
 
 /**
  * The shared configuration a replica syncs from its provider, and what it serves from it.
@@ -369,6 +370,7 @@ trait ReplicaSharedConfigurationTestsTrait
     {
         yield 'a section holding a value it does not accept' => [UnadoptableSharedConfigurationScenario::class];
         yield 'an access rule denying a right it does not know' => [UnreadableAccessRuleScenario::class];
+        yield 'a search limit rule holding a limit it does not know' => [UnreadableLimitRuleScenario::class];
     }
 
     public function test_a_replica_restarted_after_a_cut_off_refresh_is_unavailable_until_one_completes(): void

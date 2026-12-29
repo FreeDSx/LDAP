@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettings;
@@ -32,6 +33,7 @@ use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -50,6 +52,7 @@ final class DirectorySettingsTest extends TestCase
             $this->storage,
             new ConfigSections([new LimitsSection()]),
             new StoredAccessRules($this->storage),
+            new StoredLimitRules($this->storage),
         );
     }
 
@@ -100,6 +103,7 @@ final class DirectorySettingsTest extends TestCase
                     $this->storage,
                     new ConfigSections(),
                     new StoredAccessRules($this->storage),
+                    new StoredLimitRules($this->storage),
                 ))->ownsAny(),
             ],
         );
@@ -169,6 +173,43 @@ final class DirectorySettingsTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage(AccessRuleFixture::dn('from a later version'));
+
+        $this->subject->servedOver(TestServerOptions::defaults());
+    }
+
+    public function test_the_stored_search_limit_rules_are_served_with_the_stored_limits(): void
+    {
+        $this->storeMaxSearchSize('4');
+        $this->storage->store(EntryFixture::withUuid(LimitRuleFixture::entry('hr sync')));
+
+        $limits = $this->subject
+            ->servedOver(TestServerOptions::defaults())
+            ->searchLimits;
+
+        self::assertSame(
+            [
+                4,
+                ['hr sync'],
+            ],
+            [
+                $limits->getMaxSearchSize(),
+                array_column(
+                    $limits->getRules(),
+                    'name',
+                ),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_search_limit_rule_is_refused(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(LimitRuleFixture::entry(
+            'from a later version',
+            [LimitRuleFixture::SIZE => ['some']],
+        )));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(LimitRuleFixture::dn('from a later version'));
 
         $this->subject->servedOver(TestServerOptions::defaults());
     }

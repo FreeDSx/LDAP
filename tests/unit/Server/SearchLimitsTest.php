@@ -13,12 +13,35 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\SearchLimits;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class SearchLimitsTest extends TestCase
 {
+    public function test_only_the_caps_that_are_set_are_listed(): void
+    {
+        self::assertSame(
+            [
+                'maxSearchSize' => 0,
+                'maxLinkedValues' => 500,
+            ],
+            (new SearchLimits(
+                maxSearchSize: 0,
+                maxLinkedValues: 500,
+            ))->caps(),
+        );
+    }
+
+    public function test_a_negative_cap_is_refused_by_its_name(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The search limit "maxLinkedValues" cannot be negative.');
+
+        (new SearchLimits(maxLinkedValues: -1))->assertNotNegative();
+    }
+
     public function test_effective_paged_lookthrough_uses_the_paged_value_when_set(): void
     {
         $limits = new SearchLimits(

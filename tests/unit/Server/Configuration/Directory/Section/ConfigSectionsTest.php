@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Section;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
@@ -35,11 +36,14 @@ final class ConfigSectionsTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ConfigSections([new LimitsSection()]);
+        $this->subject = new ConfigSections([
+            new LimitsSection(),
+            new AccessSection(),
+        ]);
     }
 
     #[DataProvider('dnProvider')]
-    public function test_only_a_section_or_an_access_rule_holds_settings(
+    public function test_only_a_section_or_a_rule_beneath_one_holds_settings(
         string $dn,
         bool $holdsSettings,
     ): void {
@@ -62,9 +66,9 @@ final class ConfigSectionsTest extends TestCase
             'cn=a rule,' . ConfigDn::Access->value,
             true,
         ];
-        yield 'an entry beneath another section' => [
-            'cn=extra,' . ConfigDn::Limits->value,
-            false,
+        yield 'a search limit rule' => [
+            'cn=a rule,' . ConfigDn::Limits->value,
+            true,
         ];
         yield 'a node' => [
             'cn=edge1,' . ConfigDn::Nodes->value,

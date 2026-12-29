@@ -15,12 +15,14 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\UnreadableAccessRuleException;
+use FreeDSx\Ldap\Exception\UnreadableRuleException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\ReadAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
@@ -40,7 +42,8 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         private ReadEntryInterface $storage,
         private ConfigSections $sections,
         private SharedSyncState $sync,
-        private StoredAccessRules $rules,
+        private StoredAccessRules $accessRules,
+        private StoredLimitRules $limitRules,
     ) {}
 
     /**
@@ -103,28 +106,31 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
             );
         }
 
-        $read = $this->adoptableRules($log);
+        $accessRules = $this->adoptableAccessRules($log);
 
-        if ($read === null) {
+        if ($accessRules === null) {
             $unadopted[] = ConfigDn::Access->dn();
         }
 
+        $limitRules = $this->adoptableLimitRules($log);
+
+        if ($limitRules === null) {
+            $unadopted[] = ConfigDn::Limits->dn();
+        }
+
         return $served->with(
-            access: $served->access->withRules(...$read->rules ?? []),
+            searchLimits: $served->searchLimits->withRules(...$limitRules ?? []),
+            access: $served->access->withRules(...$accessRules->rules ?? []),
             adoption: new SharedConfigAdoption($unadopted),
         );
     }
 
-    private function adoptableRules(NotAdoptedLog $log): ?ReadAccessRules
+    private function adoptableAccessRules(NotAdoptedLog $log): ?ReadAccessRules
     {
         try {
-            $read = $this->rules->read();
-        } catch (UnreadableAccessRuleException $e) {
-            $log->record(
-                $e->dn,
-                SharedConfigNotAdoptedReason::Invalid,
-                $e,
-            );
+            $read = $this->accessRules->read();
+        } catch (UnreadableRuleException $e) {
+            $log->recordUnreadable($e);
 
             return null;
         }
@@ -132,6 +138,20 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         $log->recordSkipped(...$read->skipped);
 
         return $read;
+    }
+
+    /**
+     * @return list<StoredSearchLimitRule>|null
+     */
+    private function adoptableLimitRules(NotAdoptedLog $log): ?array
+    {
+        try {
+            return $this->limitRules->read();
+        } catch (UnreadableRuleException $e) {
+            $log->recordUnreadable($e);
+
+            return null;
+        }
     }
 
     /**

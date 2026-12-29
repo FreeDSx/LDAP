@@ -17,10 +17,13 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
@@ -30,11 +33,13 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
+use FreeDSx\Ldap\Server\SearchLimits;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -140,6 +145,62 @@ final class ReplicaDirectorySettingsTest extends TestCase
             [
                 $served->access->getRules(),
                 $served->adoption?->isComplete(),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
+    public function test_the_providers_search_limit_rules_are_adopted_in_place_of_its_own(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(LimitRuleFixture::entry('hr sync')));
+
+        $served = $this->subject->servedOver($this->optionsLiftingTheSizeLimit());
+
+        self::assertSame(
+            [
+                ['hr sync'],
+                true,
+            ],
+            [
+                array_column(
+                    $served->searchLimits->getRules(),
+                    'name',
+                ),
+                $served->adoption?->isComplete(),
+            ],
+        );
+    }
+
+    public function test_an_unreadable_search_limit_rule_is_logged_and_leaves_the_limits_not_adopted(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(LimitRuleFixture::entry(
+            'from a later version',
+            [LimitRuleFixture::SIZE => ['some']],
+        )));
+
+        $served = $this->subject->servedOver($this->optionsLiftingTheSizeLimit());
+
+        self::assertSame(
+            [
+                [],
+                [ConfigDn::Limits->value],
+                [LimitRuleFixture::dn('from a later version')],
+                [SharedConfigNotAdoptedReason::Invalid->value],
+            ],
+            [
+                $served->searchLimits->getRules(),
+                self::unadoptedOf($served),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::DN,
+                ),
                 $this->logger->valuesOf(
                     ServerEvent::SharedConfigNotAdopted,
                     EventContext::REASON,
@@ -306,12 +367,27 @@ final class ReplicaDirectorySettingsTest extends TestCase
             new ConfigSections(array_values($sections)),
             $this->sync,
             new StoredAccessRules($this->storage),
+            new StoredLimitRules($this->storage),
         );
     }
 
     private function options(): ServerOptions
     {
         return TestServerOptions::defaults()->setLogger($this->logger);
+    }
+
+    private function optionsLiftingTheSizeLimit(): ServerOptions
+    {
+        $options = $this->options();
+        $options->getInitialSettings()->setSearchLimits(new SearchLimitSettings(rules: [
+            SearchLimitRule::for(
+                'configured',
+                order: 10,
+                limits: new SearchLimits(maxSearchSize: 0),
+            )->to(RuleSubject::anyone()),
+        ]));
+
+        return $options;
     }
 
     /**

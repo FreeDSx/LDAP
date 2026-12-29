@@ -61,7 +61,6 @@ LDAP Server Configuration
     * [SearchLimitSettings:maxSearchVlvLookthrough](#maxsearchvlvlookthrough)
     * [SearchLimitSettings:maxPagingSessions](#maxpagingsessions)
     * [SearchLimitSettings:maxLinkedValues](#maxlinkedvalues)
-    * [ServerOptions:setSearchLimitRules](#setsearchlimitrules)
 * [Entry Limits](#entry-limits)
     * [EntryLimitSettings:maxAttributeValues](#maxattributevalues)
     * [EntryLimitSettings:maxValueBytes](#maxvaluebytes)
@@ -69,6 +68,7 @@ LDAP Server Configuration
 * [Directory Stored Configuration](#directory-stored-configuration)
     * [Initial Settings](#initial-settings)
     * [Stored Search Limits](#stored-search-limits)
+    * [Stored Search Limit Rules](#stored-search-limit-rules)
     * [Stored Entry Limits](#stored-entry-limits)
     * [Stored Access Settings](#stored-access-settings)
     * [Stored Access Rules](#stored-access-rules)
@@ -1196,58 +1196,10 @@ How many values of a linked attribute, such as `member`, a read returns. Set `0`
 cut short comes back under a ranged name such as `member;range=0-1499` (see
 [Linked Attributes](Schema.md#linked-attributes)).
 
-A search limit rule can set it per identity. The Pre-Read and Post-Read controls follow this server-wide value alone.
+A [search limit rule](#stored-search-limit-rules) can set it per identity. The Pre-Read and Post-Read controls follow
+this server-wide value alone.
 
 **Default**: `(null)` (a bound of 1500 values)
-
-------------------
-#### setSearchLimitRules
-
-Per-identity search limits: an ordered list of `(subject, limits)` rules, evaluated first-match-wins. The first rule whose
-subject matches the bound identity supplies that request's limits; identities matching no rule get the global limits above.
-A rule for a group that cannot be read is skipped.
-
-A rule overrides only the limits it names. Anything it leaves unset keeps the global value. Naming a limit as `0` is an
-explicit "no limit" for that identity, which is how a rule lifts a global cap rather than inheriting it. The paged and
-VLV lookthroughs are the exception, where `0` means the regular lookthrough applies.
-
-A rule's `maxSearchLookthrough` does not cap paged searches, or the VLV lists storage counts, when a global paged or VLV
-lookthrough is set. Name `maxSearchPagedLookthrough` and `maxSearchVlvLookthrough` in the rule to cap those too. A VLV
-list the server walks stays under the stricter of the two.
-
-A content synchronization's full refresh ignores a rule's lookthrough and time limits, as it does the global ones (see
-[Replication](Replication.md#search-limits)).
-
-```php
-use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRule;
-use FreeDSx\Ldap\Server\SearchLimit\SearchLimitRules;
-use FreeDSx\Ldap\Server\SearchLimits;
-
-$rules = new SearchLimitRules([
-    SearchLimitRule::for(
-        Subject::anonymous(),
-        new SearchLimits(
-            maxSearchSize: 100,
-            maxSearchLookthrough: 1000,
-        ),
-    ),
-    SearchLimitRule::for(
-        Subject::authenticated(),
-        new SearchLimits(
-            maxSearchSize: 1000,
-            maxSearchLookthrough: 20000,
-        ),
-    ),
-]);
-
-$options->setSearchLimitRules($rules);
-```
-
-A rule can also be for one entry with `Subject::dn()`, the entries of a subtree with `Subject::dnSubtree()`, or the
-members of a group with `Subject::group()`.
-
-**Default**: none (all identities use the global limits)
 
 ## Entry Limits
 
@@ -1304,6 +1256,7 @@ The server owns two trees, which only the manager can read or change.
 
 - These settings, which can be modified but not added or deleted
 - The [access rules](#stored-access-rules)
+- The [search limit rules](#stored-search-limit-rules)
 - The [registered nodes](#registered-nodes)
 - The [password policies](Password-Policy.md#in-the-directory)
 
@@ -1347,7 +1300,7 @@ $options = new ServerOptions(
 | `setAccess`          | `AccessSettings`, the [administrators](#stored-access-settings) and [access rules](#stored-access-rules) | none |
 | `setAuth`            | `AuthSettings`, the [auth settings](#stored-auth-settings)                               | the default of each value  |
 | `setPasswords`       | `PasswordSettings`, the [password settings](#stored-password-settings)                   | the default of each value  |
-| `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits)                        | the default of each value  |
+| `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits) and their [rules](#stored-search-limit-rules) | the default of each value, no rules |
 | `setEntryLimits`     | `EntryLimitSettings`, the [entry limits](#stored-entry-limits)                           | the default of each value  |
 | `setReplication`     | `ReplicationSettings`, the [replication settings](#stored-replication-settings)          | the default of each value  |
 
@@ -1360,7 +1313,6 @@ the password policy, which always comes from the provider. Only its manager pass
 ### Stored Search Limits
 
 The server-wide [search limits](#search-limits) are stored in `cn=limits,cn=shared`, one attribute per cap.
-The per-identity rules from [setSearchLimitRules](#setsearchlimitrules) stay in PHP.
 
 ```ldif
 dn: cn=limits,cn=shared
@@ -1383,6 +1335,62 @@ A value that is not an integer is refused with `invalidAttributeSyntax`, and a n
 | `freeDSxLimitVlvLookthrough`   | [maxSearchVlvLookthrough](#maxsearchvlvlookthrough)     |
 | `freeDSxLimitPagingSessions`   | [maxPagingSessions](#maxpagingsessions)                 |
 | `freeDSxLimitLinkedValues`     | [maxLinkedValues](#maxlinkedvalues)                     |
+
+### Stored Search Limit Rules
+
+A rule gives some identities search limits of their own. Each is an entry beneath `cn=limits,cn=shared`, named by its
+`cn`. Only the manager can read or change them.
+
+```ldif
+dn: cn=hr sync,cn=limits,cn=shared
+objectClass: freeDSxLimitRule
+cn: hr sync
+description: The nightly HR job reads everyone
+freeDSxRuleOrder: 100
+freeDSxSubjectUser: cn=hr-sync,ou=services,dc=example,dc=com
+freeDSxLimitSize: 0
+freeDSxLimitLookthrough: 0
+```
+
+A rule holds at least one of the [search limit attributes](#stored-search-limits). Its order and who it is for are set
+as in an [access rule](#stored-access-rules), with `freeDSxRuleOrder` and the attributes starting with `freeDSxSubject`.
+It can't be for `self`.
+
+- Only the first rule that matches applies, the lowest order first. A rule for a group that can't be read is skipped.
+- A limit the rule leaves out keeps the server-wide value.
+- A limit of `0` lifts the server-wide one. For the paged and VLV lookthroughs, `0` means the regular lookthrough
+  applies.
+- When the server has a paged or VLV lookthrough, set `freeDSxLimitPagedLookthrough` or `freeDSxLimitVlvLookthrough` in
+  the rule too. Its `freeDSxLimitLookthrough` does not replace them.
+
+A rule the server can't use is refused with `constraintViolation`, and a rule can't be renamed. A change applies to new
+connections, and is logged as `server.config.limit_rule_changed`.
+
+The [initial settings](#initial-settings) can give the first rules. They are stored on a start that finds no rules in the
+directory, once:
+
+```php
+use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
+use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
+use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
+use FreeDSx\Ldap\Server\SearchLimits;
+
+$hrSync = SearchLimitRule::for(
+    'hr sync',
+    order: 100,
+    limits: new SearchLimits(
+        maxSearchSize: 0,
+        maxSearchLookthrough: 0,
+    ),
+)->to(RuleSubject::user('cn=hr-sync,ou=services,dc=example,dc=com'));
+
+$initialSettings->setSearchLimits(new SearchLimitSettings(
+    maxSearchSize: 500,
+    rules: [$hrSync],
+));
+```
+
+`toEntry()` gives a rule as the entry to add to a running server.
 
 ### Stored Entry Limits
 

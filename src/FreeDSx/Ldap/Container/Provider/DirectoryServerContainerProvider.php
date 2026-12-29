@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
 use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\OfflineWrites;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
@@ -27,6 +28,7 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Check\AllowedAttributesCheck;
 use FreeDSx\Ldap\Schema\Validation\Check\AttributeSyntaxCheck;
@@ -209,6 +211,10 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterf
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorGroupMembers;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleKind;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
@@ -239,6 +245,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleKindInterface;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -336,6 +343,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             StoredAccessRules::class => static fn(Container $c): StoredAccessRules => new StoredAccessRules(
                 $c->get(ListEntryInterface::class),
             ),
+            StoredLimitRules::class => static fn(Container $c): StoredLimitRules => new StoredLimitRules(
+                $c->get(ListEntryInterface::class),
+            ),
             AccessControlReloader::class => static fn(Container $c): AccessControlReloader => new AccessControlReloader(
                 $c->get(ReloadableAccessControl::class),
                 $c->get(AccessPolicyFactory::class),
@@ -376,13 +386,12 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SharedEntryRules::class => static fn(Container $c): SharedEntryRules => new SharedEntryRules(
                 new NodeRegistrations($c->get(ServerOptions::class)->getReplicationConfig()->getId()),
                 accessRules: $c->get(AccessRuleRegistrations::class),
+                limitRules: $c->get(LimitRuleRegistrations::class),
             ),
             AccessRuleRegistrations::class => static fn(Container $c): AccessRuleRegistrations
-                => new AccessRuleRegistrations(
-                    $c->get(ServerOptions::class)->getSchemaValidationMode() === SchemaValidationMode::Strict
-                        ? $c->get(ServerOptions::class)->getSchema()
-                        : null,
-                ),
+                => new AccessRuleRegistrations(self::enforcedSchema($c->get(ServerOptions::class))),
+            LimitRuleRegistrations::class => static fn(Container $c): LimitRuleRegistrations
+                => new LimitRuleRegistrations(self::enforcedSchema($c->get(ServerOptions::class))),
             SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
@@ -463,6 +472,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ReadEntryInterface::class),
                 $c->get(ConfigSections::class),
                 $c->get(StoredAccessRules::class),
+                $c->get(StoredLimitRules::class),
             ),
             DirectorySettingsInterface::class => $this->makeDirectorySettings(...),
             // A container built to serve is given the stored settings instead.
@@ -1045,21 +1055,64 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
+    private static function enforcedSchema(ServerOptions $options): ?Schema
+    {
+        return $options->getSchemaValidationMode() === SchemaValidationMode::Strict
+            ? $options->getSchema()
+            : null;
+    }
+
     private function makeAccessRuleInitializer(Container $container): RuleInitializer
     {
-        $options = $container->get(ServerOptions::class);
-
-        return new RuleInitializer(
-            $container->get(ConfigEntryWriter::class),
-            $container->get(ReadEntryInterface::class),
+        return $this->makeRuleInitializer(
+            $container,
             new AccessRuleKind(
                 $container->get(StoredAccessRules::class),
                 $container->get(AccessRuleRegistrations::class),
             ),
             array_map(
                 AccessRuleEntry::build(...),
-                $options->getInitialSettings()->getAccess()->getRules(),
+                $container->get(ServerOptions::class)
+                    ->getInitialSettings()
+                    ->getAccess()
+                    ->getRules(),
             ),
+        );
+    }
+
+    private function makeLimitRuleInitializer(Container $container): RuleInitializer
+    {
+        return $this->makeRuleInitializer(
+            $container,
+            new LimitRuleKind(
+                $container->get(StoredLimitRules::class),
+                $container->get(LimitRuleRegistrations::class),
+            ),
+            array_map(
+                LimitRuleEntry::build(...),
+                $container->get(ServerOptions::class)
+                    ->getInitialSettings()
+                    ->getSearchLimits()
+                    ->getRules(),
+            ),
+        );
+    }
+
+    /**
+     * @param list<Entry> $configured
+     */
+    private function makeRuleInitializer(
+        Container $container,
+        RuleKindInterface $kind,
+        array $configured,
+    ): RuleInitializer {
+        $options = $container->get(ServerOptions::class);
+
+        return new RuleInitializer(
+            $container->get(ConfigEntryWriter::class),
+            $container->get(ReadEntryInterface::class),
+            $kind,
+            $configured,
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
@@ -1138,6 +1191,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ConfigSections::class),
             $container->get(SharedSyncState::class),
             $container->get(StoredAccessRules::class),
+            $container->get(StoredLimitRules::class),
         );
     }
 
@@ -1495,7 +1549,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 // A replica only ever gets its rules from the provider.
                 ...($options->getReplicationConfig()->isConsumer()
                     ? []
-                    : [$this->makeAccessRuleInitializer($container)]),
+                    : [
+                        $this->makeAccessRuleInitializer($container),
+                        $this->makeLimitRuleInitializer($container),
+                    ]),
                 $container->get(OwnNodeInitializer::class),
             ],
             [new CompleteSharedConfigRequirement($container->get(ServedSettings::class)->adoption)],
