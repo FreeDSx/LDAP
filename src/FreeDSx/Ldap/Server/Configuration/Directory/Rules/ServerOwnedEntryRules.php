@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Rules;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateMappingGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
@@ -34,6 +35,7 @@ readonly class ServerOwnedEntryRules
         private SharedEntryRules $shared,
         private SharedPolicyGuard $policies,
         private NodeBindMechanismGuard $nodeMechanisms,
+        private CertificateMappingGuard $certificateMappings,
     ) {}
 
     /**
@@ -60,6 +62,7 @@ readonly class ServerOwnedEntryRules
         $this->seeded->assertValid($updated);
         $this->shared->assertValid($updated);
         $this->policies->assertNamesStored($updated);
+        $this->certificateMappings->assertUsable($updated);
         $this->nodeMechanisms->assertKeepsUsed(
             $updated,
             $mechanismsBefore,

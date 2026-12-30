@@ -92,6 +92,7 @@ LDAP Server Configuration
 * [SASL Options](#sasl-options)
     * [AuthSettings:saslMechanisms](#saslmechanisms)
     * [AuthSettings:requireCertificateFingerprint](#requirecertificatefingerprint)
+    * [AuthSettings:certificateMapping](#certificatemapping)
     * [ServerOptions:setExternalCredentialMapper](#setexternalcredentialmapper)
 
 The LDAP server is configured through a `ServerOptions` object. The configuration object is passed to the server
@@ -1562,6 +1563,7 @@ freeDSxAuthAllowAnonymous: TRUE
 | `freeDSxAuthFingerprintRequired` | [requireCertificateFingerprint](#requirecertificatefingerprint) |
 | `freeDSxAuthConfidentiality`     | [requireConfidentiality](#requireconfidentiality)               |
 | `freeDSxAuthSaslMechanism`       | [saslMechanisms](#saslmechanisms)                               |
+| `freeDSxAuthCertificateMapping`  | [certificateMapping](#certificatemapping)                       |
 
 The first three hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
 `allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
@@ -1908,8 +1910,8 @@ on your backend. See [Authentication](General-Usage.md#authentication) for detai
 > [!NOTE]
 > The `EXTERNAL` mechanism authenticates from the verified TLS client certificate rather than `getSaslIdentity()`.
 > It is only offered when [setClientCertificates](#setclientcertificates) is `Optional` or `Required`, and the bind is
-> rejected on a connection without TLS or a certificate. By default, the certificate subject DN is resolved via the identity
-> resolver chain. You can customize the mapping with [setExternalCredentialMapper](#setexternalcredentialmapper).
+> rejected on a connection without TLS or a certificate. By default, the certificate subject is the DN of the entry it logs
+> in to. [certificateMapping](#certificatemapping) finds the entry by another name in the certificate.
 
 See [SASL Authentication](General-Usage.md#sasl-authentication) for full usage details.
 
@@ -1947,31 +1949,70 @@ An entry can hold several. To replace a certificate, add the new fingerprint fir
 **Default**: `true`
 
 ------------------
+#### certificateMapping
+
+Which name in a client certificate is matched to which attribute to find the entry it logs in to. For example, this
+logs a certificate in to the entry whose `mail` is the email address in the certificate:
+
+```ldif
+dn: cn=auth,cn=shared
+changetype: modify
+replace: freeDSxAuthCertificateMapping
+freeDSxAuthCertificateMapping: email=mail
+-
+```
+
+| Name                | What it is in the certificate                  |
+|---------------------|------------------------------------------------|
+| `commonName`        | The `CN` of the subject                        |
+| `userId`            | The `UID` of the subject                       |
+| `email`             | An email address in the alternative names      |
+| `userPrincipalName` | A user principal name in the alternative names |
+| `dnsName`           | A DNS name in the alternative names            |
+
+- When no entry matches, the certificate is refused.
+- When several match, it logs in to the one that holds its [fingerprint](#requirecertificatefingerprint).
+- Entries in `cn=config` and `cn=shared` never match.
+
+The attribute must be in the schema, have an equality matching rule and not be
+[confidential](Access-Control.md#confidential-attributes). Any other is refused with `constraintViolation`.
+
+> [!WARNING]
+> When [requireCertificateFingerprint](#requirecertificatefingerprint) is `false`, be careful who can write the
+> attribute. Changing it can let a different certificate log in to the entry.
+
+**Default**: `null` (the certificate subject is the DN of the entry)
+
+------------------
 #### setExternalCredentialMapper
 
-Customizes how a verified TLS client certificate is mapped to an identity for the `EXTERNAL` mechanism. The
-mapper returns an `AuthzId` (a `dn:`/`u:` identity) that is resolved through the identity resolver chain, or `null` to
-reject the certificate.
+Customizes how a verified TLS client certificate is mapped to an identity for the `EXTERNAL` mechanism, in place of
+[certificateMapping](#certificatemapping). The mapper returns an `AuthzId` (a `dn:`/`u:` identity) that is resolved
+through the identity resolver chain, or `null` to reject the certificate.
 
-The default (`SubjectDnCredentialMapper`) reconstructs the certificate subject DN (X.509 order reversed to LDAP order)
-and resolves it as a DN. It never maps to an entry in `cn=config` or `cn=shared`, such as the
-[manager](Access-Control.md#manager) or a node.
-Provide a custom mapper to instead map a SAN/UPN, rewrite the DN, or gate on the issuer:
+Provide one to rewrite the DN or to check the issuer:
 
 ```php
+use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateNames;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateName;
 use FreeDSx\Socket\Tls\Certificate;
 
 $mapper = new class implements ExternalCredentialMapperInterface {
     public function map(Certificate $certificate): ?AuthzId
     {
-        // Resolve the entry by the certificate's subjectAltName via an attribute search.
-        $san = $certificate->getSubjectAltName();
+        $names = CertificateNames::of($certificate);
+        $userIds = $names->getValues(CertificateName::UserId);
 
-        return $san === null
-            ? null
-            : AuthzId::fromUsername($san);
+        // Only accept certificates for people from the CA that issues them.
+        if ($names->getIssuer()->toString() !== 'cn=People CA' || count($userIds) !== 1) {
+            return null;
+        }
+
+        return AuthzId::fromDn(new Dn('uid=' . Rdn::escape($userIds[0]) . ',ou=people,dc=example,dc=com'));
     }
 };
 
@@ -1981,4 +2022,4 @@ $options->setExternalCredentialMapper($mapper);
 A client may also send an authorization identity (`dn:`/`u:`) in the EXTERNAL credentials to act as a different
 identity. This is only allowed when the certificate identity holds the proxied-authorization grant (RFC 4370).
 
-**Default**: `null` (the certificate subject DN mapper)
+**Default**: `null` ([certificateMapping](#certificatemapping) decides)

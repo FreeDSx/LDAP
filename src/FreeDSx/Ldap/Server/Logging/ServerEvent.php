@@ -194,7 +194,7 @@ enum ServerEvent: string
             self::BindSuccess => 'A bind authenticated a user.',
             self::BindFailure => 'A bind failed to authenticate.',
             self::BindAnonymous => 'An anonymous bind was performed.',
-            self::CertificateRefused => 'A client certificate was refused by the entry it named.',
+            self::CertificateRefused => 'A client certificate was refused.',
             self::StartTlsSucceeded => 'TLS was negotiated on the connection.',
             self::StartTlsFailed => 'A StartTLS request was rejected.',
             self::StartTlsBufferDiscarded => 'Plaintext sent behind a StartTLS request was discarded unread.',

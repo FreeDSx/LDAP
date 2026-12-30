@@ -45,6 +45,21 @@ enum TestCertificate: string
     case SelfSigned = 'ext-self-signed';
 
     /**
+     * Holds one of each kind of name for "alice", with a subject that no entry is seeded for.
+     */
+    case Named = 'ext-named';
+
+    /**
+     * Holds the single address "mallory@example.com, email:alice@example.com".
+     */
+    case Forged = 'ext-forged';
+
+    /**
+     * Holds a user principal name in an encoding the server does not read.
+     */
+    case Unreadable = 'ext-unreadable';
+
+    /**
      * The certificate of the CA that issued the trusted ones.
      */
     public const CA = self::DIRECTORY . 'ext-ca.crt';

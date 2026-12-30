@@ -20,6 +20,8 @@ use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateMapping;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateName;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
@@ -56,6 +58,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthConfidentiality',
                 'freeDSxAuthSaslMechanism',
                 'freeDSxAuthFingerprintRequired',
+                'freeDSxAuthCertificateMapping',
             ],
             $this->subject->settings(),
         );
@@ -89,6 +92,10 @@ final class AuthSectionTest extends TestCase
                 SaslMechanism::ScramSha256,
             ],
             requireCertificateFingerprint: false,
+            certificateMapping: new CertificateMapping(
+                CertificateName::Email,
+                'mail',
+            ),
         ));
 
         self::assertSame(
@@ -98,6 +105,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthConfidentiality' => ['credentialBind'],
                 'freeDSxAuthSaslMechanism' => ['PLAIN', 'SCRAM-SHA-256'],
                 'freeDSxAuthFingerprintRequired' => ['FALSE'],
+                'freeDSxAuthCertificateMapping' => ['email=mail'],
             ],
             array_diff_key(
                 $this->subject->seed($options)->toArray(),
@@ -122,6 +130,10 @@ final class AuthSectionTest extends TestCase
             requireConfidentiality: ConfidentialityRequirement::CredentialBind,
             saslMechanisms: SaslMechanism::cases(),
             requireCertificateFingerprint: false,
+            certificateMapping: new CertificateMapping(
+                CertificateName::DnsName,
+                'host',
+            ),
         ));
 
         self::assertEquals(
@@ -142,6 +154,10 @@ final class AuthSectionTest extends TestCase
                 requireConfidentiality: ConfidentialityRequirement::AllOperations,
                 saslMechanisms: [SaslMechanism::CramMd5],
                 requireCertificateFingerprint: false,
+                certificateMapping: new CertificateMapping(
+                    CertificateName::UserPrincipalName,
+                    'mail',
+                ),
             ),
             $this->subject->settingsOf($this->authEntry([
                 'freeDSxAuthRequired' => ['false'],
@@ -149,6 +165,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthConfidentiality' => ['ALLOPERATIONS'],
                 'freeDSxAuthSaslMechanism' => ['cram-md5'],
                 'freeDSxAuthFingerprintRequired' => ['False'],
+                'freeDSxAuthCertificateMapping' => ['userprincipalname=mail'],
             ])),
         );
     }
@@ -221,6 +238,29 @@ final class AuthSectionTest extends TestCase
             ['freeDSxAuthSaslMechanism' => ['SCRAM-SHA-256-PLUS']],
             'freeDSxAuthSaslMechanism',
         ];
+        yield 'a mapping from an unknown name' => [
+            ['freeDSxAuthCertificateMapping' => ['serialNumber=mail']],
+            'freeDSxAuthCertificateMapping',
+        ];
+        yield 'two mappings' => [
+            ['freeDSxAuthCertificateMapping' => ['email=mail', 'commonName=cn']],
+            'freeDSxAuthCertificateMapping',
+        ];
+        yield 'a mapping without an attribute' => [
+            ['freeDSxAuthCertificateMapping' => ['email']],
+            'an attribute',
+        ];
+    }
+
+    public function test_a_mapping_to_an_attribute_the_schema_lacks_is_still_read(): void
+    {
+        self::assertSame(
+            'notDefined',
+            $this->subject
+                ->settingsOf($this->authEntry(['freeDSxAuthCertificateMapping' => ['email=notDefined']]))
+                ->getCertificateMapping()
+                ?->getAttribute(),
+        );
     }
 
     public function test_a_refused_value_is_left_out_of_the_message(): void

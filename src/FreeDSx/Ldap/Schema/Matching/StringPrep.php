@@ -58,6 +58,17 @@ final readonly class StringPrep
     }
 
     /**
+     * Whether the value holds a character that matching ignores.
+     */
+    public static function dropsCharacterOf(string $value): bool
+    {
+        return preg_match(
+            self::MAP_TO_NOTHING,
+            $value,
+        ) === 1;
+    }
+
+    /**
      * Canonical form for equality, ordering, and the substring value side.
      */
     public function prepareForEquality(string $value): string

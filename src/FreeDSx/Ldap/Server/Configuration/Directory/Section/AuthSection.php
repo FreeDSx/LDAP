@@ -21,6 +21,8 @@ use FreeDSx\Ldap\Server\Config\ConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateMapping;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateName;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
@@ -28,7 +30,10 @@ use FreeDSx\Ldap\ServerOptions;
 use function array_column;
 use function array_keys;
 use function array_map;
+use function explode;
+use function implode;
 use function sprintf;
+use function strcasecmp;
 
 /**
  * Who may bind, how and over what connection, held in its own cn=shared entry.
@@ -50,6 +55,8 @@ readonly class AuthSection implements ConfigSectionInterface
     private const CONFIDENTIALITY = 'freeDSxAuthConfidentiality';
 
     private const FINGERPRINT_REQUIRED = 'freeDSxAuthFingerprintRequired';
+
+    private const CERTIFICATE_MAPPING = 'freeDSxAuthCertificateMapping';
 
     /**
      * Held once, since every modify the server handles is compared against it.
@@ -77,6 +84,7 @@ readonly class AuthSection implements ConfigSectionInterface
             self::CONFIDENTIALITY,
             self::SASL_MECHANISM,
             self::FINGERPRINT_REQUIRED,
+            self::CERTIFICATE_MAPPING,
         ];
     }
 
@@ -92,6 +100,7 @@ readonly class AuthSection implements ConfigSectionInterface
             static fn(SaslMechanism $mechanism): string => $mechanism->value,
             $auth->getSaslMechanisms(),
         );
+        $mapping = $auth->getCertificateMapping();
 
         return Entry::fromArray(
             ConfigDn::Auth->value,
@@ -107,6 +116,7 @@ readonly class AuthSection implements ConfigSectionInterface
                 self::CONFIDENTIALITY => [self::confidentialityValue($auth->getRequireConfidentiality())],
                 ...($mechanisms === [] ? [] : [self::SASL_MECHANISM => $mechanisms]),
                 self::FINGERPRINT_REQUIRED => [SettingValues::fromBoolean($auth->isRequireCertificateFingerprint())],
+                ...($mapping === null ? [] : [self::CERTIFICATE_MAPPING => [self::certificateMappingValue($mapping)]]),
             ],
         );
     }
@@ -134,7 +144,51 @@ readonly class AuthSection implements ConfigSectionInterface
             self::confidentialityIn($values) ?? $defaults->getRequireConfidentiality(),
             self::saslMechanismsIn($values),
             $values->boolean(self::FINGERPRINT_REQUIRED) ?? $defaults->isRequireCertificateFingerprint(),
+            self::certificateMappingOf($entry),
         );
+    }
+
+    /**
+     * Checks the form of the stored value and leaves the schema to the caller.
+     *
+     * @throws InvalidArgumentException when the entry holds anything but one certificate name and attribute
+     */
+    public static function certificateMappingOf(Entry $entry): ?CertificateMapping
+    {
+        $value = (new SettingValues($entry))->one(self::CERTIFICATE_MAPPING);
+
+        if ($value === null) {
+            return null;
+        }
+        [$givenName, $attribute] = [
+            ...explode(
+                '=',
+                $value,
+                2,
+            ),
+            '',
+        ];
+
+        foreach (CertificateName::cases() as $name) {
+            if (strcasecmp($name->value, $givenName) === 0) {
+                return new CertificateMapping(
+                    $name,
+                    $attribute,
+                );
+            }
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            'The attribute "%s" must hold one of %s, then "=" and an attribute.',
+            self::CERTIFICATE_MAPPING,
+            implode(
+                ', ',
+                array_column(
+                    CertificateName::cases(),
+                    'value',
+                ),
+            ),
+        ));
     }
 
     /**
@@ -191,6 +245,11 @@ readonly class AuthSection implements ConfigSectionInterface
                 ),
             ),
         );
+    }
+
+    private static function certificateMappingValue(CertificateMapping $mapping): string
+    {
+        return $mapping->getName()->value . '=' . $mapping->getAttribute();
     }
 
     private static function confidentialityValue(ConfidentialityRequirement $requirement): string

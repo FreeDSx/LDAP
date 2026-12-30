@@ -13,13 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Auth\NameResolver;
 
-use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AmbiguousBindNameException;
-use FreeDSx\Ldap\Operation\Request\SearchRequest;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
-use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
 
 /**
  * Resolves a bind name by searching for an entry where a given attribute equals the identity.
@@ -45,6 +44,17 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
     }
 
     /**
+     * The same search with the types it names spelled the way storage knows them.
+     */
+    public function spelledBy(AttributeTypeSpelling $spelling): self
+    {
+        return new self(
+            $spelling->dn(new Dn($this->baseDn))->toString(),
+            $spelling->description($this->attribute),
+        );
+    }
+
+    /**
      * {@inheritDoc}
      *
      * @throws AmbiguousBindNameException if more than one entry matches the identity.
@@ -53,24 +63,14 @@ final class AttributeSearchBindNameResolver implements BindNameResolverInterface
         string $name,
         ReadBackendInterface $backend,
     ): ?Entry {
-        $request = (new SearchRequest(Filters::equal(
+        $search = new MatchingEntrySearch(
+            $backend,
+            $this->baseDn,
+        );
+        $entries = $search->matching(Filters::equal(
             $this->attribute,
             $name,
-        )))
-            ->base($this->baseDn)
-            ->sizeLimit(2);
-
-        $stream = $backend->search(
-            $request,
-            SubentryVisibility::Hide,
-            new ControlBag(),
-        );
-
-        /** @var Entry[] $entries */
-        $entries = iterator_to_array(
-            $stream->entries(),
-            false,
-        );
+        ));
 
         if (count($entries) > 1) {
             throw new AmbiguousBindNameException($this->attribute);
