@@ -64,10 +64,7 @@ final class SqliteFilterTranslatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::validated(
-            SchemaValidationMode::Strict,
-            SchemaResource::Core,
-        )->setDatabaseConfig(TestServerOptions::database(
+        $this->options = TestServerOptions::validatedCore(SchemaValidationMode::Strict)->setDatabaseConfig(TestServerOptions::database(
             PdoConfig::forSqlite(':memory:')->setSubstringIndexMode(SubstringIndexMode::None),
         ));
         $this->schemaContext = Container::forServer($this->options)->get(AttributeContextInterface::class);

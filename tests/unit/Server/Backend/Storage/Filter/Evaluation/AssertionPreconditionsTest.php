@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Search\Filter\AttributeValueAssertionInterface;
@@ -400,9 +399,6 @@ final class AssertionPreconditionsTest extends TestCase
 
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::unvalidated(
-            SchemaResource::Core,
-            SchemaResource::Nis,
-        );
+        return TestServerOptions::unvalidatedCore();
     }
 }

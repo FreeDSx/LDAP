@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\ServerOptions;
@@ -343,9 +342,6 @@ final class ItemRulesTest extends TestCase
 
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::unvalidated(
-            SchemaResource::Core,
-            SchemaResource::Nis,
-        );
+        return TestServerOptions::unvalidatedCore();
     }
 }

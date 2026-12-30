@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\EntryValueSelector;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\FilterEvaluation;
@@ -177,6 +176,6 @@ final class EntryValueSelectorTest extends TestCase
 
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::unvalidated(SchemaResource::Core);
+        return TestServerOptions::unvalidatedCore();
     }
 }

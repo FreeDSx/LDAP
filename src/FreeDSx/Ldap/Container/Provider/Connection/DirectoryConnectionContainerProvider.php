@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
@@ -374,7 +375,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new AccountLockWriteHandler(
             $container->get(WriteOperationDispatcher::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(ClockInterface::class),
             $container->get(AccountChangeReporter::class),
         );

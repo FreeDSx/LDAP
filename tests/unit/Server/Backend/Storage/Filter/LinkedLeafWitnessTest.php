@@ -383,7 +383,6 @@ final class LinkedLeafWitnessTest extends TestCase
         FilterInterface $filter,
     ): void {
         $options = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(
                 new AttributeType(
                     oid: '1.3.6.1.4.1.99999.51',
@@ -461,7 +460,6 @@ final class LinkedLeafWitnessTest extends TestCase
     public function test_a_non_dn_equality_linked_attribute_loads_stored_values_instead_of_asserted_spelling(): void
     {
         $options = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(
                 new AttributeType(
                     oid: '1.3.6.1.4.1.99999.53',

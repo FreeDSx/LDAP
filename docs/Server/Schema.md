@@ -196,10 +196,8 @@ Each of these is refused with `constraintViolation`.
 The schema is declared as an ordered list of sources on a `SchemaConfig`, passed to `ServerOptions`
 alongside the other configuration objects. Sources are read once, when the schema is first needed.
 
-**Default**: `[SchemaResource::Core, SchemaResource::Nis, SchemaResource::PasswordPolicy]`
-
-The shipped schemas are the RFC 4519/4512 core, the RFC 2307 NIS definitions, and the password policy
-definitions. All three are on by default.
+The shipped schemas are the RFC 4519/4512 core, the RFC 2307 NIS definitions, the password policy definitions,
+and the definitions of the server's own settings. They are always loaded.
 
 Schema is written in RFC 4512 description strings, which is the form every directory publishes and the form
 `.schema` and `.ldif` schema files use. Load those directly rather than transcribing them. Building definitions in
@@ -220,7 +218,7 @@ server rather than producing entries that violate their own object class.
 
 ### Adding a Schema
 
-`addSource()` appends to the shipped set, so it does not have to be restated:
+`addSource()` appends to the shipped schemas:
 
 ```php
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
@@ -243,12 +241,6 @@ $options = new ServerOptions($databaseConfig);
 
 $options->getSchemaConfig()
     ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
-```
-
-To run a minimal directory instead, replace the list outright with `setSources()`:
-
-```php
-$schemaConfig = (new SchemaConfig())->setSources(SchemaResource::Core);
 ```
 
 Sources merge in order, so a later one overrides an earlier one on OID or name collision. Vendor extensions an

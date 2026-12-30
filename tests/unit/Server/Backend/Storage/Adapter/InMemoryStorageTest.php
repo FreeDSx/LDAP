@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
@@ -1532,7 +1531,6 @@ final class InMemoryStorageTest extends TestCase
         return $this->fromContainer(
             InMemoryStorage::class,
             options: TestServerOptions::unvalidated(
-                SchemaResource::Core,
                 FixedSchemaSource::withObjectClasses(
                     [
                         new ObjectClass(
@@ -1555,7 +1553,6 @@ final class InMemoryStorageTest extends TestCase
         return $this->fromContainer(
             InMemoryStorage::class,
             options: TestServerOptions::unvalidated(
-                SchemaResource::Core,
                 FixedSchemaSource::withAttributeTypes(...$types),
             ),
         );

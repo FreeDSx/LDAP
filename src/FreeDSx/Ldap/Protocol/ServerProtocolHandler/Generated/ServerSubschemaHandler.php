@@ -20,10 +20,10 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassOid;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\GeneratedEntry;
 use FreeDSx\Ldap\Server\Subentry\SubtreeSpecification;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Returns the full RFC 4512 subschema entry from the active schema registry.
@@ -33,7 +33,7 @@ use FreeDSx\Ldap\ServerOptions;
 readonly class ServerSubschemaHandler implements ServerProtocolHandlerInterface
 {
     public function __construct(
-        private ServerOptions $options,
+        private ResolvedSchema $resolved,
         private GeneratedEntryResponder $responder,
     ) {}
 
@@ -43,8 +43,8 @@ readonly class ServerSubschemaHandler implements ServerProtocolHandlerInterface
     ): ResponseStream {
         $schemaDn = GeneratedEntry::Subschema->dn();
         $rdn = $schemaDn->getRdn();
-        $schema = $this->options->getSchema();
-        $changedAt = GeneralizedTime::format($this->options->getSchemaConfig()->getChangedAt());
+        $schema = $this->resolved->schema;
+        $changedAt = GeneralizedTime::format($this->resolved->changedAt);
 
         $entry = Entry::fromArray(
             $schemaDn->toString(),

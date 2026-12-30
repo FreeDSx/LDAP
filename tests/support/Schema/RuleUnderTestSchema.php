@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRule;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -42,7 +41,6 @@ final class RuleUnderTestSchema
     public static function options(MatchingRuleComparatorInterface $comparator): ServerOptions
     {
         return TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withMatchingRules(
                 [
                     new MatchingRule(

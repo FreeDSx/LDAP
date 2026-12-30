@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
@@ -41,11 +40,9 @@ final class ValidatedUpdateEntryHandlerTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::validatedSqlite(
-            SchemaValidationMode::Strict,
-            SchemaResource::Core,
-            SchemaResource::PasswordPolicy,
-        )));
+        $container = KeyedNamingContexts::in(Container::forServer(
+            TestServerOptions::validatedSqlite(SchemaValidationMode::Strict),
+        ));
         $this->subject = $container->get(UpdateEntryHandler::class);
 
         $container->get(LdapImporter::class)->importEntries([

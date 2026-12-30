@@ -43,6 +43,8 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerUnsupportedExtend
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerVlvHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
@@ -157,7 +159,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             ),
             SyncAudienceFactory::class => static fn(Container $c): SyncAudienceFactory => new SyncAudienceFactory(
                 $c->get(SearchResultGateFactory::class),
-                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(Schema::class),
                 $c->get(CredentialPolicyEvaluator::class),
                 $c->get(NodeCredentialPolicies::class),
                 $c->get(NamingContextRegistry::class),
@@ -199,7 +201,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     {
         return new WithheldAttributePolicy(
             $container->get(AccessControlInterface::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
@@ -211,7 +213,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
     private function makeValueTargetValidator(Container $container): ValueTargetValidator
     {
         return new ValueTargetValidator(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(AttributeSyntaxResolver::class),
         );
     }
@@ -244,7 +246,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 => $this->makeRootDseHandler($container),
             HandlerId::Subschema->value => fn(): ServerProtocolHandlerInterface
                 => new ServerSubschemaHandler(
-                    options: $container->get(ServerOptions::class),
+                    resolved: $container->get(ResolvedSchema::class),
                     responder: $this->makeGeneratedEntryResponder($container),
                 ),
             HandlerId::Monitor->value => fn(): ServerProtocolHandlerInterface
@@ -378,7 +380,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new GeneratedEntryResponder(
             $container->get(AccessControlInterface::class),
             $container->get(FilterEvaluatorInterface::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
@@ -466,7 +468,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             derived: $container->get(DerivedResolver::class),
             backlinks: $container->get(BacklinkReader::class),
             readEntryControlHandler: new ReadEntryControlHandler(
-                $container->get(ServerOptions::class)->getSchema(),
+                $container->get(Schema::class),
                 $container->get(AccessControlInterface::class),
                 $container->get(LinkedAttributes::class),
             ),
@@ -492,7 +494,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         return new ServerSearchHandler(
             backend: $container->get(ReadBackendInterface::class),
             gateFactory: $container->get(SearchResultGateFactory::class),
-            schema: $container->get(ServerOptions::class)->getSchema(),
+            schema: $container->get(Schema::class),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
             effectivePolicy: $container->get(EffectivePolicyAttribute::class),
             limits: $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
@@ -504,7 +506,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         HandlerContext $context,
         ?SearchLimits $searchLimits,
     ): ServerPagingHandler {
-        $options = $container->get(ServerOptions::class);
         $limits = $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits();
 
         return new ServerPagingHandler(
@@ -515,7 +516,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $limits->maxPagingSessions() ?? 0,
                 $context->eventLogger,
             ),
-            schema: $options->getSchema(),
+            schema: $container->get(Schema::class),
             pageFiller: new PageFiller(
                 $container->get(ReadBackendInterface::class),
                 $container->get(SearchResultGateFactory::class),
@@ -532,7 +533,6 @@ final class HandlerContainerProvider implements ContainerProviderInterface
         HandlerContext $context,
         ?SearchLimits $searchLimits,
     ): ServerVlvHandler {
-        $options = $container->get(ServerOptions::class);
         $limits = $searchLimits ?? $container->get(ServedSettings::class)->searchLimits->toSearchLimits();
         $backend = $container->get(ReadBackendInterface::class);
 
@@ -553,7 +553,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                 $container->get(ClockInterface::class),
                 $limits,
             ),
-            schema: $options->getSchema(),
+            schema: $container->get(Schema::class),
             withheldSortKeys: $container->get(WithheldSortKeyFilter::class),
             valueTargets: $container->get(ValueTargetValidator::class),
             effectivePolicy: $container->get(EffectivePolicyAttribute::class),
@@ -562,7 +562,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
 
     private function makeSearchResultGateFactory(Container $container): SearchResultGateFactory
     {
-        $schema = $container->get(ServerOptions::class)->getSchema();
+        $schema = $container->get(Schema::class);
 
         return new SearchResultGateFactory(
             $container->get(AccessControlInterface::class),

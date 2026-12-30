@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 
 use FreeDSx\Ldap\ClientOptions;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
@@ -61,22 +60,19 @@ final class TestServerOptions
      */
     public static function unvalidatedCore(): ServerOptions
     {
-        return self::unvalidated(SchemaResource::Core);
+        return self::unvalidated();
     }
 
     /**
-     * Core definitions enforced at the given mode, for a test asserting on schema enforcement itself.
+     * Shipped definitions enforced at the given mode, for a test asserting on schema enforcement itself.
      */
     public static function validatedCore(SchemaValidationMode $mode): ServerOptions
     {
-        return self::validated(
-            $mode,
-            SchemaResource::Core,
-        );
+        return self::validated($mode);
     }
 
     /**
-     * The given definitions enforced at the given mode, merged in order.
+     * The shipped and the given definitions enforced at the given mode, merged in order.
      */
     public static function validated(
         SchemaValidationMode $mode,
@@ -90,7 +86,7 @@ final class TestServerOptions
     }
 
     /**
-     * A transient database whose writes are held to the given definitions at the given mode.
+     * A transient database whose writes are held to the shipped and the given definitions at the given mode.
      */
     public static function validatedSqlite(
         SchemaValidationMode $mode,
@@ -110,8 +106,8 @@ final class TestServerOptions
     {
         return new ServerOptions(
             self::database(self::transientStorage()),
-            schemaConfig: self::unvalidatedCoreSchema()
-                ->setSources(...$sources),
+            schemaConfig: self::unvalidatedSchema()
+                ->addSource(...$sources),
             initialSettings: self::withoutPolicy(),
         );
     }
@@ -235,7 +231,7 @@ final class TestServerOptions
     {
         return new ServerOptions(
             self::database($storageConfig),
-            schemaConfig: self::unvalidatedCoreSchema(),
+            schemaConfig: self::unvalidatedSchema(),
             initialSettings: self::withoutPolicy(),
         );
     }
@@ -247,7 +243,7 @@ final class TestServerOptions
     {
         return new ServerOptions(
             self::database(self::transientStorage()),
-            schemaConfig: self::unvalidatedCoreSchema(),
+            schemaConfig: self::unvalidatedSchema(),
             passwordConfig: new PasswordConfig(storage: self::cheapHashing()),
             initialSettings: self::withoutPolicy(),
         );
@@ -280,16 +276,14 @@ final class TestServerOptions
         return new ServerOptions(
             self::database($storageConfig),
             schemaConfig: (new SchemaConfig())
-                ->setSources(...$sources)
+                ->addSource(...$sources)
                 ->setValidationMode($mode),
             initialSettings: self::withoutPolicy(),
         );
     }
 
-    private static function unvalidatedCoreSchema(): SchemaConfig
+    private static function unvalidatedSchema(): SchemaConfig
     {
-        return (new SchemaConfig())
-            ->setSources(SchemaResource::Core)
-            ->setValidationMode(SchemaValidationMode::Off);
+        return (new SchemaConfig())->setValidationMode(SchemaValidationMode::Off);
     }
 }

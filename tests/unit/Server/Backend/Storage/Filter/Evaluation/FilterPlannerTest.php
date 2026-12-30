@@ -13,10 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
-use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -34,7 +32,6 @@ use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -262,23 +259,6 @@ final class FilterPlannerTest extends TestCase
         self::assertFalse($this->subject->extensibleRule($filter));
     }
 
-    public function test_a_bit_mask_past_the_64_bit_range_is_undefined_under_a_schema_not_defining_the_rule(): void
-    {
-        $planner = $this->fromContainer(
-            FilterPlanner::class,
-            options: TestServerOptions::unvalidated(FixedSchemaSource::withAttributeTypes(new AttributeType(
-                '1.3.6.1.4.1.32473.9.1',
-                ['flags'],
-            ))),
-        );
-
-        self::assertFalse($planner->extensibleRule(Filters::extensible(
-            'flags',
-            '9223372036854775808',
-            MatchingRuleOid::OID_BIT_AND_MATCH,
-        )));
-    }
-
     public static function undefinedMatcherProvider(): Generator
     {
         yield 'an undefined type' => [
@@ -420,10 +400,6 @@ final class FilterPlannerTest extends TestCase
 
     protected function makeServerOptions(): ServerOptions
     {
-        return TestServerOptions::validated(
-            SchemaValidationMode::Strict,
-            SchemaResource::Core,
-            SchemaResource::Nis,
-        );
+        return TestServerOptions::validatedCore(SchemaValidationMode::Strict);
     }
 }

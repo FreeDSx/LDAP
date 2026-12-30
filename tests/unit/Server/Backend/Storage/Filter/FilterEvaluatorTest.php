@@ -30,7 +30,6 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
@@ -53,14 +52,9 @@ final class FilterEvaluatorTest extends TestCase
 
     protected function setUp(): void
     {
-        // NIS is merged in for uidNumber: an unrecognized type is Undefined, so the fixture must define what it asserts on.
         $this->subject = $this->fromContainer(
             FilterEvaluatorInterface::class,
-            options: TestServerOptions::validated(
-                SchemaValidationMode::Strict,
-                SchemaResource::Core,
-                SchemaResource::Nis,
-            ),
+            options: TestServerOptions::validatedCore(SchemaValidationMode::Strict),
         );
 
         $this->entry = new Entry(
@@ -2063,7 +2057,6 @@ final class FilterEvaluatorTest extends TestCase
         $subject = $this->fromContainer(
             FilterEvaluatorInterface::class,
             options: TestServerOptions::unvalidated(
-                SchemaResource::Core,
                 FixedSchemaSource::withAttributeTypes(new AttributeType(
                     oid: '1.3.6.1.4.1.99999.5.1',
                     names: ['serialCode'],
@@ -2171,7 +2164,6 @@ final class FilterEvaluatorTest extends TestCase
         $subject = $this->fromContainer(
             FilterEvaluatorInterface::class,
             options: TestServerOptions::unvalidated(
-                SchemaResource::Core,
                 FixedSchemaSource::withAttributeTypes(new AttributeType(
                     oid: '1.3.6.1.4.1.99999.5.2',
                     names: ['nickName'],
@@ -2414,10 +2406,7 @@ final class FilterEvaluatorTest extends TestCase
     {
         $subject = $this->fromContainer(
             FilterEvaluatorInterface::class,
-            options: TestServerOptions::validated(
-                SchemaValidationMode::Lenient,
-                SchemaResource::Core,
-            ),
+            options: TestServerOptions::validatedCore(SchemaValidationMode::Lenient),
         );
         $entry = new Entry(
             new Dn('cn=Test,dc=example,dc=com'),
