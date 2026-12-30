@@ -64,9 +64,6 @@ final class SchemaConfigTest extends TestCase
      */
     public static function shapeChangeProvider(): iterable
     {
-        yield 'replacing the sources' => [
-            static fn(SchemaConfig $config): SchemaConfig => $config->setSources(SchemaResource::Core),
-        ];
         yield 'adding a source' => [
             static fn(SchemaConfig $config): SchemaConfig => $config->addSource(SchemaResource::Core),
         ];

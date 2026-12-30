@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
@@ -1088,17 +1087,13 @@ final class EntryWriterTest extends TestCase
         string $stored,
         string $asserted,
     ): void {
-        $options = TestServerOptions::sqlite();
-        $options->getSchemaConfig()
-            ->addSource(SchemaResource::PasswordPolicy);
-
         $pdo = new RecordingPdo('sqlite::memory:');
         (new PdoSchema(
             new SqliteDialect(),
             new PdoErrorFactory(PdoDriver::Sqlite),
         ))->apply($pdo);
         $container = KeyedNamingContexts::in(Container::forServer(
-            $options,
+            TestServerOptions::sqlite(),
             [PdoConnectionProviderInterface::class => new SharedPdoConnectionProvider($pdo)],
         ));
 

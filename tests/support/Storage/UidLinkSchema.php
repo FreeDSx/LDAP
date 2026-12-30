@@ -21,7 +21,7 @@ use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 /**
- * The core schema plus a linked attribute whose values carry an optional uid after the name they link.
+ * The shipped definitions plus a linked attribute whose values carry an optional uid after the name they link.
  */
 final class UidLinkSchema
 {
@@ -36,9 +36,7 @@ final class UidLinkSchema
 
     public static function options(StorageConfigInterface $storage): ServerOptions
     {
-        return TestServerOptions::unvalidated(
-            SchemaResource::Core,
-            new LdifSchemaSource(self::LDIF),
-        )->setDatabaseConfig(TestServerOptions::database($storage));
+        return TestServerOptions::unvalidated(new LdifSchemaSource(self::LDIF))
+            ->setDatabaseConfig(TestServerOptions::database($storage));
     }
 }

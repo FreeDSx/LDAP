@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
@@ -70,7 +69,6 @@ final class MemoryStoreReaderTest extends TestCase
     private static function teamsReversedBy(string $backlink): ServerOptions
     {
         return TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withObjectClasses(
                 [
                     new ObjectClass(

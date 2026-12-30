@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\AccessControl\Policy;
 
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\StoredAccessPolicy;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
@@ -33,13 +34,13 @@ use FreeDSx\Ldap\ServerOptions;
 readonly class AccessControlReloader implements FollowedConfigurationInterface
 {
     /**
-     * @param ServedSettings $served The settings served along with the options.
+     * @param ServedSettings $served The settings served along with the schema.
      */
     public function __construct(
         private ReloadableAccessControl $accessControl,
         private AccessPolicyFactory $policies,
         private StoredAccessSettings $settings,
-        private ServerOptions $options,
+        private Schema $schema,
         private ServedSettings $served,
     ) {}
 
@@ -49,7 +50,7 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         if ($this->served->adoption?->isAdopted(ConfigDn::Access->dn()) === false) {
             $this->accessControl->refuse(
                 $this->policyOf(new AccessSettings()),
-                $this->sourceOf($this->options),
+                $this->sourceOf($this->schema),
             );
 
             return;
@@ -58,7 +59,7 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         $this->accessControl->replace(
             $this->policyOf($this->served->access),
             $this->served->access,
-            $this->sourceOf($this->options),
+            $this->sourceOf($this->schema),
         );
     }
 
@@ -73,7 +74,8 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
             return;
         }
 
-        $this->accessControl->follow($this->sourceOf($options));
+        // A reloader that fails later may change these options in place.
+        $this->accessControl->follow($this->sourceOf($options->getSchema()));
     }
 
     public function reread(): void
@@ -84,18 +86,15 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
     private function policyOf(AccessSettings $access): AccessControlInterface
     {
         return $this->policies->make(
-            $this->options->getSchema(),
+            $this->schema,
             $access,
         );
     }
 
-    /**
-     * Takes the schema out of the options now, since a reloader that fails later may have changed the options in place.
-     */
-    private function sourceOf(ServerOptions $options): StoredAccessPolicy
+    private function sourceOf(Schema $schema): StoredAccessPolicy
     {
         return new StoredAccessPolicy(
-            $options->getSchema(),
+            $schema,
             $this->settings,
             $this->policies,
         );

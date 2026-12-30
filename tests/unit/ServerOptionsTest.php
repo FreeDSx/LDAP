@@ -481,19 +481,6 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_a_custom_source_list_still_carries_password_policy(): void
-    {
-        $this->subject->getInitialSettings()
-            ->setPasswordPolicy(new PasswordPolicy());
-        $this->subject->getSchemaConfig()
-            ->setSources(SchemaResource::Core, SchemaResource::PasswordPolicy);
-
-        self::assertNotNull(
-            $this->subject->getSchema()
-                ->getAttributeType(PasswordPolicyOid::NAME_PWD_CHANGED_TIME),
-        );
-    }
-
     public function test_the_resolved_schema_is_reused_until_the_sources_change(): void
     {
         $first = $this->subject->getSchema();

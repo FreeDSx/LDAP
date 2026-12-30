@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\Check\AllowedAttributesCheck;
@@ -324,15 +325,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return [
             HeldRequestSize::class => $this->makeHeldRequestSize(...),
-            AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
+            // A reloader may change these options in place after the schema is read.
+            ResolvedSchema::class => static fn(Container $c): ResolvedSchema => new ResolvedSchema(
                 $c->get(ServerOptions::class)->getSchema(),
+                $c->get(ServerOptions::class)->getSchemaConfig()->getChangedAt(),
+            ),
+            Schema::class => static fn(Container $c): Schema => $c->get(ResolvedSchema::class)->schema,
+            AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
+                $c->get(Schema::class),
             ),
             ValueSizeLimits::class => static fn(Container $c): ValueSizeLimits => new ValueSizeLimits(
-                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(Schema::class),
                 $c->get(ServedSettings::class)->entryLimits->getMaxValueBytes(),
             ),
             AclRuleNames::class => static fn(Container $c): AclRuleNames => new AclRuleNames(
-                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(Schema::class),
                 $c->get(AttributeTypeSpelling::class),
             ),
             AccessPolicyFactory::class => static fn(): AccessPolicyFactory => new AccessPolicyFactory(),
@@ -357,7 +364,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(ReloadableAccessControl::class),
                     $c->get(AccessPolicyFactory::class),
                     $c->get(StoredAccessSettings::class),
-                    $c->get(ServerOptions::class),
+                    $c->get(Schema::class),
                     $c->get(ServedSettings::class),
                 ),
             AccessControlInterface::class => $this->makeAccessControl(...),
@@ -398,9 +405,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 limitRules: $c->get(LimitRuleRegistrations::class),
             ),
             AccessRuleRegistrations::class => static fn(Container $c): AccessRuleRegistrations
-                => new AccessRuleRegistrations(self::enforcedSchema($c->get(ServerOptions::class))),
+                => new AccessRuleRegistrations(self::enforcedSchema($c)),
             LimitRuleRegistrations::class => static fn(Container $c): LimitRuleRegistrations
-                => new LimitRuleRegistrations(self::enforcedSchema($c->get(ServerOptions::class))),
+                => new LimitRuleRegistrations(self::enforcedSchema($c)),
             SharedPolicyGuard::class => static fn(Container $c): SharedPolicyGuard => new SharedPolicyGuard(
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
@@ -417,7 +424,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             AdministratorGroupMembers::class => static fn(Container $c): AdministratorGroupMembers
                 => new AdministratorGroupMembers(
                     $c->get(ReadEntryInterface::class),
-                    $c->get(ServerOptions::class)->getSchema(),
+                    $c->get(Schema::class),
                     $c->get(AttributeTypeSpelling::class),
                 ),
             StoredSettingsGuard::class => static fn(Container $c): StoredSettingsGuard => new StoredSettingsGuard(
@@ -434,7 +441,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(CertificateMappingGuard::class),
                 ),
             CertificateMappingGuard::class => static fn(Container $c): CertificateMappingGuard
-                => new CertificateMappingGuard($c->get(ServerOptions::class)->getSchema()),
+                => new CertificateMappingGuard($c->get(Schema::class)),
             NodeBindMechanismGuard::class => static fn(Container $c): NodeBindMechanismGuard
                 => new NodeBindMechanismGuard($c->get(ListEntryInterface::class)),
             NodeBindMechanismRecorder::class => static fn(Container $c): NodeBindMechanismRecorder
@@ -528,7 +535,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             SchemaViolationGate::class => static fn(Container $c): SchemaViolationGate => new SchemaViolationGate(
                 $c->get(SchemaValidator::class),
                 $c->get(LinkedAttributes::class),
-                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(Schema::class),
                 $c->get(EntrySizeLimit::class),
             ),
             RdnAttributeValues::class => static fn(Container $c): RdnAttributeValues => new RdnAttributeValues(
@@ -641,7 +648,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $configured,
                 new WithheldAttributePolicy(
                     $configured,
-                    $container->get(ServerOptions::class)->getSchema(),
+                    $container->get(Schema::class),
                 ),
             ),
             $container->get(NamingContextRegistry::class),
@@ -689,7 +696,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return new NodeCredentialPolicies(
             $container->get(ReadEntryInterface::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(AttributeTypeSpelling::class),
         );
     }
@@ -715,7 +722,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeEntryValueSelector(Container $container): EntryValueSelector
     {
         return new EntryValueSelector(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(DerivedResolver::class),
         );
     }
@@ -723,7 +730,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeAssertionPreconditions(Container $container): AssertionPreconditions
     {
         return new AssertionPreconditions(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(AttributeSyntaxResolver::class),
             $container->get(UndefinedAttributeTypes::class),
         );
@@ -731,18 +738,16 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeUndefinedAttributeTypes(Container $container): UndefinedAttributeTypes
     {
-        $options = $container->get(ServerOptions::class);
-
         return new UndefinedAttributeTypes(
-            $options->getSchema(),
-            $options->getSchemaValidationMode(),
+            $container->get(Schema::class),
+            $container->get(ServerOptions::class)->getSchemaValidationMode(),
         );
     }
 
     private function makeItemRules(Container $container): ItemRules
     {
         return new ItemRules(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(EqualityComparatorResolver::class),
             new CaseIgnoreComparator(),
             new CaseExactComparator(),
@@ -755,14 +760,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeAttributeSyntaxResolver(Container $container): AttributeSyntaxResolver
     {
         return new AttributeSyntaxResolver(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
     private function makeEqualityComparatorResolver(Container $container): EqualityComparatorResolver
     {
         return new EqualityComparatorResolver(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
@@ -950,18 +955,18 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeReloadableAccessControl(Container $container): ReloadableAccessControl
     {
-        $options = $container->get(ServerOptions::class);
+        $schema = $container->get(Schema::class);
         $access = $container->get(ServedSettings::class)->access;
         $policies = $container->get(AccessPolicyFactory::class);
 
         return new ReloadableAccessControl(
             $policies->make(
-                $options->getSchema(),
+                $schema,
                 $access,
             ),
             $access,
             new StoredAccessPolicy(
-                $options->getSchema(),
+                $schema,
                 $container->get(StoredAccessSettings::class),
                 $policies,
             ),
@@ -1083,10 +1088,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         );
     }
 
-    private static function enforcedSchema(ServerOptions $options): ?Schema
+    private static function enforcedSchema(Container $container): ?Schema
     {
-        return $options->getSchemaValidationMode() === SchemaValidationMode::Strict
-            ? $options->getSchema()
+        return $container->get(ServerOptions::class)->getSchemaValidationMode() === SchemaValidationMode::Strict
+            ? $container->get(Schema::class)
             : null;
     }
 
@@ -1311,11 +1316,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeOperationalAttributeGenerator(Container $container): OperationalAttributeGenerator
     {
-        $options = $container->get(ServerOptions::class);
-
         return new OperationalAttributeGenerator(
-            $options->getSchema(),
-            $options->getSchemaValidationMode() !== SchemaValidationMode::Off,
+            $container->get(Schema::class),
+            $container->get(ServerOptions::class)->getSchemaValidationMode() !== SchemaValidationMode::Off,
         );
     }
 
@@ -1324,12 +1327,11 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function buildSchemaValidator(Container $container): SchemaValidator
     {
-        $options = $container->get(ServerOptions::class);
         $syntaxResolver = $container->get(AttributeSyntaxResolver::class);
 
         return new SchemaValidator(
-            $options->getSchema(),
-            $options->getSchemaValidationMode(),
+            $container->get(Schema::class),
+            $container->get(ServerOptions::class)->getSchemaValidationMode(),
             $syntaxResolver,
             $this->makeSchemaChecks(
                 $container,
@@ -1348,8 +1350,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         Container $container,
         AttributeSyntaxResolver $syntaxResolver,
     ): array {
-        $options = $container->get(ServerOptions::class);
-        $schema = $options->getSchema();
+        $schema = $container->get(Schema::class);
 
         return [
             // Ahead of the value syntax check, which reports the same value with the less specific code.
@@ -1378,7 +1379,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         return [
             new ValueLimitCheck(
-                $container->get(ServerOptions::class)->getSchema(),
+                $container->get(Schema::class),
                 $container->get(LinkedAttributes::class),
                 $container->get(ServedSettings::class)->entryLimits->getMaxAttributeValues(),
             ),

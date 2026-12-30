@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoSessionStatements;
@@ -164,10 +163,6 @@ trait PdoListFixtureTrait
         ?ReplicationConfig $replication = null,
     ): Container {
         $options = TestServerOptions::forStorage($this->listStorage);
-        $options->getSchemaConfig()->setSources(
-            SchemaResource::Core,
-            SchemaResource::Nis,
-        );
 
         if ($replication !== null) {
             $options->setReplicationConfig($replication);

@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -1292,10 +1291,7 @@ final class UpdateEntryHandlerTest extends TestCase
      */
     private function cappedGraph(SchemaValidationMode $mode = SchemaValidationMode::Off): void
     {
-        $options = TestServerOptions::validated(
-            $mode,
-            SchemaResource::Core,
-        );
+        $options = TestServerOptions::validatedCore($mode);
         $options->getInitialSettings()->setEntryLimits(new EntryLimitSettings(
             maxValueBytes: 0,
             maxEntryBytes: self::MAX_ENTRY_BYTES,
@@ -1344,10 +1340,7 @@ final class UpdateEntryHandlerTest extends TestCase
 
     private function storeAliceUnderAPolicy(): void
     {
-        $this->validatedGraph(
-            SchemaValidationMode::Strict,
-            SchemaResource::PasswordPolicy,
-        );
+        $this->validatedGraph(SchemaValidationMode::Strict);
         $this->storage->store(EntryFixture::withUuid(Entry::fromArray(
             self::ALICE,
             [
@@ -1370,15 +1363,9 @@ final class UpdateEntryHandlerTest extends TestCase
         $this->graphOfAlice($options);
     }
 
-    private function validatedGraph(
-        SchemaValidationMode $mode,
-        SchemaResource ...$extra,
-    ): void {
-        $this->graphOfAlice(TestServerOptions::validated(
-            $mode,
-            SchemaResource::Core,
-            ...$extra,
-        ));
+    private function validatedGraph(SchemaValidationMode $mode): void
+    {
+        $this->graphOfAlice(TestServerOptions::validatedCore($mode));
     }
 
     /**

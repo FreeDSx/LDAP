@@ -68,18 +68,7 @@ final class SchemaConfig
     }
 
     /**
-     * Replaces every source, including the ones shipped by default.
-     */
-    public function setSources(SchemaSourceInterface ...$sources): self
-    {
-        $this->sources = array_values($sources);
-        $this->schemaChanged();
-
-        return $this;
-    }
-
-    /**
-     * Appends to the current sources, so the shipped ones do not have to be restated.
+     * Appends to the shipped sources.
      */
     public function addSource(SchemaSourceInterface ...$sources): self
     {

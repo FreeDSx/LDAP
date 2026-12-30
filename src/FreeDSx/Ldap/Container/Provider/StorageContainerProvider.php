@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
@@ -244,7 +245,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
     {
         return new LinkedChanges(
             $container->get(LinkedAttributes::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
@@ -263,7 +264,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return new LinkedLeafWitness(
             $container->get(LinkedValueLookupInterface::class),
             $container->get(LinkedAttributes::class),
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
         );
     }
 
@@ -293,7 +294,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
     private function makeAttributeContext(Container $container): AttributeContextInterface
     {
         return new AttributeContext(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(AttributeSyntaxResolver::class),
             $container->get(UndefinedAttributeTypes::class),
         );
@@ -304,7 +305,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeLinkedAttributes(Container $container): LinkedAttributes
     {
-        $linked = new LinkedAttributes($container->get(ServerOptions::class)->getSchema());
+        $linked = new LinkedAttributes($container->get(Schema::class));
         $linked->assertNoneRequired();
         $linked->assertBacklinksAreDerivable();
 
@@ -316,7 +317,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeAttributeIndexForms(Container $container): AttributeIndexForms
     {
-        $schema = $container->get(ServerOptions::class)->getSchema();
+        $schema = $container->get(Schema::class);
 
         return new AttributeIndexForms(
             $schema,
@@ -326,13 +327,13 @@ final class StorageContainerProvider implements ContainerProviderInterface
 
     private function makeSortKeyComparator(Container $container): SortKeyComparator
     {
-        return new SortKeyComparator($container->get(ServerOptions::class)->getSchema());
+        return new SortKeyComparator($container->get(Schema::class));
     }
 
     private function makeStorageListOptionsFactory(Container $container): StorageListOptionsFactory
     {
         return new StorageListOptionsFactory(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(ServedSettings::class)->searchLimits->toSearchLimits(),
             $container->get(LinkedAttributes::class),
             $container->get(NamingContextRegistry::class),
@@ -352,7 +353,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
     private function makeMemoryCandidateNarrower(Container $container): MemoryCandidateNarrower
     {
         return new MemoryCandidateNarrower(
-            $container->get(ServerOptions::class)->getSchema(),
+            $container->get(Schema::class),
             $container->get(LinkedAttributes::class),
             $container->get(AttributeIndexForms::class),
         );
@@ -363,11 +364,10 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeMemoryEqualityKeys(Container $container): MemoryEqualityKeys
     {
-        $options = $container->get(ServerOptions::class);
-        $resolver = $options->getIdentityResolver();
+        $resolver = $container->get(ServerOptions::class)->getIdentityResolver();
 
         return new MemoryEqualityKeys(
-            $options->getSchema(),
+            $container->get(Schema::class),
             $container->get(AttributeIndexForms::class),
             $resolver instanceof AttributeSearchBindNameResolver
                 ? [$resolver->attribute()]

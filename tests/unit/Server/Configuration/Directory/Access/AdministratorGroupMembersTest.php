@@ -21,7 +21,6 @@ use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorGroupMembers;
@@ -44,7 +43,6 @@ final class AdministratorGroupMembersTest extends TestCase
     protected function setUp(): void
     {
         $options = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(new AttributeType(
                 '1.3.6.1.4.1.99999.1',
                 ['bossMember'],

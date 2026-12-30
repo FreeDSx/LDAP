@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\AccessControl\Policy;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessControlReloader;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
@@ -90,7 +91,7 @@ final class AccessControlReloaderTest extends TestCase
     {
         $this->serving(
             $this->allowing('reloadedAlias=user,dc=foo,dc=bar'),
-            $this->reloadedSchema(),
+            $this->reloadedSchema()->getSchema(),
         )->adopt();
 
         self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
@@ -137,13 +138,10 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_a_reread_uses_the_schema_adopted_and_not_one_the_options_were_given_since(): void
+    public function test_a_reread_uses_the_schema_followed_and_not_one_the_options_were_given_since(): void
     {
         $options = $this->reloadedSchema();
-        $this->serving(
-            new AccessSettings(),
-            $options,
-        )->adopt();
+        $this->subject->follow($options);
         $this->store(new AccessSettings(['reloadedAlias=user,dc=foo,dc=bar']));
         $options->setSchemaConfig(new SchemaConfig());
 
@@ -198,7 +196,7 @@ final class AccessControlReloaderTest extends TestCase
 
     private function serving(
         AccessSettings $access,
-        ?ServerOptions $options = null,
+        ?Schema $schema = null,
         ?SharedConfigAdoption $adoption = null,
     ): AccessControlReloader {
         return new AccessControlReloader(
@@ -210,7 +208,7 @@ final class AccessControlReloaderTest extends TestCase
                 new AccessSection(),
                 new StoredAccessRules($this->storage),
             ),
-            $options ?? $this->options,
+            $schema ?? $this->options->getSchema(),
             new ServedSettings(
                 access: $access,
                 adoption: $adoption,

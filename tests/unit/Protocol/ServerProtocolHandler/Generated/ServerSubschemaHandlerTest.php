@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerSubschemaHandler;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -51,7 +52,10 @@ final class ServerSubschemaHandlerTest extends TestCase
         $this->mockToken = $this->createMock(TokenInterface::class);
 
         $this->subject = new ServerSubschemaHandler(
-            options: $this->options,
+            resolved: new ResolvedSchema(
+                $this->options->getSchema(),
+                $this->options->getSchemaConfig()->getChangedAt(),
+            ),
             responder: $this->responder(),
         );
     }

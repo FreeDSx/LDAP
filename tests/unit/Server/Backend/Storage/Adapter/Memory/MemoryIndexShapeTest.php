@@ -17,7 +17,6 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryIndexShape;
@@ -39,7 +38,6 @@ final class MemoryIndexShapeTest extends TestCase
     public function test_an_unrelated_attribute_type_leaves_the_shape_unchanged(): void
     {
         $added = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(self::badgeId(MatchingRuleOid::OID_CASE_IGNORE_MATCH)),
         );
 
@@ -49,7 +47,6 @@ final class MemoryIndexShapeTest extends TestCase
     public function test_a_new_subtype_of_the_bind_name_attribute_leaves_the_shape_unchanged(): void
     {
         $added = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(new AttributeType(
                 '1.3.6.1.4.1.99999.13.3',
                 ['employeeLogin'],
@@ -80,7 +77,6 @@ final class MemoryIndexShapeTest extends TestCase
     public function test_a_new_linked_attribute_changes_the_shape(): void
     {
         $added = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(self::teamMember()),
         );
 
@@ -90,7 +86,6 @@ final class MemoryIndexShapeTest extends TestCase
     public function test_a_back_link_reversing_a_linked_attribute_no_other_reverses_changes_the_shape(): void
     {
         $linked = TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(self::teamMember()),
         );
         $reversed = self::withTeams(
@@ -132,7 +127,6 @@ final class MemoryIndexShapeTest extends TestCase
     private static function boundByBadge(string $equalityOid): ServerOptions
     {
         return TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(self::badgeId($equalityOid)),
         )->setIdentityResolver(new AttributeSearchBindNameResolver(
             '',
@@ -153,7 +147,6 @@ final class MemoryIndexShapeTest extends TestCase
     private static function withTeams(AttributeType ...$types): ServerOptions
     {
         return TestServerOptions::unvalidated(
-            SchemaResource::Core,
             FixedSchemaSource::withAttributeTypes(...$types),
         );
     }

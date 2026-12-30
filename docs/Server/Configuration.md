@@ -45,7 +45,7 @@ LDAP Server Configuration
     * [PasswordSettings:maxPasswordValues](#maxpasswordvalues)
     * [PasswordSettings:lastSuccessPrecision](#lastsuccessprecision)
 * [Schema](#schema)
-    * [SchemaConfig:setSources](#schemaconfigsetsources)
+    * [SchemaConfig:addSource](#schemaconfigaddsource)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
     * [SchemaConfig:setLoadMode](#schemaconfigsetloadmode)
 * [RootDSE Options](#rootdse-options)
@@ -1090,12 +1090,11 @@ $options->getSchemaConfig()
 ```
 
 ------------------
-#### SchemaConfig:setSources
+#### SchemaConfig:addSource
 
-The schemas the server enforces and publishes, merged in the order given. See
-[Custom Schema](Schema.md#custom-schema). Use `addSource()` to append to the shipped set rather than replace it.
+Adds schemas to the shipped ones, merged in the order given. See [Custom Schema](Schema.md#custom-schema).
 
-**Default**: `[SchemaResource::Core, SchemaResource::Nis, SchemaResource::PasswordPolicy]`
+**Default**: Only the shipped schemas.
 
 ------------------
 #### SchemaConfig:setValidationMode

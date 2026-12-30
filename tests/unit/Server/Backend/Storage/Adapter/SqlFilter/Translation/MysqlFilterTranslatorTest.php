@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
@@ -52,10 +51,7 @@ final class MysqlFilterTranslatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::validated(
-            SchemaValidationMode::Strict,
-            SchemaResource::Core,
-        )->setDatabaseConfig(TestServerOptions::database(
+        $this->options = TestServerOptions::validatedCore(SchemaValidationMode::Strict)->setDatabaseConfig(TestServerOptions::database(
             PdoConfig::forMysql(
                 'mysql:host=127.0.0.1;dbname=test',
                 'root',
