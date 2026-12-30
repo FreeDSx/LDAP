@@ -169,6 +169,26 @@ final class WorkerConfigurationTest extends TestCase
         );
     }
 
+    public function test_a_worker_failing_on_start_a_round_another_started_with_is_not_current(): void
+    {
+        $this->sibling->requestReload();
+        $this->sibling->adoptOnStart([]);
+        $this->subjectFails = true;
+
+        $this->subject->adoptOnStart([]);
+
+        self::assertSame(
+            [false, ['restarted']],
+            [
+                $this->subject->isCurrent(),
+                $this->eventLog->valuesOf(
+                    ServerEvent::ReloadNotAdopted,
+                    EventContext::REASON,
+                ),
+            ],
+        );
+    }
+
     public function test_a_worker_failing_on_start_a_round_another_then_applies_falls_behind(): void
     {
         $this->sibling->adoptOnStart([]);

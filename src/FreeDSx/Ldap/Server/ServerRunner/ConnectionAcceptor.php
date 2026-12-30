@@ -198,10 +198,32 @@ class ConnectionAcceptor
 
     private function acquireConnectionSlot(SocketInterface $socket): bool
     {
-        $maxConnections = $this->configuration->maxConnections();
-        if ($this->connectionSlots->tryAcquire($maxConnections)) {
+        $ofProcess = $this->configuration->maxConnectionsOfProcess();
+        if ($ofProcess > 0 && count($this->activeSockets) >= $ofProcess) {
+            $this->recordConnectionLimit(
+                $socket,
+                $ofProcess,
+            );
+
+            return false;
+        }
+
+        $ofServer = $this->configuration->maxConnections();
+        if ($this->connectionSlots->tryAcquire($ofServer)) {
             return true;
         }
+        $this->recordConnectionLimit(
+            $socket,
+            $ofServer,
+        );
+
+        return false;
+    }
+
+    private function recordConnectionLimit(
+        SocketInterface $socket,
+        int $maxConnections,
+    ): void {
         $this->configuration->record(
             ServerEvent::ClientRejected,
             [
@@ -209,8 +231,6 @@ class ConnectionAcceptor
                 'max_connections' => $maxConnections,
             ] + ConnectionContext::forSocket($socket)->toLogContext(),
         );
-
-        return false;
     }
 
     private function handleInTask(SocketInterface $socket): void

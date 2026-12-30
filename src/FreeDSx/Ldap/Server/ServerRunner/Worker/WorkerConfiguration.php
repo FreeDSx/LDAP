@@ -75,10 +75,11 @@ class WorkerConfiguration
         $this->reloadRounds->markBegun($this->seenRound);
         if ($this->configuration->reload($context)) {
             $this->adoptedRound = $this->seenRound;
+            $this->reloadRounds->markStartedWith($this->seenRound);
 
             return;
         }
-        // A worker failing a round no worker applied keeps the startup options, as every other worker kept its own.
+        // A worker failing a round no worker adopted keeps the startup options, as every other worker kept its own.
         if ($this->isCurrent()) {
             return;
         }
@@ -140,10 +141,11 @@ class WorkerConfiguration
     }
 
     /**
-     * Whether this worker serves the newest configuration any worker has applied.
+     * Whether this worker serves the newest configuration any worker has applied or started with.
      */
     public function isCurrent(): bool
     {
-        return $this->adoptedRound >= $this->reloadRounds->applied();
+        return $this->adoptedRound >= $this->reloadRounds->applied()
+            && $this->adoptedRound >= $this->reloadRounds->startedWith();
     }
 }

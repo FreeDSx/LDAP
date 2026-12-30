@@ -34,6 +34,11 @@ final class ScriptedSocketServer implements SocketServerInterface
         private readonly ?Closure $onDrained = null,
     ) {}
 
+    public function awaitClient(float $timeout = -1.0): bool
+    {
+        return $this->arrivals !== [];
+    }
+
     public function accept(float $timeout = -1.0): ?SocketInterface
     {
         $socket = array_shift($this->arrivals);

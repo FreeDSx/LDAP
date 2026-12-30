@@ -13,78 +13,30 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
-use FreeDSx\Ldap\Operations;
-use FreeDSx\Ldap\Protocol\LdapEncoder;
-use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\SwooleRunnerTrait;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
-use Tests\Support\FreeDSx\Ldap\Server\Configuration\FileFlagConfigReloader;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
-use Throwable;
 
 use function count;
-use function fwrite;
 use function microtime;
 use function posix_kill;
-use function shell_exec;
-use function str_contains;
-use function str_starts_with;
 use function substr_count;
-use function trim;
 use function usleep;
 
+use const SIGHUP;
+use const SIGKILL;
 use const SIGTERM;
-use const SIGUSR1;
-use const SIGUSR2;
 
 /**
  * Runs the shared runner suite against the pooled Swoole runner.
  */
-final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
+final class ServerRunnerSwoolePooledTest extends ServerRunnerPooledTestCase
 {
     use RequiresExtensionsTrait;
     use SwooleRunnerTrait;
-
-    private const WORKERS = 2;
-
-    public function testThePoolMasterWaitsForEveryWorkerToDrainAndStop(): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--shutdown-timeout=4', '--entries=3000', '--entry-padding=2000'],
-        );
-        $workers = $this->serverChildPids();
-        $clients = $this->openStalledSearches(12);
-
-        try {
-            // The searches fill each client's socket buffer, so every worker they landed on drains to the timeout.
-            usleep(500_000);
-            $this->sendServerSignal(SIGTERM);
-            $output = $this->waitForServerExit(20.0);
-
-            self::assertSame(
-                [],
-                $this->stillRunning($workers),
-            );
-            self::assertSame(
-                2,
-                substr_count(
-                    $output,
-                    ServerEvent::ShutdownCompleted->messageTemplate(),
-                ),
-            );
-            self::assertSame(
-                0,
-                $this->serverExitCode(),
-            );
-        } finally {
-            $this->closeRawClients($clients);
-        }
-    }
 
     public function testEachProcessRunsUnderAnEvenShareOfTheServerMemoryLimit(): void
     {
@@ -210,107 +162,6 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
         );
     }
 
-    public function testAWorkerThatCannotApplyAReloadAnotherAppliedServesNothingUntilItCan(): void
-    {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path],
-        );
-        [$first, $second] = $this->serverChildPids();
-
-        try {
-            $flagFile->write('reloaded-except:' . $second);
-            posix_kill(
-                $first,
-                SIGHUP,
-            );
-            $this->waitForServerOutput(ServerEvent::ReloadNotAdopted->messageTemplate());
-            // A retired worker's listener stays open until its accept wait ends, refusing what reaches it meanwhile.
-            usleep(500_000);
-
-            for ($i = 0; $i < 20; $i++) {
-                self::assertTrue($this->servesTheReloadedConfiguration());
-            }
-
-            $flagFile->write('reloaded');
-            posix_kill(
-                $first,
-                SIGHUP,
-            );
-            $this->waitForServerOutput(ServerLauncher::READY_MARKER);
-
-            self::assertTrue($this->servesTheReloadedConfiguration());
-        } finally {
-            $flagFile->remove();
-        }
-    }
-
-    public function testAReloadThatFailsInEveryWorkerLeavesThemAllServing(): void
-    {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path],
-        );
-
-        try {
-            $flagFile->write('invalid');
-            posix_kill(
-                $this->serverChildPids()[0],
-                SIGHUP,
-            );
-            $output = $this->waitForServerOutputCount(
-                ServerEvent::ReloadFailed->messageTemplate(),
-                2,
-            );
-
-            self::assertStringNotContainsString(
-                ServerEvent::ReloadNotAdopted->messageTemplate(),
-                $output,
-            );
-            self::assertTrue($this->bindsUser($this->buildClient('tcp')));
-            self::assertFalse($this->servesTheReloadedConfiguration());
-        } finally {
-            $flagFile->remove();
-        }
-    }
-
-    public function testAWorkerRespawnedAfterAReloadServesNothingUntilItCanAdoptOne(): void
-    {
-        $this->requirePosix();
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path],
-        );
-
-        try {
-            $flagFile->write('reloaded');
-            $this->reloadPool('Server configuration reloaded');
-
-            $flagFile->write('invalid');
-            $this->signalEachWorker(
-                SIGKILL,
-                ServerEvent::ReloadNotAdopted->messageTemplate(),
-            );
-
-            self::assertFalse($this->bindsUser($this->buildClient('tcp')));
-
-            $flagFile->write('reloaded');
-            $this->reloadPool(ServerLauncher::READY_MARKER);
-
-            self::assertSame(
-                FileFlagConfigReloader::ALT_SERVER,
-                $this->advertisedAltServer(),
-            );
-        } finally {
-            $flagFile->remove();
-        }
-    }
-
     public function testAPoolWaitsLongerBeforeEachRestartOfAWorkerThatCannotStart(): void
     {
         $this->requirePosix();
@@ -386,71 +237,6 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
         }
     }
 
-    public function testATaskThatEndsItsProcessIsStartedAgainWhileTheWorkersKeepServing(): void
-    {
-        $faultFile = FlagFile::absent();
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--kill-task-process-when=' . $faultFile->path],
-        );
-        $client = $this->buildClient('tcp');
-        self::assertTrue($this->bindsUser($client));
-        $lost = $this->settledTaskProcessPids();
-
-        try {
-            $faultFile->write('');
-            $output = $this->waitForServerOutput(ServerEvent::TaskFailed->messageTemplate());
-            $replacement = $this->settledTaskProcessPids();
-            $servesAfterTheLoss = $this->bindsUser($client);
-            $workers = count($this->serverChildPids());
-            $this->sendServerSignal(SIGTERM);
-            $output .= $this->waitForServerExit(10.0);
-        } finally {
-            $faultFile->remove();
-        }
-
-        self::assertSame(
-            [true, true, self::WORKERS, 1, true, true],
-            [
-                $lost !== [],
-                $servesAfterTheLoss,
-                $workers,
-                count($replacement),
-                $replacement !== $lost,
-                str_contains(
-                    $output,
-                    ServerEvent::TaskRestarted->messageTemplate(),
-                ),
-            ],
-        );
-    }
-
-    public function testUserSignalsSentToTheTaskProcessLeaveItRunning(): void
-    {
-        $this->requirePosix();
-        $this->createServerProcess('tcp');
-        $before = $this->settledTaskProcessPids();
-
-        foreach ($before as $pid) {
-            posix_kill(
-                $pid,
-                SIGUSR1,
-            );
-            posix_kill(
-                $pid,
-                SIGUSR2,
-            );
-        }
-
-        self::assertSame(
-            [1, $before],
-            [
-                count($before),
-                $this->settledTaskProcessPids(),
-            ],
-        );
-    }
-
     /**
      * @return iterable<string, array{bool}>
      */
@@ -462,9 +248,16 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
             => [true];
     }
 
-    protected function reloadServer(): void
+    /**
+     * Signals one worker to open a reload round for all.
+     */
+    protected function requestServerReload(): void
     {
-        $this->reloadPool('Server configuration reloaded');
+        $this->requirePosix();
+        posix_kill(
+            $this->serverChildPids()[0],
+            SIGHUP,
+        );
     }
 
     protected static function runnerArgs(): array
@@ -473,115 +266,6 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
             '--runner=swoole',
             '--workers=' . self::WORKERS,
         ];
-    }
-
-    /**
-     * The task process once it has kept its pid for a second, as the pool may still be replacing it.
-     *
-     * @return list<int>
-     */
-    private function settledTaskProcessPids(): array
-    {
-        $deadline = microtime(true) + 10.0;
-        $pids = $this->taskProcessPids();
-        while (microtime(true) < $deadline) {
-            usleep(1_000_000);
-            $current = $this->taskProcessPids();
-            if ($current !== [] && $current === $pids) {
-                return $current;
-            }
-
-            $pids = $current;
-        }
-
-        return $pids;
-    }
-
-    private function servesTheReloadedConfiguration(): bool
-    {
-        try {
-            return $this->advertisedAltServer() === FileFlagConfigReloader::ALT_SERVER;
-        } catch (Throwable) {
-            return false;
-        }
-    }
-
-    /**
-     * Signals one worker, which opens a reload round every worker follows, and waits for each to write the marker.
-     */
-    private function reloadPool(string $marker): void
-    {
-        posix_kill(
-            $this->serverChildPids()[0],
-            SIGHUP,
-        );
-        $this->waitForServerOutputCount(
-            $marker,
-            2,
-        );
-    }
-
-    private function signalEachWorker(
-        int $signal,
-        string $marker,
-    ): void {
-        foreach ($this->serverChildPids() as $pid) {
-            posix_kill(
-                $pid,
-                $signal,
-            );
-            $this->waitForServerOutput($marker);
-        }
-    }
-
-    /**
-     * Binds each client and starts a search for every entry it never reads, so the server blocks writing the results.
-     *
-     * @return list<resource>
-     */
-    private function openStalledSearches(int $count): array
-    {
-        $clients = $this->openRawClients($count);
-        $encoder = new LdapEncoder();
-        foreach ($clients as $client) {
-            fwrite(
-                $client,
-                $encoder->encode((new LdapMessageRequest(
-                    1,
-                    Operations::bind(
-                        'cn=user,dc=foo,dc=bar',
-                        '12345',
-                    ),
-                ))->toAsn1()) . $encoder->encode((new LdapMessageRequest(
-                    2,
-                    Operations::search(Filters::present('objectClass'))
-                        ->base('dc=foo,dc=bar')
-                        ->useSubtreeScope(),
-                ))->toAsn1()),
-            );
-        }
-
-        return $clients;
-    }
-
-    /**
-     * Sends the signal to the master, and to each worker as well when asked.
-     */
-    private function signalPool(
-        int $signal,
-        bool $signalsEveryProcess,
-    ): void {
-        $workers = $signalsEveryProcess
-            ? $this->serverChildPids()
-            : [];
-        $this->sendServerSignal($signal);
-
-        foreach ($workers as $pid) {
-            posix_kill(
-                $pid,
-                $signal,
-            );
-        }
     }
 
     /**
@@ -626,24 +310,5 @@ final class ServerRunnerSwoolePooledTest extends ServerRunnerLimitsTestCase
         }
 
         return count($seen);
-    }
-
-    /**
-     * The pids still running, where an exited process awaiting its reap counts as gone.
-     *
-     * @param list<int> $pids
-     * @return list<int>
-     */
-    private function stillRunning(array $pids): array
-    {
-        $running = [];
-        foreach ($pids as $pid) {
-            $state = trim((string) shell_exec('ps -o stat= -p ' . $pid));
-            if ($state !== '' && !str_starts_with($state, 'Z')) {
-                $running[] = $pid;
-            }
-        }
-
-        return $running;
     }
 }

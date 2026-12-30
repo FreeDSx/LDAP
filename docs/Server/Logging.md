@@ -178,6 +178,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.start_refused`           | error   | The configuration, or a file already at the unix socket path, kept the server from starting, with the cause in `reason` and the exception |
 | `server.accept_failed`           | error   | Accepting failed; retried unless the error was unexpected |
 | `server.accept_recovered`        | info    | Accepting connections works again                         |
+| `server.process.lost`            | error   | A server process ended unexpectedly or could not start, and is replaced |
 | `server.process.restart_delayed` | warning | A process serving clients waited before restarting, after ending within 10 s of starting |
 | `server.reload.applied`          | info    | A reload signal replaced the configuration                |
 | `server.reload.failed`           | error   | A reload failed and the current configuration was kept    |
@@ -192,6 +193,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 |----------------------------------|-------------------------------------------|-----------------------------------------------------------|
 | `server.start_refused`           | `reason`, `socket`                        | `configuration` when the server cannot run with its configuration, or `socket_not_writeable` or `socket_not_removable` for a file already at the unix socket path, with that path in `socket`. |
 | `server.accept_recovered`        | `failures`                                | Accepts that failed before it recovered.                  |
+| `server.process.lost`            | `reason`, `signal`, `exit_code`           | `killed` by the `signal`, `exited` with the `exit_code`, `error` when it reported one, or `not_started`. |
 | `server.process.restart_delayed` | `consecutive_failures`, `backoff_seconds` | How many processes in a row ended soon after starting, and how long this one waited: 0.5 s at first, doubling up to 30 s. |
 | `server.reload.ignored`          | `reason`                                  | `no_reloader` or `unsupported`.                           |
 | `server.reload.not_adopted`      | `reason`                                  | `restarted` or `applied_elsewhere`.                       |

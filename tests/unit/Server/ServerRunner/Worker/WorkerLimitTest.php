@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Worker;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -29,10 +30,13 @@ final class WorkerLimitTest extends TestCase
 
     private SystemResources&MockObject $resources;
 
+    private PhpRuntime&MockObject $php;
+
     protected function setUp(): void
     {
         $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(4));
         $this->resources = $this->createMock(SystemResources::class);
+        $this->php = $this->createMock(PhpRuntime::class);
     }
 
     public function test_the_forking_runner_accepts_on_one_process_without_a_limit(): void
@@ -95,12 +99,38 @@ final class WorkerLimitTest extends TestCase
     {
         self::assertSame(
             4,
-            (new WorkerLimit(
-                $this->options,
-                $this->resources,
-                false,
-            ))->requested(),
+            $this->limit(false)->requested(),
         );
+    }
+
+    #[DataProvider('fiberWorkersProvider')]
+    public function test_fiber_workers_share_one_listener_where_php_can_fork_them(
+        bool $canFork,
+        int $workers,
+        ?ConcurrencyLimitReason $reason,
+    ): void {
+        $this->options->setRunnerConfig(RunnerConfig::forFiber()->setWorkers(4));
+        $this->options->getNetworkConfig()->setTransport('unix');
+        $this->php
+            ->method('hasFunction')
+            ->willReturn($canFork);
+
+        self::assertSame(
+            [$workers, $reason],
+            $this->workersAndReason(true),
+        );
+        self::assertFalse($this->limit(true)->bindsEachWorker());
+    }
+
+    /**
+     * @return array<string, array{bool, int, ?ConcurrencyLimitReason}>
+     */
+    public static function fiberWorkersProvider(): array
+    {
+        return [
+            'with fork' => [true, 4, null],
+            'without fork' => [false, 1, ConcurrencyLimitReason::ForkUnavailable],
+        ];
     }
 
     #[DataProvider('autoDetectedWorkersProvider')]
@@ -247,15 +277,21 @@ final class WorkerLimitTest extends TestCase
      */
     private function workersAndReason(bool $backendSupportsMultipleWorkers): array
     {
-        $limit = new WorkerLimit(
-            $this->options,
-            $this->resources,
-            $backendSupportsMultipleWorkers,
-        );
+        $limit = $this->limit($backendSupportsMultipleWorkers);
 
         return [
             $limit->workers(),
             $limit->reason(),
         ];
+    }
+
+    private function limit(bool $backendSupportsMultipleWorkers): WorkerLimit
+    {
+        return new WorkerLimit(
+            $this->options,
+            $this->resources,
+            $this->php,
+            $backendSupportsMultipleWorkers,
+        );
     }
 }

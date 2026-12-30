@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
 
 use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
@@ -21,9 +22,10 @@ use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Socket\SocketServerInterface;
 
 /**
- * Serves every client from one process, each in a fiber of its own on an event loop.
+ * Serves clients from one process, each in a fiber of its own on an event loop.
  *
  * @internal
  *
@@ -33,33 +35,47 @@ class ServerRunner implements ServerRunnerInterface
 {
     private bool $isShuttingDown = false;
 
+    /**
+     * @param ?BackgroundTasksInterface $backgroundTasks Null for a worker since a pool runs them in a process of their own.
+     */
     public function __construct(
         private readonly EventLoopTaskSpawner $tasks,
-        private readonly ServerConfiguration $configuration,
+        private readonly ServerConfigurationInterface $configuration,
         private readonly SocketServerFactory $socketServerFactory,
         private readonly ConnectionAcceptor $acceptor,
-        private readonly BackgroundTasksInterface $backgroundTasks,
+        private readonly ?BackgroundTasksInterface $backgroundTasks,
         private readonly ServerSignalsInterface $signals,
         private readonly ReloadRequester $reloads,
     ) {}
 
     public function run(): void
     {
+        $this->serve($this->socketServerFactory->makeAndBind());
+    }
+
+    /**
+     * Serves the clients of a bound listener until it is told to stop, or can no longer follow the reloads of others.
+     */
+    public function serve(SocketServerInterface $listener): void
+    {
         try {
-            $this->tasks->runLoop($this->serve(...));
+            $this->tasks->runLoop(fn() => $this->acceptFrom($listener));
         } finally {
             $this->signals->restore();
         }
 
-        $this->configuration->events()->record(ServerEvent::ShutdownCompleted);
+        if (!$this->acceptor->isRetired()) {
+            $this->configuration->events()->record(ServerEvent::ShutdownCompleted);
+        }
     }
 
     /**
      * Nothing here may wait before the server accepts since a signal has to find it listening.
      */
-    private function serve(): void
+    private function acceptFrom(SocketServerInterface $listener): void
     {
-        $server = $this->socketServerFactory->makeAndBind();
+        // A worker gets its id and any reloaded configuration only after the fork.
+        $this->acceptor->useConfiguration($this->configuration->served());
 
         // A full server may have no memory to start these once it needs them.
         $shutdowns = $this->tasks->spawnWaiting();
@@ -68,22 +84,40 @@ class ServerRunner implements ServerRunnerInterface
             fn(array $cause) => $shutdowns->run(fn() => $this->shutdown($cause)),
             $this->reloads->request(...),
         );
-        $this->backgroundTasks->start();
-        $this->acceptor->accept($server);
+        $this->backgroundTasks?->start();
+        $this->acceptor->accept($listener);
 
         // The clients and background tasks would otherwise run on without a listener.
-        $this->shutdown([EventContext::REASON => 'accept_failed']);
+        if (!$this->acceptor->isRetired()) {
+            $this->shutdown([EventContext::REASON => 'accept_failed']);
+        }
         $shutdowns->stop();
         $this->reloads->stop();
     }
 
     private function reload(): void
     {
-        if ($this->isShuttingDown || !$this->configuration->reload()) {
+        if ($this->isShuttingDown || $this->acceptor->isRetired()) {
             return;
         }
+        if ($this->configuration->reload()) {
+            $this->acceptor->useConfiguration($this->configuration->served());
+        }
+        if ($this->configuration->isBehind()) {
+            $this->retire();
+        }
+    }
 
-        $this->acceptor->useConfiguration($this->configuration->served());
+    /**
+     * Ends the process instead of serving an older configuration than the other workers do.
+     */
+    private function retire(): void
+    {
+        $this->acceptor->retire();
+        $this->configuration->events()->record(
+            ServerEvent::ReloadNotAdopted,
+            [EventContext::REASON => ReloadNotAdoptedReason::AppliedElsewhere->value],
+        );
     }
 
     /**
@@ -101,7 +135,7 @@ class ServerRunner implements ServerRunnerInterface
             $cause,
         );
         $this->tasks->useMemoryReserve();
-        $this->backgroundTasks->stop();
+        $this->backgroundTasks?->stop();
         // Waits for the clients itself when there is no memory for a task that does.
         $this->acceptor->shutdown();
     }

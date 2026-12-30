@@ -31,6 +31,8 @@ readonly class ReloadState implements ReloadRoundsInterface
 
     private Atomic $applied;
 
+    private Atomic $startedWith;
+
     /**
      * Must be built before a pool forks, so every worker shares the same rounds.
      */
@@ -39,6 +41,7 @@ readonly class ReloadState implements ReloadRoundsInterface
         $this->requested = new Atomic();
         $this->begun = new Atomic();
         $this->applied = new Atomic();
+        $this->startedWith = new Atomic();
     }
 
     public function requested(): int
@@ -75,6 +78,19 @@ readonly class ReloadState implements ReloadRoundsInterface
     {
         self::raise(
             $this->applied,
+            $round,
+        );
+    }
+
+    public function startedWith(): int
+    {
+        return $this->startedWith->get();
+    }
+
+    public function markStartedWith(int $round): void
+    {
+        self::raise(
+            $this->startedWith,
             $round,
         );
     }

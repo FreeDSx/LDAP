@@ -365,6 +365,7 @@ once. The `reason` says which of these applies.
 
 * `storage_not_shareable`: the storage cannot be shared between processes, so one worker runs.
 * `unix_socket`: only one worker can bind the unix socket the server listens on.
+* `fork_unavailable`: PHP cannot fork, such as on Windows or without the `pcntl` extension.
 * `connections_not_spread`: outside Linux, one worker receives every new connection.
 
 **A worker serving many clients in one process runs short before the connection limit:**

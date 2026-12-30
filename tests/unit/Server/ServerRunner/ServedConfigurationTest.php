@@ -81,7 +81,7 @@ final class ServedConfigurationTest extends TestCase
         );
     }
 
-    public function test_it_allows_no_more_connections_than_the_process_can_serve(): void
+    public function test_the_limit_of_the_process_is_what_it_can_serve_whatever_the_server_allows(): void
     {
         $this->options
             ->getNetworkConfig()
@@ -94,8 +94,8 @@ final class ServedConfigurationTest extends TestCase
         );
 
         self::assertSame(
-            960,
-            $subject->maxConnections(),
+            [5_000, 960],
+            [$subject->maxConnections(), $subject->maxConnectionsOfProcess()],
         );
     }
 

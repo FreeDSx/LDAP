@@ -35,8 +35,8 @@ final class ConnectionSpreadAdvisoryTest extends TestCase
     public function test_it_warns_with_the_requested_workers_when_the_platform_does_not_spread_connections(): void
     {
         $this->limit
-            ->method('workers')
-            ->willReturn(4);
+            ->method('bindsEachWorker')
+            ->willReturn(true);
 
         self::assertEquals(
             [
@@ -55,8 +55,8 @@ final class ConnectionSpreadAdvisoryTest extends TestCase
     public function test_it_does_not_warn_when_the_platform_spreads_connections(): void
     {
         $this->limit
-            ->method('workers')
-            ->willReturn(4);
+            ->method('bindsEachWorker')
+            ->willReturn(true);
 
         self::assertSame(
             [],
@@ -67,11 +67,11 @@ final class ConnectionSpreadAdvisoryTest extends TestCase
         );
     }
 
-    public function test_it_does_not_warn_for_a_single_worker(): void
+    public function test_it_does_not_warn_for_a_single_worker_or_several_that_share_a_listener(): void
     {
         $this->limit
-            ->method('workers')
-            ->willReturn(1);
+            ->method('bindsEachWorker')
+            ->willReturn(false);
 
         self::assertSame(
             [],

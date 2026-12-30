@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 
 /**
- * Several Swoole workers are clamped to one when the storage or the listener cannot be shared between processes.
+ * Several workers are clamped to one when they cannot share the storage or the listener, or PHP cannot fork them.
  *
  * @internal
  *

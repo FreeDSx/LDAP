@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
+use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
@@ -29,8 +30,10 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
+use function posix_getpid;
+
 /**
- * Suits one process with a fiber per client that lets the others run while it waits.
+ * Suits a process with a fiber per client that lets the others run while it waits.
  *
  * @internal
  *
@@ -38,11 +41,17 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 class FiberRuntime implements RuntimeInterface
 {
+    private ?OwnerReloadRequester $ownerReloads = null;
+
+    /**
+     * @param bool $isPooled Whether another process owns the server and forks those that serve its clients.
+     */
     public function __construct(
         private readonly EventLoop $loop,
         private readonly EventLoopTaskSpawner $tasks,
         private readonly ReloadRequester $reloadRequester,
         private readonly PhpRuntime $php,
+        private readonly bool $isPooled = false,
     ) {}
 
     public function sleeper(): SleeperInterface
@@ -63,9 +72,14 @@ class FiberRuntime implements RuntimeInterface
         return new BlockingStartupTaskRunner();
     }
 
+    /**
+     * Must be asked for first in the process that owns the server, before it forks.
+     */
     public function reloadRequester(): ReloadRequesterInterface
     {
-        return $this->reloadRequester;
+        return $this->isPooled
+            ? $this->ownerReloads ??= new OwnerReloadRequester(posix_getpid())
+            : $this->reloadRequester;
     }
 
     public function metricsStore(): MetricsStoreInterface
