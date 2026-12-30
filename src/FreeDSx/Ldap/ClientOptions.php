@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Socket\Io\IoInterface;
 
 /**
  * @api
@@ -58,6 +59,8 @@ final class ClientOptions
     private ?ReferralChaserInterface $referralChaser = null;
 
     private int $referralLimit = 10;
+
+    private ?IoInterface $io = null;
 
     /**
      * @param list<string> $servers
@@ -311,6 +314,26 @@ final class ClientOptions
     public function setReferralLimit(int $referralLimit): self
     {
         $this->referralLimit = $referralLimit;
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     */
+    public function getIo(): ?IoInterface
+    {
+        return $this->io;
+    }
+
+    /**
+     * How a server that is itself the client waits on the connection.
+     *
+     * @internal
+     */
+    public function setIo(IoInterface $io): self
+    {
+        $this->io = $io;
 
         return $this;
     }

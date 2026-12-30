@@ -16,6 +16,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 use function array_map;
 use function exec;
@@ -31,6 +32,8 @@ use const SIGKILL;
 #[Group('runner-twin-pcntl')]
 final class SyncReplPcntlUnreachableProviderTest extends SyncReplUnreachableProviderTestCase
 {
+    use PcntlRunnerTrait;
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();

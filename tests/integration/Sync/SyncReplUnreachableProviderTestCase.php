@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
@@ -28,14 +27,11 @@ use Tests\Support\FreeDSx\Ldap\TestWorker;
 use function in_array;
 use function microtime;
 
-use const SIGTERM;
-
 /**
  * A read-only replica whose provider is not running.
  */
 abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
 {
-    use PcntlRunnerTrait;
     use ReplicaMonitorTrait;
 
     public function setUp(): void
@@ -48,9 +44,8 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
     public function test_the_monitor_reports_a_replica_that_cannot_reach_its_provider(): void
     {
         $monitor = $this->waitForReplicaMonitor(
-            static fn(Entry $monitor): bool => $monitor->get('replicaState')?->firstValue() === 'retrying'
-                && (int) $monitor->get('replicaConsecutiveFailures')?->firstValue() >= 2
-                && $monitor->get('sharedSyncState')?->firstValue() === 'retrying',
+            static fn(Entry $monitor): bool => (int) $monitor->get('replicaConsecutiveFailures')?->firstValue() >= 2
+                && (int) $monitor->get('sharedSyncConsecutiveFailures')?->firstValue() >= 2,
         );
 
         self::assertSame(
@@ -92,7 +87,7 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
         $this->waitForReplicaMonitor(self::replicaStateIs('retrying'));
 
         $stoppedAt = microtime(true);
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $this->waitForServerExit(40.0);
 
         self::assertLessThan(
@@ -133,7 +128,7 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
             true,
         ));
 
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $output = $this->waitForServerExit(40.0);
 
         self::assertContains(

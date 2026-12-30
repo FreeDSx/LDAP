@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
@@ -27,14 +26,11 @@ use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 use Throwable;
 
-use const SIGHUP;
-
 /**
  * A read-only replica mirroring a locally spawned provider over RFC 4533.
  */
 abstract class SyncReplReplicaTestCase extends ServerTestCase
 {
-    use PcntlRunnerTrait;
     use ReplicaMonitorTrait;
     use ReplicaServingTrait;
 
@@ -59,7 +55,7 @@ abstract class SyncReplReplicaTestCase extends ServerTestCase
 
     protected function signalReload(): void
     {
-        $this->sendServerSignal(SIGHUP);
+        $this->requestServerReload();
     }
 
     /**

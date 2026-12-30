@@ -50,6 +50,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             ProcessTraits::class => static fn(): ProcessTraits => new ProcessTraits(
                 supportsMultipleWorkers: true,
                 descriptorsPerClient: 2,
+                socketsPerClient: 2,
             ),
             // The listener adds its own checks to these.
             ConfigurationChecks::class => $this->makeConfigurationChecks(...),

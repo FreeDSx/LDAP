@@ -142,7 +142,7 @@ trait ReplicaSharedConfigurationTestsTrait
         $persisted = $this->waitForReplica(ResumedRefreshScenario::PERSISTED_DN);
         $stray = $this->tryReadFromReplica(OutsideSharedConfigurationScenario::STRAY_DN);
 
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $output .= $this->waitForServerExit(10.0);
 
         self::assertSame(
@@ -180,7 +180,7 @@ trait ReplicaSharedConfigurationTestsTrait
         }
         $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
 
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $output .= $this->waitForServerExit(10.0);
 
         self::assertSame(

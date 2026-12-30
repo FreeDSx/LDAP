@@ -285,6 +285,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\ServerOptions;
@@ -1783,6 +1784,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $config,
                 $events,
             ),
+            $container->get(SocketRuntimeInterface::class)->io(),
         );
         $forwarder = new PasswordPolicyForwarder(
             $container->get(ReplicaPasswordStateStoreInterface::class),
@@ -1863,6 +1865,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $config,
                     $events,
                 ),
+                $container->get(SocketRuntimeInterface::class)->io(),
             ),
             consumer: new ReplicaConsumer(
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
@@ -1927,6 +1930,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $config,
                     $events,
                 ),
+                $container->get(SocketRuntimeInterface::class)->io(),
             ),
             consumer: new ReplicaConsumer(
                 new SharedConfigReloadTrigger(

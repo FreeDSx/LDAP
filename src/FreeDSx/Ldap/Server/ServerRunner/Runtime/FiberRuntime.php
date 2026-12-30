@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
-use FreeDSx\Ldap\Server\Initialization\Requirement\FiberRoleRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
@@ -76,15 +75,13 @@ class FiberRuntime implements RuntimeInterface
 
     public function requirements(ServerListenerOptionsInterface $options): array
     {
-        $requirements = [new FiberRoleRequirement($options)];
-
-        if ($this->php->isWindows()) {
-            $requirements[] = new RunnerExtensionsRequirement(
-                ['sockets'],
-                'The Fiber runner needs the sockets extension on Windows. Add "extension=sockets" to your php.ini.',
-            );
+        if (!$this->php->isWindows()) {
+            return [];
         }
 
-        return $requirements;
+        return [new RunnerExtensionsRequirement(
+            ['sockets'],
+            'The Fiber runner needs the sockets extension on Windows. Add "extension=sockets" to your php.ini.',
+        )];
     }
 }

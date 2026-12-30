@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\SyncRepl;
+use FreeDSx\Socket\Io\IoInterface;
 
 use function array_map;
 use function implode;
@@ -35,12 +36,14 @@ readonly class PrimaryConnectionFactory
     private ClientOptions $primary;
 
     /**
+     * @param IoInterface $io How the runner of this server waits on its sockets.
      * @param ?Dn $base The base a sync reads whole, or null for the data sync the consumer configures.
      * @param ?ClientOptions $primary The options to connect with, or null for those the consumer configures.
      */
     public function __construct(
         private ConsumerConfig $config,
         private PrimaryBinder $binder,
+        private IoInterface $io,
         private ?Dn $base = null,
         ?ClientOptions $primary = null,
     ) {
@@ -53,10 +56,12 @@ readonly class PrimaryConnectionFactory
     public static function forSharedConfiguration(
         ConsumerConfig $config,
         PrimaryBinder $binder,
+        IoInterface $io,
     ): self {
         return new self(
             $config,
             $binder,
+            $io,
             ConfigDn::Shared->dn(),
         );
     }
@@ -69,6 +74,7 @@ readonly class PrimaryConnectionFactory
         return new self(
             $this->config,
             $this->binder,
+            $this->io,
             $this->base,
             (clone $this->primary)->setTimeoutRead($seconds),
         );
@@ -84,7 +90,7 @@ readonly class PrimaryConnectionFactory
      */
     public function makeClient(): LdapClient
     {
-        return new LdapClient($this->primary);
+        return new LdapClient((clone $this->primary)->setIo($this->io));
     }
 
     public function connect(LdapClient $client): void

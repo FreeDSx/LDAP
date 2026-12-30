@@ -39,6 +39,15 @@ final class ConnectionCeilingTest extends TestCase
                 1_000,
                 250,
             ],
+            'two descriptors for each client' => [
+                new ConnectionCeiling(
+                    1_025,
+                    ConnectionCeiling::SPARE_DESCRIPTORS,
+                    2,
+                ),
+                5_000,
+                480,
+            ],
         ];
     }
 

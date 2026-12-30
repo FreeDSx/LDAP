@@ -45,7 +45,7 @@ jobs:
             php-versions: '8.3'
             database: 'mysql:8.4'
             suite: integration
-            exclude-groups: --exclude-group runner-twin-fiber --exclude-group runner-twin-fiber-mysql
+            exclude-groups: --exclude-group runner-twin-fiber-mysql
           - operating-system: windows-latest
             php-versions: '8.4'
             suite: integration

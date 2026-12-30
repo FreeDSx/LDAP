@@ -32,7 +32,6 @@ use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Utility\Uuid;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ProviderPasswordPolicyTrait;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaServingTrait;
@@ -48,7 +47,6 @@ use Throwable;
  */
 abstract class SyncReplForwardTestCase extends ServerTestCase
 {
-    use PcntlRunnerTrait;
     use ProviderPasswordPolicyTrait;
     use RawClientQueueTrait;
     use ReplicaServingTrait;

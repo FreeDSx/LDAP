@@ -232,7 +232,7 @@ trait ReplicaRefreshTestsTrait
             '12345',
         ));
 
-        $this->sendServerSignal(SIGTERM);
+        $this->requestServerShutdown();
         $output = $this->waitForServerExit(10.0);
 
         self::assertSame(
