@@ -58,9 +58,14 @@ interface PdoEntryWriteDialectInterface
     public function queryRenameEntry(): string;
 
     /**
-     * Re-key every entry the scope finds beneath a DN. Parameters end: [..., scope]
+     * The key of every entry the scope finds beneath a DN, held for the transaction to change. Parameters: [scope]
      */
-    public function queryRenameDescendants(DescendantScope $scope): string;
+    public function queryDescendantIds(DescendantScope $scope): string;
+
+    /**
+     * Re-key $count entries from beneath a renamed DN. Parameters end: [..., entry_id, ...]
+     */
+    public function queryRenameIn(int $count): string;
 
     /**
      * Find any entry beneath a DN whose stored or canonical DN exceeds a byte limit. Parameters: [scope, max, max]

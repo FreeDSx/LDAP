@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
+use PDO;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\ConnectionLossTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\RenameLockTestsTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 
 /**
@@ -24,6 +26,7 @@ class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
 {
     use ConnectionLossTestsTrait;
     use LinkedReferenceTestsTrait;
+    use RenameLockTestsTrait;
 
     private static ?ThrowawayMysqlDatabase $database = null;
 
@@ -54,7 +57,17 @@ class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
         ];
     }
 
-    protected static function databaseDsn(): string
+    protected static function databaseConnection(): PDO
+    {
+        return new PDO(
+            self::databaseDsn(),
+            getenv('MYSQL_USER') ?: 'root',
+            getenv('MYSQL_PASSWORD') ?: 'root',
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+        );
+    }
+
+    private static function databaseDsn(): string
     {
         return (string) self::$database?->dsn();
     }

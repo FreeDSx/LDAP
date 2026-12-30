@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\RoutingPdoConnect
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnections;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DeferredLinkWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DescendantRenamer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryIndexWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DnKeyRebuilder;
@@ -169,6 +170,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             PendingLinkWriter::class => $this->makePendingLinkWriter(...),
             DeferredLinkWriter::class => $this->makeDeferredLinkWriter(...),
             DnKeyRebuilder::class => $this->makeDnKeyRebuilder(...),
+            DescendantRenamer::class => fn(Container $container): DescendantRenamer => new DescendantRenamer(
+                $container->get(PdoConnection::class),
+                $container->get(PdoDialectInterface::class),
+                $this->subtreeScope($container),
+            ),
             EntryRowCodec::class => $this->makeEntryRowCodec(...),
             EntryReader::class => $this->makeReader(...),
             EntryLookupQueries::class => static fn(Container $container): EntryLookupQueries => new EntryLookupQueries(
@@ -633,7 +639,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PendingLinkWriter::class),
             $container->get(EntryRowCodec::class),
             $container->get(PdoErrorFactory::class),
-            $this->subtreeScope($container),
+            $container->get(DescendantRenamer::class),
             $container->get(NamingContextKeys::class),
         );
     }

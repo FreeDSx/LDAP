@@ -54,7 +54,7 @@ final class MysqlDialect implements PdoDialectInterface
     use PdoEntryListDialectTrait;
     use PdoEntryReadDialectTrait;
     use PdoEntryWriteDialectTrait {
-        queryRenameDescendants as private filteredRenameDescendants;
+        queryDescendantIds as private snapshotDescendantIds;
     }
     use PdoJournalDialectTrait;
     use PdoLinkReachDialectTrait;
@@ -181,31 +181,14 @@ final class MysqlDialect implements PdoDialectInterface
     }
 
     /**
-     * Reads the walk first into a materialized set of new DNs, as a filtered update locks every entry it checks and a
-     * multi-table one orders no assignment.
+     * Only a locking read finds an entry another transaction added and committed after this one took its snapshot.
      */
-    public function queryRenameDescendants(DescendantScope $scope): string
+    public function queryDescendantIds(DescendantScope $scope): string
     {
-        if ($scope === DescendantScope::DnSuffix) {
-            return $this->filteredRenameDescendants($scope);
-        }
-        [$stored, $canonical, $parent] = $this->renamedDescendantDNs();
-        $walk = $this->subtreeWalk();
-
-        return <<<SQL
-            UPDATE /*+ NO_MERGE(renamed) */ (
-                SELECT moved.entry_id,
-                    $stored AS dn,
-                    $canonical AS lc_dn,
-                    $parent AS lc_parent_dn
-                FROM ($walk) moved
-                JOIN entries ON entries.entry_id = moved.entry_id
-            ) renamed
-            STRAIGHT_JOIN entries e ON e.entry_id = renamed.entry_id
-            SET e.dn = renamed.dn,
-                e.lc_dn = renamed.lc_dn,
-                e.lc_parent_dn = renamed.lc_parent_dn
-        SQL;
+        return match ($scope) {
+            DescendantScope::ParentLinks => $this->lockingSubtreeWalk(),
+            DescendantScope::DnSuffix => $this->snapshotDescendantIds($scope) . ' ' . self::SHARE_LOCK,
+        };
     }
 
     /**
@@ -260,6 +243,14 @@ final class MysqlDialect implements PdoDialectInterface
         return false;
     }
 
+    /**
+     * Without the hint a small table is read and locked whole.
+     */
+    protected function entriesByKey(): string
+    {
+        return 'entries FORCE INDEX (PRIMARY)';
+    }
+
     protected function byteLength(string $column): string
     {
         return "LENGTH($column)";
@@ -301,6 +292,33 @@ final class MysqlDialect implements PdoDialectInterface
     protected function schemaName(): string
     {
         return 'mysql';
+    }
+
+    /**
+     * Without the join order and the hints MariaDB reads and locks every entry for each level.
+     */
+    private function lockingSubtreeWalk(): string
+    {
+        $lock = self::SHARE_LOCK;
+
+        return <<<SQL
+            WITH RECURSIVE subtree AS (
+                (
+                    SELECT entry_id, lc_dn
+                    FROM entries FORCE INDEX (idx_lc_parent_dn)
+                    WHERE lc_parent_dn = ?
+                    $lock
+                )
+                UNION ALL
+                (
+                    SELECT e.entry_id, e.lc_dn
+                    FROM subtree s
+                    STRAIGHT_JOIN entries e FORCE INDEX (idx_lc_parent_dn) ON e.lc_parent_dn = s.lc_dn
+                    $lock
+                )
+            )
+            SELECT entry_id FROM subtree
+        SQL;
     }
 
     /**
