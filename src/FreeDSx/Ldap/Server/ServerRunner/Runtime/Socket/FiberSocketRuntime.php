@@ -16,6 +16,8 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Socket\Io\EventLoopIo;
 use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 
 /**
  * Sockets that let the other clients of the process run while they wait on the event loop.
@@ -35,7 +37,12 @@ class FiberSocketRuntime implements SocketRuntimeInterface
 
     public function io(): IoInterface
     {
-        return new EventLoopIo($this->loop);
+        return new EventLoopIo($this->streamWaiter());
+    }
+
+    public function streamWaiter(): StreamWaiterInterface
+    {
+        return new EventLoopWaiter($this->loop);
     }
 
     public function capturesPeerCertificates(): bool

@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ReferralContext;
 use FreeDSx\Ldap\ReferralChaserInterface;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 
 use function count;
 
@@ -155,7 +156,12 @@ class ClientReferralHandler implements ResponseHandlerInterface
                     ...$messageTo->controls()->toArray(),
                 );
                 # Skip referrals that fail due to connection issues and not other issues
-            } catch (ConnectionException) {
+            } catch (ConnectionException $e) {
+                # A cancelled task must not go on with the next referral.
+                if ($e->getPrevious() instanceof WaitCancelledException) {
+                    throw $e;
+                }
+
                 continue;
                 # If the referral encountered other referrals but exhausted them, continue to the next one.
             } catch (OperationException $e) {

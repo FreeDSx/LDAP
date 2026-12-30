@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket;
 
 use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
 
 /**
@@ -29,6 +30,11 @@ class PcntlSocketRuntime implements SocketRuntimeInterface
     public function io(): IoInterface
     {
         return new BlockingIo(new BlockingSelectEnforcer());
+    }
+
+    public function streamWaiter(): ?StreamWaiterInterface
+    {
+        return null;
     }
 
     public function capturesPeerCertificates(): bool

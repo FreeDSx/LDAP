@@ -33,6 +33,7 @@ use FreeDSx\Ldap\Protocol\ClientProtocolHandler\ClientReferralHandler;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\ReferralChaserInterface;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -211,6 +212,37 @@ class ClientReferralHandlerTest extends TestCase
                         new LdapUrl('foo'),
                         new LdapUrl('bar'),
                     ),
+                ),
+            ),
+        );
+    }
+
+    public function test_it_should_not_continue_to_the_next_referral_if_the_task_was_cancelled(): void
+    {
+        $this->options
+            ->setReferral('follow')
+            ->setReferralChaser($this->mockChaser);
+        $cancelled = new ConnectionException(previous: new WaitCancelledException());
+        $this->mockLdapClient
+            ->expects(self::once())
+            ->method('send')
+            ->willThrowException($cancelled);
+
+        self::expectExceptionObject($cancelled);
+
+        $this->subject->handleResponse(
+            new LdapMessageRequest(
+                1,
+                new DeleteRequest('foo'),
+            ),
+            new LdapMessageResponse(
+                1,
+                new DeleteResponse(
+                    ResultCode::REFERRAL,
+                    '',
+                    '',
+                    new LdapUrl('foo'),
+                    new LdapUrl('bar'),
                 ),
             ),
         );

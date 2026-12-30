@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Control\ControlBag;
-use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 
 /**
  * @api
@@ -60,7 +60,7 @@ final class ClientOptions
 
     private int $referralLimit = 10;
 
-    private ?IoInterface $io = null;
+    private ?StreamWaiterInterface $streamWaiter = null;
 
     /**
      * @param list<string> $servers
@@ -318,22 +318,17 @@ final class ClientOptions
         return $this;
     }
 
-    /**
-     * @internal
-     */
-    public function getIo(): ?IoInterface
+    public function getStreamWaiter(): ?StreamWaiterInterface
     {
-        return $this->io;
+        return $this->streamWaiter;
     }
 
     /**
-     * How a server that is itself the client waits on the connection.
-     *
-     * @internal
+     * Waits for the server on an event loop, or blocks the process when null.
      */
-    public function setIo(IoInterface $io): self
+    public function setStreamWaiter(?StreamWaiterInterface $streamWaiter): self
     {
-        $this->io = $io;
+        $this->streamWaiter = $streamWaiter;
 
         return $this;
     }

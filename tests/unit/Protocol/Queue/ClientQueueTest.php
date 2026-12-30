@@ -36,10 +36,12 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Socket\Exception\ConnectionException;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Throwable;
@@ -372,14 +374,19 @@ final class ClientQueueTest extends TestCase
         );
     }
 
-    public function test_a_send_that_times_out_does_not_look_for_a_notice_of_disconnection(): void
+    /**
+     * @param class-string<ConnectionException> $failure
+     */
+    #[TestWith([WriteTimeoutException::class])]
+    #[TestWith([WaitCancelledException::class])]
+    public function test_a_send_that_no_longer_waits_does_not_look_for_a_notice_of_disconnection(string $failure): void
     {
         $queue = $this->queueFailingToSend(
-            new WriteTimeoutException('The peer did not take the data.'),
+            new $failure('The data was not taken.'),
             self::encodeNotification(ExtendedResponse::OID_NOTICE_OF_DISCONNECTION),
         );
 
-        $this->expectException(WriteTimeoutException::class);
+        $this->expectException($failure);
 
         $queue->sendMessage(new LdapMessageRequest(
             2,

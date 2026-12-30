@@ -14,9 +14,10 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket;
 
 use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 
 /**
- * How the listener's sockets work under its runner.
+ * How the sockets of a server work under its runner.
  *
  * @internal
  *
@@ -24,7 +25,15 @@ use FreeDSx\Socket\Io\IoInterface;
  */
 interface SocketRuntimeInterface
 {
+    /**
+     * How the listener and its clients wait.
+     */
     public function io(): IoInterface;
+
+    /**
+     * How a connection to another server waits, or null for one that blocks.
+     */
+    public function streamWaiter(): ?StreamWaiterInterface;
 
     /**
      * Whether a client's certificate can be read once TLS is negotiated.

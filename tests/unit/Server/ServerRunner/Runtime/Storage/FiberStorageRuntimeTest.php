@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -146,7 +147,7 @@ final class FiberStorageRuntimeTest extends TestCase
                 $tasks,
                 $clock,
                 RunnerConfig::forFiber(),
-                new ScriptStarter(new EventLoopIo($loop)),
+                new ScriptStarter(new EventLoopIo(new EventLoopWaiter($loop))),
             ),
             $this->php,
         );

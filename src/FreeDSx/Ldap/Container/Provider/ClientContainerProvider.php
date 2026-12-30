@@ -75,10 +75,10 @@ final class ClientContainerProvider implements ContainerProviderInterface
             ->setSslPeerName($clientOptions->getSslPeerName())
             ->setTimeoutConnect($clientOptions->getTimeoutConnect())
             ->setTimeoutRead($clientOptions->getTimeoutRead());
-        $io = $clientOptions->getIo();
+        $streamWaiter = $clientOptions->getStreamWaiter();
 
-        if ($io !== null) {
-            $socketOptions->setIo($io);
+        if ($streamWaiter !== null) {
+            $socketOptions->setStreamWaiter($streamWaiter);
         }
 
         $poolOptions = (new SocketPoolOptions($socketOptions))

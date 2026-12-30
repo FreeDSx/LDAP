@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -60,7 +61,7 @@ final class WorkerPdoTest extends TestCase
             $this->tasks,
             new SystemClock(),
             RunnerConfig::forFiber(),
-            new ScriptStarter(new EventLoopIo($loop)),
+            new ScriptStarter(new EventLoopIo(new EventLoopWaiter($loop))),
         ))->opener(
             $this->database->config(),
             new WorkerLimits(

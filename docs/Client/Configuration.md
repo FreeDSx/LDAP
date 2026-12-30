@@ -13,6 +13,7 @@ LDAP Client Configuration
     * [ClientOptions::setReferral](#setreferral)
     * [ClientOptions::setReferralLimit](#setreferrallimit)
     * [ClientOptions::setReferralChaser](#setreferralchaser)
+    * [ClientOptions::setStreamWaiter](#setstreamwaiter)
 * [SSL and TLS Options](#ssl-and-tls-options)
     * [ClientOptions::setUseSsl](#setusessl)
     * [ClientOptions::setSslValidateCert](#setsslvalidatecert)
@@ -154,6 +155,40 @@ Using the `client($options)` method you can control how your LdapClient is const
 needed logic beforehand, such as a StartTLS command.
 
 **Default**: `null`
+
+------------------
+#### setStreamWaiter
+
+Lets the client wait on the event loop of your application. Your other tasks keep running while it waits for the server.
+Use `ReactWaiter` for ReactPHP (needs `react/async`), or `RevoltWaiter` for Revolt and Amp:
+
+```php
+use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Socket\Io\Waiter\ReactWaiter;
+
+use function React\Async\async;
+
+$options = (new ClientOptions())
+    ->setServers(['dc1'])
+    ->setStreamWaiter(new ReactWaiter());
+
+$whoami = async(function () use ($options): ?string {
+    $ldap = new LdapClient($options);
+    $ldap->bind('cn=user,dc=example,dc=com', 'secret');
+
+    return $ldap->whoami();
+})();
+```
+
+A client works on one request at a time. Create a client for each task that sends requests at the same time as others.
+You can keep using a client after a task was cancelled during a search. A bind or StartTLS that was cancelled closes its
+connection.
+
+> [!NOTE]
+> Looking up the address of a host name still blocks your application.
+
+**Default**: `null` (the client blocks while it waits)
 
 ## SSL and TLS Options
 

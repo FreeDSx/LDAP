@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket;
 
 use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 
 /**
@@ -29,6 +30,14 @@ class SwooleSocketRuntime implements SocketRuntimeInterface
     public function io(): IoInterface
     {
         return new BlockingIo(new SwooleTimerEnforcer());
+    }
+
+    /**
+     * Swoole already turns a connection that blocks into one that yields.
+     */
+    public function streamWaiter(): ?StreamWaiterInterface
+    {
+        return null;
     }
 
     /**
