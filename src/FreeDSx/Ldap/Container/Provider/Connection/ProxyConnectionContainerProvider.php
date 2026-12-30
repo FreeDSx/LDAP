@@ -91,7 +91,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
     private function makeUpstreamClient(Container $container): LdapClient
     {
         $options = clone $container->get(ProxyOptions::class)->getClientOptions();
-        $options->setIo($container->get(SocketRuntimeInterface::class)->io());
+        $options->setStreamWaiter($container->get(SocketRuntimeInterface::class)->streamWaiter());
 
         return new LdapClient($options);
     }

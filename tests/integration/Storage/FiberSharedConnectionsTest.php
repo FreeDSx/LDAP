@@ -54,6 +54,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketOptions;
 use FreeDSx\Socket\SocketPool;
@@ -296,7 +297,7 @@ final class FiberSharedConnectionsTest extends TestCase
         );
         self::assertIsArray($pair);
 
-        $io = new EventLoopIo($this->container->get(EventLoop::class));
+        $io = new EventLoopIo(new EventLoopWaiter($this->container->get(EventLoop::class)));
         $handler = $this->container->get(ServerProtocolFactoryInterface::class)->make(new Socket(
             $pair[0],
             (new SocketOptions())->setIo($io),

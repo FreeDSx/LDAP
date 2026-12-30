@@ -258,7 +258,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-use FreeDSx\Socket\Io\BlockingIo;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\SocketPool;
@@ -1420,12 +1420,14 @@ class ContainerTest extends TestCase
 
     public function test_a_proxy_waits_on_its_upstream_the_way_its_runner_does_without_a_change_to_the_configured_options(): void
     {
-        $io = new BlockingIo();
+        $ofRunner = $this->createStub(StreamWaiterInterface::class);
+        $configured = $this->createStub(StreamWaiterInterface::class);
         $sockets = $this->createMock(SocketRuntimeInterface::class);
         $sockets
-            ->method('io')
-            ->willReturn($io);
+            ->method('streamWaiter')
+            ->willReturn($ofRunner);
         $options = new ProxyOptions(new ProxyServerOptions());
+        $options->getClientOptions()->setStreamWaiter($configured);
         $upstream = $this->openConnectionScope(Container::forProxy(
             $options,
             [SocketRuntimeInterface::class => $sockets],
@@ -1433,12 +1435,12 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             [
-                $io,
-                null,
+                $ofRunner,
+                $configured,
             ],
             [
-                $upstream->getOptions()->getIo(),
-                $options->getClientOptions()->getIo(),
+                $upstream->getOptions()->getStreamWaiter(),
+                $options->getClientOptions()->getStreamWaiter(),
             ],
         );
     }

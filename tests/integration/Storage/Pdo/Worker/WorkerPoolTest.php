@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerStarter;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
 use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketOptions;
 use PHPUnit\Framework\TestCase;
@@ -360,7 +361,7 @@ final class WorkerPoolTest extends TestCase
         );
         $server = new Socket(
             $accepted,
-            (new SocketOptions())->setIo(new EventLoopIo($this->loop)),
+            (new SocketOptions())->setStreamWaiter(new EventLoopWaiter($this->loop)),
         );
 
         $this->loop->run(function () use ($server): void {
@@ -419,7 +420,7 @@ final class WorkerPoolTest extends TestCase
         return new WorkerPool(
             new WorkerStarter(
                 ConnectionSettings::of(PdoConfig::forSqlite($database)),
-                new ScriptStarter(new EventLoopIo($this->loop)),
+                new ScriptStarter(new EventLoopIo(new EventLoopWaiter($this->loop))),
                 $memoryLimit,
             ),
             $this->loop,

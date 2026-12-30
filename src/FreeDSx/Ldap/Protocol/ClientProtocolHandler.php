@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
 use FreeDSx\Socket\Exception\ConnectionException as SocketException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 
 /**
  * Handles client specific protocol communication details.
@@ -90,8 +91,8 @@ class ClientProtocolHandler
 
             throw $exception;
         } catch (SocketException $exception) {
-            // A read timeout leaves the socket usable, unlike a transport failure.
-            if (!$exception instanceof IdleTimeoutException) {
+            // A read timeout or a cancelled task leaves the socket usable, unlike a transport failure.
+            if (!$exception instanceof IdleTimeoutException && !$exception instanceof WaitCancelledException) {
                 $this->queue?->closeAfterFailure();
             }
 

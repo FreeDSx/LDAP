@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\SyncRepl;
-use FreeDSx\Socket\Io\IoInterface;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 
 use function array_map;
 use function implode;
@@ -36,14 +36,14 @@ readonly class PrimaryConnectionFactory
     private ClientOptions $primary;
 
     /**
-     * @param IoInterface $io How the runner of this server waits on its sockets.
+     * @param ?StreamWaiterInterface $streamWaiter How a connection waits under the runner of this server, or null for one that blocks.
      * @param ?Dn $base The base a sync reads whole, or null for the data sync the consumer configures.
      * @param ?ClientOptions $primary The options to connect with, or null for those the consumer configures.
      */
     public function __construct(
         private ConsumerConfig $config,
         private PrimaryBinder $binder,
-        private IoInterface $io,
+        private ?StreamWaiterInterface $streamWaiter,
         private ?Dn $base = null,
         ?ClientOptions $primary = null,
     ) {
@@ -56,12 +56,12 @@ readonly class PrimaryConnectionFactory
     public static function forSharedConfiguration(
         ConsumerConfig $config,
         PrimaryBinder $binder,
-        IoInterface $io,
+        ?StreamWaiterInterface $streamWaiter,
     ): self {
         return new self(
             $config,
             $binder,
-            $io,
+            $streamWaiter,
             ConfigDn::Shared->dn(),
         );
     }
@@ -74,7 +74,7 @@ readonly class PrimaryConnectionFactory
         return new self(
             $this->config,
             $this->binder,
-            $this->io,
+            $this->streamWaiter,
             $this->base,
             (clone $this->primary)->setTimeoutRead($seconds),
         );
@@ -90,7 +90,7 @@ readonly class PrimaryConnectionFactory
      */
     public function makeClient(): LdapClient
     {
-        return new LdapClient((clone $this->primary)->setIo($this->io));
+        return new LdapClient((clone $this->primary)->setStreamWaiter($this->streamWaiter));
     }
 
     public function connect(LdapClient $client): void

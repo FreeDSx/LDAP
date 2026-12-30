@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
 use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
 use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -127,7 +128,7 @@ final class SocketServerFactoryTest extends TestCase
         $options = $subject->makeAndBind()->getOptions();
 
         self::assertEquals(
-            new EventLoopIo($loop),
+            new EventLoopIo(new EventLoopWaiter($loop)),
             $options->getIo(),
         );
         self::assertSame(

@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Reply;
 use FreeDSx\Ldap\Server\System\Process\Script\BlockingWait;
-use FreeDSx\Socket\Io\EventLoopIo;
+use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketOptions;
 use PHPUnit\Framework\TestCase;
@@ -68,7 +68,7 @@ final class WorkerConnectionTest extends TestCase
         $this->subject = new WorkerConnection(
             new Socket(
                 $pair[0],
-                (new SocketOptions())->setIo(new EventLoopIo($this->loop)),
+                (new SocketOptions())->setStreamWaiter(new EventLoopWaiter($this->loop)),
             ),
             new BlockingWait(
                 $pair[0],

@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\LdapQueue;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\PartialMessageException;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
 use FreeDSx\Socket\Queue\Message;
 use FreeDSx\Socket\SocketPool;
@@ -133,8 +134,8 @@ class ClientQueue extends LdapQueue
 
         try {
             $this->sendLdapMessage($messages);
-        } catch (WriteTimeoutException $e) {
-            // The server is still connected, and reading from it could wait for the timeout again.
+        } catch (WaitCancelledException|WriteTimeoutException $e) {
+            // The server is still connected, and reading from it could wait again.
             throw $e;
         } catch (ConnectionException $e) {
             $this->throwPendingDisconnectNotice();

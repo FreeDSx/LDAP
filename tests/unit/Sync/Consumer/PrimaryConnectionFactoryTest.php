@@ -17,7 +17,7 @@ use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
-use FreeDSx\Socket\Io\BlockingIo;
+use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 use PHPUnit\Framework\TestCase;
 
 final class PrimaryConnectionFactoryTest extends TestCase
@@ -39,7 +39,6 @@ final class PrimaryConnectionFactoryTest extends TestCase
     {
         $config = new ConsumerConfig(new ClientOptions());
         $binder = $this->createMock(PrimaryBinder::class);
-        $io = new BlockingIo();
 
         self::assertSame(
             [
@@ -50,12 +49,12 @@ final class PrimaryConnectionFactoryTest extends TestCase
                 PrimaryConnectionFactory::forSharedConfiguration(
                     $config,
                     $binder,
-                    $io,
+                    null,
                 )->syncsSharedConfiguration(),
                 (new PrimaryConnectionFactory(
                     $config,
                     $binder,
-                    $io,
+                    null,
                 ))->syncsSharedConfiguration(),
             ],
         );
@@ -68,7 +67,7 @@ final class PrimaryConnectionFactoryTest extends TestCase
         (new PrimaryConnectionFactory(
             $config,
             $this->createMock(PrimaryBinder::class),
-            new BlockingIo(),
+            null,
         ))->withReadTimeout(10);
 
         self::assertSame(
@@ -79,22 +78,23 @@ final class PrimaryConnectionFactoryTest extends TestCase
 
     public function test_a_client_waits_the_way_its_runner_does_without_a_change_to_the_configured_options(): void
     {
-        $config = new ConsumerConfig(new ClientOptions());
-        $io = new BlockingIo();
+        $ofRunner = $this->createStub(StreamWaiterInterface::class);
+        $configured = $this->createStub(StreamWaiterInterface::class);
+        $config = new ConsumerConfig((new ClientOptions())->setStreamWaiter($configured));
         $client = (new PrimaryConnectionFactory(
             $config,
             $this->createMock(PrimaryBinder::class),
-            $io,
+            $ofRunner,
         ))->makeClient();
 
         self::assertSame(
             [
-                $io,
-                null,
+                $ofRunner,
+                $configured,
             ],
             [
-                $client->getOptions()->getIo(),
-                $config->getPrimary()->getIo(),
+                $client->getOptions()->getStreamWaiter(),
+                $config->getPrimary()->getStreamWaiter(),
             ],
         );
     }

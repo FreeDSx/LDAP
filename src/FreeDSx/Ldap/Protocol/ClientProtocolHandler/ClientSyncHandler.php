@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\CancelRequestException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Socket\Exception\ConnectionException;
+use FreeDSx\Socket\Exception\WaitCancelledException;
 use FreeDSx\Ldap\Operation\Request\SyncRequest;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncIdSet;
@@ -123,7 +124,7 @@ class ClientSyncHandler extends ClientBasicHandler
                 $searchDone,
             );
         } catch (ConnectionException $e) {
-            if (!$this->wasCancelHandled) {
+            if (!$this->wasCancelHandled || $e instanceof WaitCancelledException) {
                 throw $e;
             }
             // OpenLDAP ITS#6138 (https://www.openldap.com/lists/openldap-bugs/200906/msg00012.html):
