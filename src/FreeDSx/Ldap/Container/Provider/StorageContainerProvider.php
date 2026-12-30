@@ -70,6 +70,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditingChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\UnrecordedChanges;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoChangeJournal;
@@ -86,6 +89,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\ServerOptions;
+use Psr\Log\NullLogger;
 
 /**
  * Builds the storage adapter selected by the StorageConfigInterface, plus the schema answers every adapter shares.
@@ -140,6 +144,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             EntryIndexReindexer::class => $this->makeEntryIndexReindexer(...),
             InMemoryChangeJournal::class => $this->makeInMemoryChangeJournal(...),
             ChangeJournalInterface::class => $this->makeChangeJournal(...),
+            ChangeRecorderInterface::class => $this->makeChangeRecorder(...),
         ];
     }
 
@@ -435,6 +440,24 @@ final class StorageContainerProvider implements ContainerProviderInterface
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
             ),
+        );
+    }
+
+    /**
+     * A recorder that keeps nothing when no change journal is configured to append to.
+     */
+    private function makeChangeRecorder(Container $container): ChangeRecorderInterface
+    {
+        $options = $container->get(ServerOptions::class);
+
+        if ($options->getChangeJournalConfig() === null) {
+            return new UnrecordedChanges();
+        }
+
+        return new ChangeRecorder(
+            $container->get(ChangeJournalInterface::class),
+            $container->get(NamingContextRegistry::class),
+            $options->getLogger() ?? new NullLogger(),
         );
     }
 
