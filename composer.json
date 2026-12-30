@@ -18,7 +18,7 @@
     "php": ">=8.3",
     "freedsx/asn1": "dev-main#ad76fca",
     "freedsx/event-loop": "dev-main#98851bd",
-    "freedsx/socket": "dev-main#f916d58",
+    "freedsx/socket": "dev-main#8a5d10a",
     "freedsx/sasl": "dev-main#9dcba11",
     "psr/log": "^3"
   },

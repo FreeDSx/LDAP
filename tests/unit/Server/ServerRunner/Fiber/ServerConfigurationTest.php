@@ -51,7 +51,7 @@ final class ServerConfigurationTest extends TestCase
         );
     }
 
-    public function test_a_reload_serves_its_connection_limit_up_to_what_the_process_can_wait_on(): void
+    public function test_a_reload_serves_its_connection_limit_and_is_counted(): void
     {
         $this->reloader
             ->method('reload')
@@ -65,7 +65,7 @@ final class ServerConfigurationTest extends TestCase
         $before = $this->subject->served()->maxConnections();
 
         self::assertSame(
-            [100, true, 960],
+            [100, true, 5_000],
             [$before, $this->subject->reload(), $this->subject->served()->maxConnections()],
         );
     }

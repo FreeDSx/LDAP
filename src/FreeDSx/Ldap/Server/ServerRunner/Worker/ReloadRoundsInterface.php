@@ -46,4 +46,14 @@ interface ReloadRoundsInterface
      * Records a round as applied, keeping the newest when workers finish out of order.
      */
     public function markApplied(int $round): void;
+
+    /**
+     * The newest round whose configuration any worker has started with.
+     */
+    public function startedWith(): int;
+
+    /**
+     * Records a round as started with, keeping the newest when workers start out of order.
+     */
+    public function markStartedWith(int $round): void;
 }

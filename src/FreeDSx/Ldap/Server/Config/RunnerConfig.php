@@ -70,7 +70,7 @@ final class RunnerConfig
     }
 
     /**
-     * One process that serves every client without the Swoole extension or forking.
+     * Many clients in one process, or in each of several, without the Swoole extension.
      */
     public static function forFiber(): self
     {
@@ -98,7 +98,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes the Swoole runner accepts on, or 0 for one per available CPU up to 16.
+     * Worker processes the Swoole and Fiber runners accept on, or 0 for one per available CPU up to 16.
      */
     public function getWorkers(): int
     {
@@ -106,7 +106,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes for the Swoole runner, clamped to one for in-memory storage or a unix socket.
+     * Worker processes for the Swoole and Fiber runners, clamped to one where they cannot share the storage or listener.
      */
     public function setWorkers(int $workers): self
     {

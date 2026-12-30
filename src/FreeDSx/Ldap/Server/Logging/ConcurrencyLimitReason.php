@@ -31,6 +31,11 @@ enum ConcurrencyLimitReason: string
     case UnixSocket = 'unix_socket';
 
     /**
+     * Several workers were configured where PHP cannot fork them, such as on Windows or without the pcntl extension.
+     */
+    case ForkUnavailable = 'fork_unavailable';
+
+    /**
      * Several workers share a port on a platform that gives every new connection to one of them.
      */
     case ConnectionsNotSpread = 'connections_not_spread';

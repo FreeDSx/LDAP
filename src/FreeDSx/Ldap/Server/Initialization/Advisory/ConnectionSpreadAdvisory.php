@@ -34,7 +34,7 @@ readonly class ConnectionSpreadAdvisory implements AdvisoryInterface
 
     public function warnings(): array
     {
-        if ($this->platformSpreadsConnections || $this->limit->workers() === 1) {
+        if ($this->platformSpreadsConnections || !$this->limit->bindsEachWorker()) {
             return [];
         }
 

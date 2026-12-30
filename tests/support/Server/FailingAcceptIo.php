@@ -55,6 +55,16 @@ final class FailingAcceptIo implements IoInterface
         );
     }
 
+    public function awaitClient(
+        $listener,
+        ?float $timeout,
+    ): bool {
+        return $this->io->awaitClient(
+            $listener,
+            $timeout,
+        );
+    }
+
     public function accept(
         $listener,
         ?float $timeout,

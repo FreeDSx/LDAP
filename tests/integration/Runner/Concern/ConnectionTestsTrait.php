@@ -33,8 +33,9 @@ use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
+use function array_unique;
 use function microtime;
-use function substr_count;
+use function preg_match_all;
 use function usleep;
 
 trait ConnectionTestsTrait
@@ -224,11 +225,7 @@ trait ConnectionTestsTrait
 
         $this->closeRawClients($this->openRawClients(100));
 
-        $this->authenticateUser();
-        self::assertSame(
-            'dn:cn=user,dc=foo,dc=bar',
-            $this->ldapClient()->whoami(),
-        );
+        self::assertTrue($this->pollUntil(fn(): bool => $this->bindsUser($this->buildClient('tcp'))));
     }
 
     public function testFailedAcceptsAreLoggedOnceAndTheClientWaitingOnThemIsServed(): void
@@ -247,12 +244,19 @@ trait ConnectionTestsTrait
             'dn:cn=user,dc=foo,dc=bar',
             $this->ldapClient()->whoami(),
         );
+        // Workers that share a listener each fail to accept the client, and name themselves in what they log.
+        preg_match_all(
+            '/.*Failed to accept incoming connection\..*/',
+            $this->waitForServerOutput('Accepting incoming connections recovered.'),
+            $failures,
+        );
+        self::assertNotSame(
+            [],
+            $failures[0],
+        );
         self::assertSame(
-            1,
-            substr_count(
-                $this->waitForServerOutput('Accepting incoming connections recovered.'),
-                'Failed to accept incoming connection.',
-            ),
+            array_unique($failures[0]),
+            $failures[0],
         );
     }
 

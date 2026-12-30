@@ -84,6 +84,7 @@ enum ServerEvent: string
     case ShutdownDraining               = 'server.shutdown.draining';
     case ShutdownForced                 = 'server.shutdown.forced';
     case ShutdownCompleted              = 'server.shutdown.completed';
+    case ProcessLost                    = 'server.process.lost';
     case ProcessRestartDelayed          = 'server.process.restart_delayed';
     case ClientConnected                = 'server.client.connected';
     case ClientRejected                 = 'server.client.rejected';
@@ -127,6 +128,7 @@ enum ServerEvent: string
             self::OperationFailed,
             self::StartRefused,
             self::ServerAcceptFailed,
+            self::ProcessLost,
             self::ClientError,
             self::ReloadFailed,
             self::ReloadNotAdopted,
@@ -250,6 +252,7 @@ enum ServerEvent: string
             self::ShutdownDraining => 'Accept loop ended, draining active connections.',
             self::ShutdownForced => 'Shutdown timeout exceeded, forcing close of active connections.',
             self::ShutdownCompleted => 'The server shutdown process has completed.',
+            self::ProcessLost => 'A process of the server ended unexpectedly or could not start, and is replaced.',
             self::ProcessRestartDelayed => 'A process that ended soon after starting waited before restarting.',
             self::ClientConnected => 'A new client has connected.',
             self::ClientRejected => 'A client connection was rejected.',

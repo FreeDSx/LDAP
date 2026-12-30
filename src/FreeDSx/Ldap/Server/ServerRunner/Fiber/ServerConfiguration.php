@@ -30,7 +30,7 @@ use function time;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ServerConfiguration
+class ServerConfiguration implements ServerConfigurationInterface
 {
     public function __construct(
         private readonly RunnerConfiguration $configuration,
@@ -48,11 +48,6 @@ class ServerConfiguration
         );
     }
 
-    /**
-     * A failure keeps the configuration.
-     *
-     * @return bool whether a new configuration was adopted
-     */
     public function reload(): bool
     {
         if (!$this->configuration->reload([])) {
@@ -67,9 +62,11 @@ class ServerConfiguration
         return true;
     }
 
-    /**
-     * Replaced by a reload along with the rest.
-     */
+    public function isBehind(): bool
+    {
+        return false;
+    }
+
     public function events(): EventLogger
     {
         return $this->configuration->events();

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -40,6 +41,7 @@ readonly class WorkerLimit
     public function __construct(
         private ServerListenerOptionsInterface $options,
         private SystemResources $resources,
+        private PhpRuntime $php,
         private bool $backendSupportsMultipleWorkers,
     ) {}
 
@@ -48,7 +50,7 @@ readonly class WorkerLimit
      */
     public function workers(): int
     {
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole) || $this->reason() !== null) {
+        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->reason() !== null) {
             return 1;
         }
 
@@ -56,15 +58,28 @@ readonly class WorkerLimit
     }
 
     /**
-     * What limits several configured workers to one, with the storage taking precedence over the transport.
+     * Whether several workers each bind the port for themselves, rather than share one listener.
+     */
+    public function bindsEachWorker(): bool
+    {
+        return $this->options->isRunnerMode(RunnerMode::Swoole) && $this->workers() > 1;
+    }
+
+    /**
+     * What limits several configured workers to one, with the storage taking precedence.
      */
     public function reason(): ?ConcurrencyLimitReason
     {
-        if (!$this->options->isRunnerMode(RunnerMode::Swoole) || $this->requested() === 1) {
+        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->requested() === 1) {
             return null;
         }
         if (!$this->backendSupportsMultipleWorkers) {
             return ConcurrencyLimitReason::StorageNotShareable;
+        }
+        if ($this->options->isRunnerMode(RunnerMode::Fiber)) {
+            return $this->canFork()
+                ? null
+                : ConcurrencyLimitReason::ForkUnavailable;
         }
         // Each worker binds the path anew, leaving only the last worker's socket reachable.
         if ($this->options->getNetworkConfig()->isUnixSocket()) {
@@ -89,6 +104,12 @@ readonly class WorkerLimit
             self::MAX_AUTO_DETECTED,
             $this->fittingMemory(),
         );
+    }
+
+    private function canFork(): bool
+    {
+        return $this->php->hasFunction('pcntl_fork')
+            && $this->php->hasFunction('posix_kill');
     }
 
     private function fittingMemory(): int

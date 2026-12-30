@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use FreeDSx\Ldap\Server\Metrics\Observation\MetricObservationInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\ServerRunner\ServedConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
@@ -138,6 +139,30 @@ final class ConnectionAcceptorTest extends TestCase
             $this->rejectionReasons(),
         );
         self::assertFalse($arriving->isConnected());
+    }
+
+    public function test_a_connection_past_what_the_process_can_wait_on_is_rejected_whatever_the_server_allows(): void
+    {
+        $subject = $this->acceptorSpawningWith(
+            new CoroutineTaskSpawner(),
+            ceiling: new ConnectionCeiling(1),
+        );
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket(), $this->connectedSocket()],
+            onDrained: $subject->shutdown(...),
+        );
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilEnded(new CallLog()));
+
+        Coroutine\run(static function () use ($subject, $server): void {
+            $subject->accept($server);
+        });
+
+        self::assertSame(
+            ['connection_limit'],
+            $this->rejectionReasons(),
+        );
     }
 
     public function test_a_client_is_served_and_logged_with_its_address(): void
@@ -744,6 +769,7 @@ final class ConnectionAcceptorTest extends TestCase
     private function acceptorSpawningWith(
         TaskSpawnerInterface $spawner,
         StoppableSleeperInterface $sleeper = new CoroutineStoppableSleeper(),
+        ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ): ConnectionAcceptor {
         return new ConnectionAcceptor(
             new ServedConfiguration(
@@ -753,6 +779,7 @@ final class ConnectionAcceptorTest extends TestCase
                     $this->logger,
                     EventLogPolicy::default(),
                 ),
+                $ceiling,
             ),
             false,
             $this->connectionSlots,

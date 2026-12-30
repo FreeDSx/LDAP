@@ -56,9 +56,20 @@ readonly class ServedConfiguration
         $this->options->getOnServerReady()?->__invoke();
     }
 
+    /**
+     * The most connections to the server, with no limit when zero or less.
+     */
     public function maxConnections(): int
     {
-        return $this->ceiling->applyTo($this->options->getNetworkConfig()->getMaxConnections());
+        return $this->options->getNetworkConfig()->getMaxConnections();
+    }
+
+    /**
+     * The most connections this one process can serve, with no limit when zero.
+     */
+    public function maxConnectionsOfProcess(): int
+    {
+        return $this->ceiling->applyTo(0);
     }
 
     public function acceptTimeout(): float

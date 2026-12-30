@@ -1,0 +1,72 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * This file is part of the FreeDSx LDAP package.
+ *
+ * (c) Chad Sikorra <Chad.Sikorra@gmail.com>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
+
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
+use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\WaitingTask;
+use FreeDSx\Socket\SocketServerInterface;
+
+use function cli_set_process_title;
+
+/**
+ * Runs the background tasks of a pool apart from the workers that serve clients.
+ *
+ * @internal
+ *
+ * @author Chad Sikorra <Chad.Sikorra@gmail.com>
+ */
+readonly class TaskProcess implements PooledProcessInterface
+{
+    private const TITLE = 'freedsx: background tasks';
+
+    public function __construct(
+        private EventLoopTaskSpawner $tasks,
+        private BackgroundTasksInterface $backgroundTasks,
+        private ServerSignalsInterface $signals,
+    ) {}
+
+    public function run(
+        int $id,
+        SocketServerInterface $listener,
+        bool $replacesLost,
+    ): void {
+        $listener->close(shutdown: false);
+        @cli_set_process_title(self::TITLE);
+
+        if ($replacesLost) {
+            $this->backgroundTasks->recordLostProcess();
+        }
+        $this->tasks->runLoop($this->runTasks(...));
+    }
+
+    private function runTasks(): void
+    {
+        $shutdown = $this->tasks->spawnWaiting();
+        $this->signals->listen(
+            fn() => $shutdown->run(fn() => $this->stop($shutdown)),
+            // The tasks keep the configuration they started with.
+            static fn(): null => null,
+        );
+        $this->backgroundTasks->start();
+    }
+
+    private function stop(WaitingTask $shutdown): void
+    {
+        $this->tasks->useMemoryReserve();
+        $this->backgroundTasks->stop();
+        $shutdown->stop();
+    }
+}
