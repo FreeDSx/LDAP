@@ -41,6 +41,7 @@ use FreeDSx\Ldap\Server\Proxy\ProxyBindResetMiddleware;
 use FreeDSx\Ldap\Server\Proxy\ProxyRequestForwarder;
 use FreeDSx\Ldap\Server\Proxy\ProxyRequestPipeline;
 use FreeDSx\Ldap\Server\Proxy\ProxyUpstreamSession;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Socket\SocketInterface;
 
@@ -56,9 +57,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
     {
         return [
             ServerQueue::class => $this->makeServerQueue(...),
-            LdapClient::class => static fn(Container $container): LdapClient => new LdapClient(
-                $container->get(ProxyOptions::class)->getClientOptions(),
-            ),
+            LdapClient::class => $this->makeUpstreamClient(...),
             ProxyUpstreamSession::class => $this->makeUpstreamSession(...),
             SessionTeardownInterface::class => static fn(Container $container): ProxyUpstreamSession
                 => $container->get(ProxyUpstreamSession::class),
@@ -84,6 +83,17 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
             arrival: $container->get(RequestArrival::class),
             readAhead: new ReadAheadBuffer(),
         );
+    }
+
+    /**
+     * Waits on the upstream the way the runner waits on its clients.
+     */
+    private function makeUpstreamClient(Container $container): LdapClient
+    {
+        $options = clone $container->get(ProxyOptions::class)->getClientOptions();
+        $options->setIo($container->get(SocketRuntimeInterface::class)->io());
+
+        return new LdapClient($options);
     }
 
     private function makeUpstreamSession(Container $container): ProxyUpstreamSession

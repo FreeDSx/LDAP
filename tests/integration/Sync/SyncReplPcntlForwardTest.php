@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use PHPUnit\Framework\Attributes\Group;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 
 /**
  * A ppolicy-forwarding replica under the PCNTL runner.
@@ -21,6 +22,8 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('runner-twin-pcntl')]
 final class SyncReplPcntlForwardTest extends SyncReplForwardTestCase
 {
+    use PcntlRunnerTrait;
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();

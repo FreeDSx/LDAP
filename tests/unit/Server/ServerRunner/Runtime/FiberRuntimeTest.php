@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\EventLoop\EventLoop;
-use FreeDSx\Ldap\Server\Initialization\Requirement\FiberRoleRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\FiberRuntime;
@@ -34,29 +33,24 @@ final class FiberRuntimeTest extends TestCase
         $this->subject = $this->runtime(isWindows: false);
     }
 
-    public function test_it_requires_a_role_that_connects_to_no_other_server(): void
+    public function test_it_requires_nothing_of_a_server_on_unix(): void
     {
-        $options = TestServerOptions::defaults();
-
-        self::assertEquals(
-            [new FiberRoleRequirement($options)],
-            $this->subject->requirements($options),
+        self::assertSame(
+            [],
+            $this->subject->requirements(TestServerOptions::defaults()),
         );
     }
 
-    public function test_it_also_requires_the_sockets_extension_on_windows(): void
+    public function test_it_requires_the_sockets_extension_on_windows(): void
     {
-        $options = TestServerOptions::defaults();
-
         self::assertEquals(
             [
-                new FiberRoleRequirement($options),
                 new RunnerExtensionsRequirement(
                     ['sockets'],
                     'The Fiber runner needs the sockets extension on Windows. Add "extension=sockets" to your php.ini.',
                 ),
             ],
-            $this->runtime(isWindows: true)->requirements($options),
+            $this->runtime(isWindows: true)->requirements(TestServerOptions::defaults()),
         );
     }
 

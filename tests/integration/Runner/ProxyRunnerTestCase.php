@@ -31,7 +31,6 @@ use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\SyncRepl;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RequestBudgetTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RunnerArgsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
@@ -54,7 +53,6 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
 {
     use RawClientQueueTrait;
     use DripsRequestsTrait;
-    use PcntlRunnerTrait;
     use RequestBudgetTestsTrait;
     use RunnerArgsTrait;
 

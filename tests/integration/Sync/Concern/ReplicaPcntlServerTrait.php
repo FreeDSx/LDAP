@@ -13,11 +13,15 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+
 /**
  * Shares one read-only replica under the PCNTL runner between a class's tests.
  */
 trait ReplicaPcntlServerTrait
 {
+    use PcntlRunnerTrait;
+
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();

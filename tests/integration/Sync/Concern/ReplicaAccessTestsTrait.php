@@ -723,6 +723,9 @@ trait ReplicaAccessTestsTrait
         ))
             ->get(WriteEntryInterface::class)
             ->store(EntryFixture::withUuid($entry));
+
+        // Windows removes no file that is still open, and the next server starts on a new database.
+        gc_collect_cycles();
     }
 
     private static function readResult(LdapClient $client): int

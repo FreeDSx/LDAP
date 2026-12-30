@@ -314,7 +314,6 @@ Writes run on up to 4 more with MySQL, and on one more with SQLite. A reload doe
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         | About the same as Swoole                           |
 | Connections                         | Up to [setMaxConnections](#setmaxconnections)      | Up to [setMaxConnections](#setmaxconnections)                        | The same on PHP 8.6, fewer [before it](#connections-on-the-fiber-runner) |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            | Supported                                          |
-| Proxy or replica                    | Supported                                          | Supported                                                            | Refused at startup                                 |
 | Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | On Windows, the sockets extension; elsewhere, the pcntl extension for [signals](#signals) |
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
@@ -337,7 +336,8 @@ more on memory.
 
 Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 960 clients,
 even when [setMaxConnections](#setmaxconnections) is higher. Set it no higher than that to start without the
-[warning](#concurrency-limits). It accepts fewer once many requests have been in progress at the same time.
+[warning](#concurrency-limits). It accepts fewer once many requests have been in progress at the same time. A proxy
+accepts about half as many, since each client also has a connection to the server behind it.
 
 On Windows before PHP 8.6, it accepts about 250 clients.
 

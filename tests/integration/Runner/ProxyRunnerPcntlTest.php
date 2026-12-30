@@ -13,7 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+
 /**
  * Runs the shared proxy runner suite against the PcntlServerRunner.
  */
-final class ProxyRunnerPcntlTest extends ProxyRunnerTestCase {}
+final class ProxyRunnerPcntlTest extends ProxyRunnerTestCase
+{
+    use PcntlRunnerTrait;
+}

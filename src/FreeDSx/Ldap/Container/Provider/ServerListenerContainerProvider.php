@@ -161,14 +161,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ReloadRequester::class => static fn(Container $c): ReloadRequester => new ReloadRequester(
                 $c->get(EventLoopTaskSpawner::class),
             ),
-            ConnectionCeiling::class => static fn(Container $c): ConnectionCeiling => new ConnectionCeiling(
-                $c->get(SocketRuntimeInterface::class)->watchableStreams(),
-                $c->get(WorkerLimits::class)->total() + (
-                    $c->get(PhpRuntime::class)->isWindows()
-                        ? ConnectionCeiling::SPARE_SOCKETS
-                        : ConnectionCeiling::SPARE_DESCRIPTORS
-                ),
-            ),
+            ConnectionCeiling::class => $this->makeConnectionCeiling(...),
             RuntimeInterface::class => $this->makeRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
             StorageRuntimeInterface::class => $this->makeStorageRuntime(...),
@@ -258,6 +251,26 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             lifecycle: $container->get(TaskLifecycle::class),
             gracefulStopSeconds: $options->getNetworkConfig()->getShutdownTimeout(),
             reporters: $container->get(ChildReporterFactoryInterface::class),
+        );
+    }
+
+    private function makeConnectionCeiling(Container $container): ConnectionCeiling
+    {
+        $watchable = $container->get(SocketRuntimeInterface::class)->watchableStreams();
+        $workers = $container->get(WorkerLimits::class)->total();
+
+        // Windows counts only what is waited on now, and a client waits on one of its sockets at a time.
+        if ($container->get(PhpRuntime::class)->isWindows()) {
+            return new ConnectionCeiling(
+                $watchable,
+                $workers + ConnectionCeiling::SPARE_SOCKETS,
+            );
+        }
+
+        return new ConnectionCeiling(
+            $watchable,
+            $workers + ConnectionCeiling::SPARE_DESCRIPTORS,
+            $container->get(ProcessTraits::class)->socketsPerClient,
         );
     }
 

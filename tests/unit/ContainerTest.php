@@ -219,6 +219,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Guard\BindStrategy\PasswordPolicyBindStra
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskNotStartedException;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
@@ -235,9 +236,11 @@ use FreeDSx\Ldap\Server\Proxy\ProxyUpstreamSession;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
@@ -253,6 +256,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\SocketPool;
@@ -1393,6 +1397,31 @@ class ContainerTest extends TestCase
         );
     }
 
+    public function test_a_proxy_waits_on_its_upstream_the_way_its_runner_does_without_a_change_to_the_configured_options(): void
+    {
+        $io = new BlockingIo();
+        $sockets = $this->createMock(SocketRuntimeInterface::class);
+        $sockets
+            ->method('io')
+            ->willReturn($io);
+        $options = new ProxyOptions(new ProxyServerOptions());
+        $upstream = $this->openConnectionScope(Container::forProxy(
+            $options,
+            [SocketRuntimeInterface::class => $sockets],
+        ))->get(LdapClient::class);
+
+        self::assertSame(
+            [
+                $io,
+                null,
+            ],
+            [
+                $upstream->getOptions()->getIo(),
+                $options->getClientOptions()->getIo(),
+            ],
+        );
+    }
+
     public function test_a_uid_value_is_held_once_by_a_proxy_and_three_times_by_a_directory_on_any_storage(): void
     {
         $value = 'cn=' . substr(
@@ -2045,9 +2074,52 @@ class ContainerTest extends TestCase
             new ProcessTraits(
                 supportsMultipleWorkers: true,
                 descriptorsPerClient: 2,
+                socketsPerClient: 2,
             ),
             $this->proxyContainer()->get(ProcessTraits::class),
         );
+    }
+
+    #[DataProvider('proxyCeilingProvider')]
+    public function test_the_streams_a_process_can_wait_on_limit_the_clients_of_a_proxy(
+        bool $isWindows,
+        int $expected,
+    ): void {
+        $sockets = $this->createMock(SocketRuntimeInterface::class);
+        $sockets
+            ->method('watchableStreams')
+            ->willReturn(1_024);
+        $php = $this->createMock(PhpRuntime::class);
+        $php
+            ->method('isWindows')
+            ->willReturn($isWindows);
+        $container = Container::forProxy(
+            new ProxyOptions(new ProxyServerOptions()),
+            [
+                SocketRuntimeInterface::class => $sockets,
+                PhpRuntime::class => $php,
+            ],
+        );
+
+        self::assertSame(
+            $expected,
+            $container->get(ConnectionCeiling::class)->applyTo(5_000),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{bool, int}>
+     */
+    public static function proxyCeilingProvider(): iterable
+    {
+        yield 'each client takes two where open streams count' => [
+            false,
+            480,
+        ];
+        yield 'each client takes one where only streams waited on now count' => [
+            true,
+            1_018,
+        ];
     }
 
     public function test_a_proxy_has_no_background_tasks(): void
@@ -2296,14 +2368,15 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_the_fiber_runner_refuses_to_start_a_proxy(): void
+    public function test_the_fiber_runner_starts_a_proxy(): void
     {
         $container = $this->proxyContainerFor(new ProxyServerOptions(runnerConfig: RunnerConfig::forFiber()));
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The Fiber runner cannot run a proxy.');
-
         $container->get(ServerInitialization::class)->start();
+
+        self::assertInstanceOf(
+            FiberServerRunner::class,
+            $container->get(ServerRunnerInterface::class),
+        );
     }
 
     public function test_a_proxy_on_a_unix_socket_is_clamped_to_one_process_and_says_why(): void
