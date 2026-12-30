@@ -124,7 +124,7 @@ trait ConnectionLossTestsTrait
         );
     }
 
-    abstract protected static function databaseDsn(): string;
+    abstract protected static function databaseConnection(): PDO;
 
     /**
      * @param callable(): mixed $request
@@ -146,12 +146,7 @@ trait ConnectionLossTestsTrait
 
     private function dropTheServersDatabaseConnections(): void
     {
-        $pdo = new PDO(
-            static::databaseDsn(),
-            getenv('MYSQL_USER') ?: 'root',
-            getenv('MYSQL_PASSWORD') ?: 'root',
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-        );
+        $pdo = static::databaseConnection();
         $statement = $pdo->query(
             'SELECT ID FROM information_schema.PROCESSLIST WHERE DB = DATABASE() AND ID <> CONNECTION_ID()',
         );

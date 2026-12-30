@@ -81,22 +81,29 @@ trait PdoEntryWriteDialectTrait
         SQL;
     }
 
+    public function queryDescendantIds(DescendantScope $scope): string
+    {
+        return match ($scope) {
+            DescendantScope::ParentLinks => $this->subtreeWalk(),
+            DescendantScope::DnSuffix => "SELECT entry_id FROM entries WHERE {$this->descendantCondition($scope)}",
+        };
+    }
+
     /**
-     * One pass, since the walk reaches a deep entry only through parent links this statement rewrites.
-     *
      * The stored DN is assigned first, because MySQL evaluates each assignment against the preceding ones.
      */
-    public function queryRenameDescendants(DescendantScope $scope): string
+    public function queryRenameIn(int $count): string
     {
         [$stored, $canonical, $parent] = $this->renamedDescendantDNs();
-        $descendants = $this->descendantCondition($scope);
+        $entries = $this->entriesByKey();
+        $markers = SqlFilterUtility::markers($count);
 
         return <<<SQL
-            UPDATE entries
+            UPDATE $entries
             SET dn = $stored,
                 lc_dn = $canonical,
                 lc_parent_dn = $parent
-            WHERE $descendants
+            WHERE entry_id IN ($markers)
         SQL;
     }
 
@@ -153,6 +160,14 @@ trait PdoEntryWriteDialectTrait
             $canonical,
             $this->replaceDnSuffix('lc_parent_dn'),
         ];
+    }
+
+    /**
+     * The entry table, for a statement that names the rows it changes by their key.
+     */
+    protected function entriesByKey(): string
+    {
+        return 'entries';
     }
 
     /**

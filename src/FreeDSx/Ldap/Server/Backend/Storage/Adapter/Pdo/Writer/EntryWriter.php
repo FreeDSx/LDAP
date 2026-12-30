@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoEntryWriteDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoRowLockDialectInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LockableTable;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
@@ -70,7 +69,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
         private PendingLinkWriter $pending,
         private EntryRowCodec $codec,
         private PdoErrorFactory $errors,
-        private DescendantScope $renameScope,
+        private DescendantRenamer $descendants,
         private NamingContextKeys $keys,
     ) {}
 
@@ -259,12 +258,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
             );
 
             $this->translatingRefusal(
-                function () use ($rename): void {
-                    $this->connection->execute(
-                        $this->dialect->queryRenameDescendants($this->renameScope),
-                        $this->renameDescendantParams($rename),
-                    );
-                },
+                fn() => $this->descendants->rename($rename),
                 $landsOn,
             );
 
@@ -286,7 +280,7 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
             $dialectMax = $this->dialect->maxDnLength();
 
             if ($dialectMax === null || $dialectMax > Dn::MAX_LENGTH) {
-                $this->assertDescendantsFit($rename);
+                $this->descendants->assertRenamedFit($rename);
             }
 
             // A moved subtree can put many DNs in place at once, so nothing narrows which parked values may settle.
@@ -631,31 +625,6 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
     }
 
     /**
-     * The DN lengths are counted in characters, matching what the dialect's SUBSTR and length functions slice on.
-     *
-     * @return list<string|int>
-     */
-    private function renameDescendantParams(SubtreeRename $rename): array
-    {
-        $storedLength = mb_strlen($rename->fromDisplay, 'UTF-8');
-        $canonicalLength = mb_strlen($rename->lcFrom, 'UTF-8');
-
-        return [
-            $storedLength,
-            $rename->fromDisplay,
-            $storedLength,
-            $rename->toDisplay,
-            $canonicalLength,
-            $rename->lcTo,
-            $canonicalLength,
-            $rename->lcTo,
-            $canonicalLength,
-            $rename->lcTo,
-            $this->renameScope->bindingFor($rename->lcFrom),
-        ];
-    }
-
-    /**
      * @throws RuntimeException when the row was written in this transaction but cannot be read back
      */
     private function entryIdFor(Dn $normDn): int
@@ -764,30 +733,6 @@ readonly class EntryWriter implements WriteEntryInterface, RowLockableInterface,
                     $max,
                 ),
             );
-        }
-    }
-
-    /**
-     * @throws DnTooLongException when a renamed descendant exceeds the maximum supported DN length
-     */
-    private function assertDescendantsFit(SubtreeRename $rename): void
-    {
-        $row = $this->connection
-            ->execute(
-                $this->dialect->queryDescendantExceedsDnLength($this->renameScope),
-                [
-                    $this->renameScope->bindingFor($rename->lcTo),
-                    Dn::MAX_LENGTH,
-                    Dn::MAX_LENGTH,
-                ],
-            )
-            ->fetch();
-
-        if ($row !== false) {
-            throw new DnTooLongException(sprintf(
-                'The resulting DN exceeds the maximum supported length of %d bytes.',
-                Dn::MAX_LENGTH,
-            ));
         }
     }
 
