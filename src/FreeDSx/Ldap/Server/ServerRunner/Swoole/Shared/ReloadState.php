@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared;
 
+use FreeDSx\Ldap\Server\ServerRunner\Worker\ReloadRoundsInterface;
 use Swoole\Atomic;
 
 /**
@@ -22,7 +23,7 @@ use Swoole\Atomic;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class ReloadState
+readonly class ReloadState implements ReloadRoundsInterface
 {
     private Atomic $requested;
 
@@ -40,17 +41,11 @@ readonly class ReloadState
         $this->applied = new Atomic();
     }
 
-    /**
-     * The newest round any worker has asked for.
-     */
     public function requested(): int
     {
         return $this->requested->get();
     }
 
-    /**
-     * Joins the newest round while no worker has begun reading for it, and otherwise opens the next one.
-     */
     public function request(): void
     {
         $round = $this->requested->get();
@@ -63,9 +58,6 @@ readonly class ReloadState
         }
     }
 
-    /**
-     * Records that a worker is about to read the configuration for a round.
-     */
     public function markBegun(int $round): void
     {
         self::raise(
@@ -74,17 +66,11 @@ readonly class ReloadState
         );
     }
 
-    /**
-     * The newest round any worker has applied.
-     */
     public function applied(): int
     {
         return $this->applied->get();
     }
 
-    /**
-     * Records a round as applied, keeping the newest when workers finish out of order.
-     */
     public function markApplied(int $round): void
     {
         self::raise(

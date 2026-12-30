@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
+namespace FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
@@ -27,7 +27,7 @@ use function max;
 use function min;
 
 /**
- * How many workers a Swoole server accepts on, and what limits it to one when several are configured.
+ * How many workers a server accepts on, and what limits it to one when several are configured.
  *
  * @internal
  *

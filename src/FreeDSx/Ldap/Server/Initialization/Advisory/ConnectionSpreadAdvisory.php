@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 
 /**
  * Several Swoole workers add no capacity on a platform that gives every connection on their shared port to one.

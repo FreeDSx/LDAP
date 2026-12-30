@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\ServerRunner\Swoole;
+namespace FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 /**
@@ -43,7 +42,7 @@ class WorkerConfiguration
 
     public function __construct(
         private readonly RunnerConfiguration $configuration,
-        private readonly ReloadState $reloadState,
+        private readonly ReloadRoundsInterface $reloadRounds,
     ) {}
 
     public function options(): ServerListenerOptionsInterface
@@ -68,12 +67,12 @@ class WorkerConfiguration
      */
     public function adoptOnStart(array $context): void
     {
-        $this->seenRound = $this->reloadState->requested();
+        $this->seenRound = $this->reloadRounds->requested();
         if ($this->seenRound === 0 || !$this->configuration->canReload()) {
             return;
         }
 
-        $this->reloadState->markBegun($this->seenRound);
+        $this->reloadRounds->markBegun($this->seenRound);
         if ($this->configuration->reload($context)) {
             $this->adoptedRound = $this->seenRound;
 
@@ -95,7 +94,7 @@ class WorkerConfiguration
      */
     public function requestReload(): void
     {
-        $this->reloadState->request();
+        $this->reloadRounds->request();
     }
 
     /**
@@ -103,7 +102,7 @@ class WorkerConfiguration
      */
     public function hasRoundToFollow(): bool
     {
-        return $this->reloadState->requested() > $this->seenRound;
+        return $this->reloadRounds->requested() > $this->seenRound;
     }
 
     /**
@@ -114,18 +113,18 @@ class WorkerConfiguration
      */
     public function catchUp(array $context): bool
     {
-        $round = $this->reloadState->requested();
+        $round = $this->reloadRounds->requested();
         if ($round <= $this->seenRound) {
             return false;
         }
 
         $this->seenRound = $round;
-        $this->reloadState->markBegun($round);
+        $this->reloadRounds->markBegun($round);
         if (!$this->configuration->reload($context)) {
             return false;
         }
         $this->adoptedRound = $round;
-        $this->reloadState->markApplied($round);
+        $this->reloadRounds->markApplied($round);
 
         return true;
     }
@@ -135,7 +134,7 @@ class WorkerConfiguration
      */
     public function isBehind(): bool
     {
-        $applied = $this->reloadState->applied();
+        $applied = $this->reloadRounds->applied();
 
         return $this->adoptedRound < $applied && $this->seenRound >= $applied;
     }
@@ -145,6 +144,6 @@ class WorkerConfiguration
      */
     public function isCurrent(): bool
     {
-        return $this->adoptedRound >= $this->reloadState->applied();
+        return $this->adoptedRound >= $this->reloadRounds->applied();
     }
 }
