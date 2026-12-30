@@ -25,6 +25,7 @@ General LDAP Server Usage
     * [PdoConfig:setSqliteBusyTimeout](#setsqlitebusytimeout)
     * [PdoConfig:setSqliteMmapSize](#setsqlitemmapsize)
     * [PdoConfig:setSqliteDurableCommits](#setsqlitedurablecommits)
+    * [PdoConfig:setMysqlReadTimeout](#setmysqlreadtimeout)
 * [LDIF Data](#ldif-data)
   * [Seeding Initial Entries](#seeding-initial-entries)
   * [Replaying LDIF Changelogs](#replaying-ldif-changelogs)
@@ -629,6 +630,17 @@ Whether every commit is flushed to disk before the write is answered. Turning it
 few can then be lost to a power loss or an operating system crash; a crash of the server process alone loses nothing.
 
 **Default**: `true`. SQLite only.
+
+##### setMysqlReadTimeout
+
+How long, in seconds, a connection waits for the database to answer a statement before it gives up. The request is
+answered `unavailable`, and the next one uses a new connection. The minimum is `3`, and `null` leaves the limit to PHP's
+`mysqlnd.net_read_timeout`.
+
+A write waits about 10 seconds for a lock that another connection holds, or two seconds less than the read timeout when
+that is shorter. It is then answered `busy`.
+
+**Default**: `15`. MySQL only.
 
 ## LDIF Data
 

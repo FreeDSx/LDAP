@@ -80,6 +80,14 @@ readonly class SqliteError implements PdoErrorInterface
         );
     }
 
+    /**
+     * SQLite reports it with the code of a conflict that failed at once.
+     */
+    public function isLockWaitExpired(): bool
+    {
+        return false;
+    }
+
     public function isDuplicateDn(): bool
     {
         return $this->isUniqueFailureOn('entries.lc_dn');

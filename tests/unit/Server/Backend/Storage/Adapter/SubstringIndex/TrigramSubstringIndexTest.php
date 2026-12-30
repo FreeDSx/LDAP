@@ -19,7 +19,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\RecordingPdo;
 use Tests\Support\FreeDSx\Ldap\Pdo\SqliteTableNamesTrait;
 
 final class TrigramSubstringIndexTest extends TestCase
@@ -384,18 +386,24 @@ final class TrigramSubstringIndexTest extends TestCase
         );
     }
 
-    public function test_clearing_it_empties_its_table(): void
-    {
+    #[TestWith([1, 1])]
+    #[TestWith([25_000, 3])]
+    public function test_clearing_it_empties_its_table_in_batches(
+        int $rows,
+        int $deletes,
+    ): void {
         $pdo = $this->indexedSqlite();
         $pdo->exec(<<<SQL
             INSERT INTO entry_attribute_trigrams (owner_entry_id, attr_name_lower, trigram, naming_context_id)
-            VALUES (1, 'cn', 'smi', 1)
+            WITH RECURSIVE numbers (n) AS (
+                SELECT 0
+                UNION ALL
+                SELECT n + 1 FROM numbers WHERE n + 1 < {$rows}
+            )
+            SELECT n / 7 + 1, 'cn', 'smi', 1 FROM numbers
             SQL);
 
-        $this->runStatements(
-            $pdo,
-            (new TrigramSubstringIndex())->clearStatements(),
-        );
+        (new TrigramSubstringIndex())->clear($pdo);
 
         $count = $pdo->query('SELECT COUNT(*) FROM entry_attribute_trigrams');
         self::assertNotFalse($count);
@@ -403,11 +411,15 @@ final class TrigramSubstringIndexTest extends TestCase
             0,
             $count->fetchColumn(),
         );
+        self::assertCount(
+            $deletes,
+            $pdo->runsMatching('DELETE FROM entry_attribute_trigrams'),
+        );
     }
 
-    private function indexedSqlite(): PDO
+    private function indexedSqlite(): RecordingPdo
     {
-        $pdo = new PDO('sqlite::memory:');
+        $pdo = new RecordingPdo('sqlite::memory:');
         $pdo->setAttribute(
             PDO::ATTR_ERRMODE,
             PDO::ERRMODE_EXCEPTION,

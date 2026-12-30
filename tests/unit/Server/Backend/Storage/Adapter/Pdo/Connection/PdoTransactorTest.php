@@ -71,6 +71,37 @@ final class PdoTransactorTest extends TestCase
         );
     }
 
+    public function test_a_lock_waited_for_in_vain_is_answered_as_busy_and_never_reissued(): void
+    {
+        $attempts = 0;
+        $errors = new PdoErrorFactory(PdoDriver::Mysql);
+        $subject = new PdoTransactor(
+            $this->provider,
+            $this->dialect,
+            $errors,
+            new ConnectionLoss(
+                $this->provider,
+                $errors,
+            ),
+            $this->sleeper,
+        );
+
+        $this->expectException(StorageBusyException::class);
+
+        try {
+            $subject->atomic(function () use (&$attempts): void {
+                $attempts++;
+
+                throw DriverFailure::of(1205);
+            });
+        } finally {
+            self::assertSame(
+                1,
+                $attempts,
+            );
+        }
+    }
+
     public function test_it_takes_no_listener_outside_a_transaction(): void
     {
         self::assertFalse($this->subject->listen(

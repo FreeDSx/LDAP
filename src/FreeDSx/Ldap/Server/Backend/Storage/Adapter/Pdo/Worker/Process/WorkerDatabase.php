@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\QueryException;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use Pdo\Mysql;
@@ -54,7 +55,10 @@ class WorkerDatabase
 
     private int $keptSize = 0;
 
-    public function __construct(private readonly PhpRuntime $php = new PhpRuntime()) {}
+    public function __construct(
+        private readonly PhpRuntime $php = new PhpRuntime(),
+        private readonly PhpIni $ini = new PhpIni(),
+    ) {}
 
     public function configure(ConnectionSettings $settings): void
     {
@@ -146,7 +150,10 @@ class WorkerDatabase
         }
 
         try {
-            return $this->withoutBuffer($this->settings->open($this->php));
+            return $this->withoutBuffer($this->settings->open(
+                $this->php,
+                $this->ini,
+            ));
         } catch (PDOException $e) {
             throw new QueryException(
                 sprintf(

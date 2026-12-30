@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use PDO;
 
 /**
  * No substring index: indexes nothing, so a substring filter falls back to scanning the sidecar.
@@ -43,10 +44,7 @@ final class NoSubstringIndex implements SubstringIndexInterface
         return [];
     }
 
-    public function clearStatements(): array
-    {
-        return [];
-    }
+    public function clear(PDO $pdo): void {}
 
     public function indexes(string $attributeLower): bool
     {

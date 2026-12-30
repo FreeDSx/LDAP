@@ -214,6 +214,40 @@ final class PdoConfigTest extends TestCase
         $this->mysqlConfig()->setSqliteDurableCommits(true);
     }
 
+    public function test_mysql_is_given_15_seconds_to_answer_by_default(): void
+    {
+        self::assertSame(
+            15,
+            $this->mysqlConfig()->getMysqlReadTimeout(),
+        );
+    }
+
+    public function test_the_mysql_read_timeout_can_be_changed_or_left_to_php(): void
+    {
+        self::assertSame(
+            [3, null],
+            [
+                $this->mysqlConfig()->setMysqlReadTimeout(3)->getMysqlReadTimeout(),
+                $this->mysqlConfig()->setMysqlReadTimeout(null)->getMysqlReadTimeout(),
+            ],
+        );
+    }
+
+    public function test_a_mysql_read_timeout_below_three_seconds_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        // @phpstan-ignore argument.type
+        $this->mysqlConfig()->setMysqlReadTimeout(2);
+    }
+
+    public function test_a_read_timeout_is_refused_for_sqlite(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        PdoConfig::forSqlite(':memory:')->setMysqlReadTimeout(15);
+    }
+
     public function test_a_sqlite_heap_limit_of_zero_bytes_is_refused(): void
     {
         $this->expectException(InvalidArgumentException::class);

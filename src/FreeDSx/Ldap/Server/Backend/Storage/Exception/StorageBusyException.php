@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use Throwable;
 
 /**
- * Thrown when a write keeps conflicting with concurrent writes after every retry the storage allows.
+ * Thrown when concurrent writes hold up a write for longer, or fail it more often, than the storage allows.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */

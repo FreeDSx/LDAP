@@ -53,6 +53,11 @@ final class PdoConfig implements StorageConfigInterface
 
     private bool $sqliteDurableCommits = true;
 
+    /**
+     * @var int<3, max>|null
+     */
+    private ?int $mysqlReadTimeout = 15;
+
     private function __construct(
         private readonly PdoDriver $driver,
         private string $dsn,
@@ -280,6 +285,30 @@ final class PdoConfig implements StorageConfigInterface
         return $this;
     }
 
+    /**
+     * @return int<3, max>|null
+     */
+    public function getMysqlReadTimeout(): ?int
+    {
+        return $this->mysqlReadTimeout;
+    }
+
+    /**
+     * @param int<3, max>|null $seconds how long to wait for the database to answer, or null to leave it to PHP.
+     * @throws InvalidArgumentException when a timeout is below 3, or is set for a database other than MySQL
+     */
+    public function setMysqlReadTimeout(?int $seconds): self
+    {
+        $this->assertMysql('A read timeout');
+        if ($seconds !== null && $seconds < 3) {
+            throw new InvalidArgumentException('The MySQL read timeout must be at least 3 seconds.');
+        }
+
+        $this->mysqlReadTimeout = $seconds;
+
+        return $this;
+    }
+
     public function type(): StorageType
     {
         return StorageType::Pdo;
@@ -318,6 +347,21 @@ final class PdoConfig implements StorageConfigInterface
 
         throw new InvalidArgumentException(sprintf(
             '%s applies only to a SQLite database.',
+            $setting,
+        ));
+    }
+
+    /**
+     * @throws InvalidArgumentException when the database is not MySQL
+     */
+    private function assertMysql(string $setting): void
+    {
+        if ($this->driver === PdoDriver::Mysql) {
+            return;
+        }
+
+        throw new InvalidArgumentException(sprintf(
+            '%s applies only to a MySQL database.',
             $setting,
         ));
     }

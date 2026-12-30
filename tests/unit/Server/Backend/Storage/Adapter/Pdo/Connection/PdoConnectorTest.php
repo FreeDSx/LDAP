@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionExcept
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
@@ -126,6 +127,7 @@ final class PdoConnectorTest extends TestCase
             $this->errors,
             new SqliteHeapReading(),
             new PhpRuntime(),
+            new PhpIni(),
         );
     }
 }

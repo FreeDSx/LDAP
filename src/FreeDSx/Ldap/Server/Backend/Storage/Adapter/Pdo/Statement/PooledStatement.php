@@ -32,12 +32,12 @@ final class PooledStatement
     private ?Throwable $failed = null;
 
     /**
-     * @param Closure(PDOException, PdoTxState): Throwable $failure
+     * @param Closure(PDOException, PdoTxState): never $rethrow
      */
     public function __construct(
         private readonly PDOStatement $statement,
         Closure $release,
-        private readonly Closure $failure,
+        private readonly Closure $rethrow,
         private readonly PdoTxState $state,
     ) {
         $this->release = $release;
@@ -126,18 +126,26 @@ final class PooledStatement
     {
         $this->release = null;
 
-        $this->failed = ($this->failure)(
-            $exception,
-            $this->state,
-        );
+        try {
+            ($this->rethrow)(
+                $exception,
+                $this->state,
+            );
+        } catch (Throwable $failure) {
+            $this->failed = $failure;
+            $this->closeCursor();
 
+            throw $failure;
+        }
+    }
+
+    private function closeCursor(): void
+    {
         try {
             $this->statement->closeCursor();
         } catch (Throwable) {
             // Preserve the original failure even when releasing the cursor fails.
         }
-
-        throw $this->failed;
     }
 
     private function assertUsable(): void

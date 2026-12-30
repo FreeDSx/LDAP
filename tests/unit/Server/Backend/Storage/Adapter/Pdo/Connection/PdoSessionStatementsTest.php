@@ -58,20 +58,53 @@ final class PdoSessionStatementsTest extends TestCase
 
     public function test_mysql_runs_only_the_settings_the_storage_depends_on(): void
     {
-        $config = PdoConfig::forMysql(
-            'mysql:host=localhost;dbname=ldap',
-            'user',
-            'secret',
-        );
-
         self::assertSame(
             [
                 'SET NAMES utf8mb4',
                 "SET time_zone = '+00:00' /*M!110602 , SESSION innodb_snapshot_isolation = OFF */",
                 "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
                 'SET SESSION optimizer_search_depth = 2',
+                'SET SESSION innodb_lock_wait_timeout = 10, SESSION lock_wait_timeout = 10',
             ],
-            (new PdoSessionStatements($config))->all(),
+            (new PdoSessionStatements($this->mysqlConfig()))->all(),
+        );
+    }
+
+    public function test_mysql_waits_for_a_lock_for_less_than_the_read_timeout(): void
+    {
+        self::assertSame(
+            [
+                'SET SESSION innodb_lock_wait_timeout = 10, SESSION lock_wait_timeout = 10',
+                'SET SESSION innodb_lock_wait_timeout = 10, SESSION lock_wait_timeout = 10',
+                'SET SESSION innodb_lock_wait_timeout = 9, SESSION lock_wait_timeout = 9',
+                'SET SESSION innodb_lock_wait_timeout = 1, SESSION lock_wait_timeout = 1',
+            ],
+            [
+                $this->lockWaitWith(null),
+                $this->lockWaitWith(12),
+                $this->lockWaitWith(11),
+                $this->lockWaitWith(3),
+            ],
+        );
+    }
+
+    /**
+     * @param int<3, max>|null $readTimeout
+     */
+    private function lockWaitWith(?int $readTimeout): string
+    {
+        $config = $this->mysqlConfig()->setMysqlReadTimeout($readTimeout);
+        $statements = (new PdoSessionStatements($config))->all();
+
+        return (string) end($statements);
+    }
+
+    private function mysqlConfig(): PdoConfig
+    {
+        return PdoConfig::forMysql(
+            'mysql:host=localhost;dbname=ldap',
+            'user',
+            'secret',
         );
     }
 }

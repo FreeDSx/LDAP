@@ -166,9 +166,9 @@ final class Fts5SubstringIndex implements SubstringIndexInterface
         ];
     }
 
-    public function clearStatements(): array
+    public function clear(PDO $pdo): void
     {
-        return [self::CLEAR_SQL];
+        $pdo->exec(self::CLEAR_SQL);
     }
 
     /**

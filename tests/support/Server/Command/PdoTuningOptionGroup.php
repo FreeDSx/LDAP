@@ -14,7 +14,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 
 /**
- * The substring index and SQLite memory settings a load test varies between runs, applied as the storage is built.
+ * The settings of a PDO storage that a test or a load test varies, applied as the storage is built.
  */
 final class PdoTuningOptionGroup implements OptionGroupInterface
 {
@@ -36,6 +36,13 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Bytes of native memory SQLite may hold in each server process; no limit when omitted',
                 '',
+            )
+            ->addOption(
+                'mysql-read-timeout',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Seconds mysql storage waits for the database to answer; the default of the storage when omitted',
+                '',
             );
     }
 
@@ -48,6 +55,10 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
     ): void {
         $config->setSubstringIndexMode($this->substringIndexMode($input));
         $this->applySqliteHeapLimit(
+            $input,
+            $config,
+        );
+        $this->applyMysqlReadTimeout(
             $input,
             $config,
         );
@@ -90,5 +101,27 @@ final class PdoTuningOptionGroup implements OptionGroupInterface
             );
         }
         $config->setSqliteHeapLimit($bytes);
+    }
+
+    private function applyMysqlReadTimeout(
+        InputInterface $input,
+        PdoConfig $config,
+    ): void {
+        $readTimeout = $this->getStringOption(
+            $input,
+            'mysql-read-timeout',
+        );
+        if ($readTimeout === '') {
+            return;
+        }
+
+        $seconds = (int) $readTimeout;
+
+        if ($seconds < 3 || $config->getDriver() !== PdoDriver::Mysql) {
+            throw new InvalidOptionException(
+                "Invalid --mysql-read-timeout value: {$readTimeout}. Expected at least 3 seconds with mysql storage.",
+            );
+        }
+        $config->setMysqlReadTimeout($seconds);
     }
 }

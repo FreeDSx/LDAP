@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
+use PDO;
 
 /**
  * A pluggable substring-search index for the PDO backend.
@@ -45,11 +46,9 @@ interface SubstringIndexInterface
     public function dropStatements(): array;
 
     /**
-     * Statements that empty this strategy's index before a rebuild refills it from every entry.
-     *
-     * @return list<string>
+     * Empties this strategy's index before a rebuild refills it from every entry.
      */
-    public function clearStatements(): array;
+    public function clear(PDO $pdo): void;
 
     /**
      * DDL that creates or refreshes this strategy's schema, applied after the baseline each time the schema is.

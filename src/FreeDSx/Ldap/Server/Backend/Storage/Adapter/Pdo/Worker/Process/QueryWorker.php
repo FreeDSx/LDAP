@@ -88,7 +88,7 @@ class QueryWorker
         array $arguments,
     ): void {
         if ($operation === Operation::Configure) {
-            /** @var array{string, ?string, ?string, array<array-key, mixed>, list<string>} $arguments */
+            /** @var array{string, ?string, ?string, array<array-key, mixed>, list<string>, ?int} $arguments */
             $this->database->configure(ConnectionSettings::fromArray($arguments));
 
             return;

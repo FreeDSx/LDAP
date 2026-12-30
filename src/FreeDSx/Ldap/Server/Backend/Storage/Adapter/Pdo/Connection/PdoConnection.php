@@ -108,7 +108,7 @@ readonly class PdoConnection implements
      *
      * @return TResult
      *
-     * @throws StorageBusyException when a transient conflict outlasts the retry budget
+     * @throws StorageBusyException when a conflict outlasts the retry budget, or another transaction keeps a lock too long
      * @throws StorageIoException when the connection to the database is lost
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */
@@ -148,6 +148,7 @@ readonly class PdoConnection implements
      * @template TResult
      * @param callable(PDO): TResult $operation
      * @return TResult
+     * @throws StorageBusyException when another transaction keeps a lock too long
      * @throws StorageIoException when the connection to the database is lost
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      */

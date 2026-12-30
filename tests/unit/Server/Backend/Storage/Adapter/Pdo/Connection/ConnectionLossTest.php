@@ -17,12 +17,15 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use PDO;
+use PDOException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\DriverFailure;
+use Throwable;
 
 final class ConnectionLossTest extends TestCase
 {
@@ -55,19 +58,19 @@ final class ConnectionLossTest extends TestCase
             'disk I/O error',
         );
 
-        $translated = $this->subject->translate($lost);
+        $thrown = $this->thrownFor($lost);
 
         self::assertInstanceOf(
             StorageIoException::class,
-            $translated,
+            $thrown,
         );
         self::assertSame(
             ResultCode::UNAVAILABLE,
-            $translated->getCode(),
+            $thrown->getCode(),
         );
         self::assertSame(
             $lost,
-            $translated->getPrevious(),
+            $thrown->getPrevious(),
         );
         self::assertSame(
             $this->second,
@@ -75,13 +78,37 @@ final class ConnectionLossTest extends TestCase
         );
     }
 
-    public function test_another_failure_is_returned_as_it_is_and_the_connection_kept(): void
+    public function test_another_failure_is_thrown_as_it_is_and_the_connection_kept(): void
     {
         $busy = DriverFailure::of(5);
 
         self::assertSame(
             $busy,
-            $this->subject->translate($busy),
+            $this->thrownFor($busy),
+        );
+        self::assertSame(
+            $this->first,
+            $this->provider->get(),
+        );
+    }
+
+    public function test_a_lock_waited_for_in_vain_is_busy_and_keeps_the_connection(): void
+    {
+        $failure = DriverFailure::of(1205);
+        $this->subject = new ConnectionLoss(
+            $this->provider,
+            new PdoErrorFactory(PdoDriver::Mysql),
+        );
+
+        $thrown = $this->thrownFor($failure);
+
+        self::assertInstanceOf(
+            StorageBusyException::class,
+            $thrown,
+        );
+        self::assertSame(
+            $failure,
+            $thrown->getPrevious(),
         );
         self::assertSame(
             $this->first,
@@ -92,23 +119,33 @@ final class ConnectionLossTest extends TestCase
     public function test_resource_exhaustion_outside_a_transaction_is_busy_and_keeps_the_connection(): void
     {
         $failure = DriverFailure::of(7);
-        $translated = $this->subject->translate($failure);
+
+        $thrown = $this->thrownFor($failure);
 
         self::assertInstanceOf(
             StorageResourceExhaustedException::class,
-            $translated,
+            $thrown,
         );
         self::assertSame(
             ResultCode::BUSY,
-            $translated->getCode(),
+            $thrown->getCode(),
         );
         self::assertSame(
             $failure,
-            $translated->getPrevious(),
+            $thrown->getPrevious(),
         );
         self::assertSame(
             $this->first,
             $this->provider->get(),
         );
+    }
+
+    private function thrownFor(PDOException $failure): Throwable
+    {
+        try {
+            $this->subject->rethrow($failure);
+        } catch (Throwable $thrown) {
+            return $thrown;
+        }
     }
 }

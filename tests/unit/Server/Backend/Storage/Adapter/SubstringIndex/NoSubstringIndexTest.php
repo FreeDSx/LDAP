@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
+use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class NoSubstringIndexTest extends TestCase
@@ -42,16 +43,25 @@ final class NoSubstringIndexTest extends TestCase
         );
     }
 
-    public function test_it_has_nothing_to_detach_drop_or_clear(): void
+    public function test_it_has_nothing_to_detach_or_drop(): void
     {
         self::assertSame(
-            [[], [], []],
+            [[], []],
             [
                 $this->subject->detachStatements(),
                 $this->subject->dropStatements(),
-                $this->subject->clearStatements(),
             ],
         );
+    }
+
+    public function test_it_has_nothing_to_clear(): void
+    {
+        $pdo = $this->createMock(PDO::class);
+        $pdo
+            ->expects(self::never())
+            ->method(self::anything());
+
+        $this->subject->clear($pdo);
     }
 
     public function test_it_indexes_no_attribute(): void
