@@ -14,6 +14,15 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Socket\Tls\Certificate;
+use RuntimeException;
+
+use function file_get_contents;
+use function implode;
+use function openssl_x509_fingerprint;
+use function openssl_x509_read;
+use function str_split;
+use function strtoupper;
 
 /**
  * The certificates a test client can present to a test server.
@@ -47,10 +56,42 @@ enum TestCertificate: string
         return self::DIRECTORY . $this->value . '.crt';
     }
 
+    public function certificate(): Certificate
+    {
+        $read = openssl_x509_read($this->pem());
+        $certificate = $read === false
+            ? null
+            : Certificate::fromX509($read);
+
+        return $certificate ?? throw new RuntimeException('The test certificate could not be read.');
+    }
+
+    /**
+     * The fingerprint an entry holds to be logged in to with this certificate.
+     */
+    public function fingerprint(): string
+    {
+        return implode(
+            ':',
+            str_split(
+                strtoupper((string) openssl_x509_fingerprint(
+                    $this->pem(),
+                    'sha256',
+                )),
+                2,
+            ),
+        );
+    }
+
     public function applyTo(ClientOptions $options): ClientOptions
     {
         return $options
             ->setSslCert($this->path())
             ->setSslCertKey(self::DIRECTORY . $this->value . '.key');
+    }
+
+    private function pem(): string
+    {
+        return (string) file_get_contents($this->path());
     }
 }

@@ -334,5 +334,14 @@ final class AttributeTypeOid
 
     public const DESC_NAME_FORMS = 'name forms';
 
+    /**
+     * Our own, under the FreeDSx arc: .1 LDAP, .2 attribute types, .63 the certificates an entry is logged in to with.
+     */
+    public const OID_FREEDSX_CERTIFICATE_FINGERPRINT = '1.3.6.1.4.1.66207.1.2.63';
+
+    public const NAME_FREEDSX_CERTIFICATE_FINGERPRINT = 'freeDSxCertificateFingerprint';
+
+    public const DESC_FREEDSX_CERTIFICATE_FINGERPRINT = 'SHA-256 fingerprint of a certificate that may log in as this entry';
+
     private function __construct() {}
 }

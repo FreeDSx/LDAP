@@ -43,7 +43,7 @@ These always apply. A stored rule can allow more or deny more, except where note
 | `built-in:self-password`         | Users can change their own password                                                                  |
 | `built-in:administrators`        | [Administrators](#administrators) can do everything but read passwords                               |
 | `built-in:administrator-entries` | Only administrators and the manager can add, change, rename or delete an administrator's entry or an administrators' group, or rename or delete a container that holds one. No stored rule changes this |
-| `built-in:credential-protection` | No one can read passwords, and only administrators can reset them, unlock accounts or assign password policies |
+| `built-in:credential-protection` | No one can read passwords, and only administrators can reset them, unlock accounts, assign password policies or change certificate fingerprints |
 | `built-in:monitor-access`        | Only administrators can search `cn=monitor`                                                          |
 | `built-in:replicas`              | [Registered nodes](Configuration.md#registered-nodes) can sync the directory                         |
 | `built-in:server-owned-entries`  | Only the manager can reach `cn=config` and `cn=shared`. No stored rule changes this                  |
@@ -101,8 +101,9 @@ The manager can change the policy with a modify. Its storage scheme can only be 
 
 With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
 certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default
-mapper never maps a certificate to an entry in cn=config or cn=shared. The Swoole runner does not support SASL
-EXTERNAL.
+mapper never maps a certificate to an entry in cn=config or cn=shared. Start the server once to store the manager, then
+add the [fingerprint](Configuration.md#requirecertificatefingerprint) offline the way a password is recovered below. The
+Swoole runner does not support SASL EXTERNAL.
 
 To recover a lost password, replay a modify of the manager's `userPassword` offline:
 
@@ -201,8 +202,8 @@ Change the rules that name a group before deleting or renaming it. Without its g
 
 ### Granted Only by Name
 
-- `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime` and
-  `freeDSxPasswordPolicy`.
+- `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime`,
+  `freeDSxPasswordPolicy` and `freeDSxCertificateFingerprint`.
 - An `allow` of every entry leaves out `cn=monitor`.
 - A rule reaches a registered node only through `replicas` or `freeDSxSubjectNode`.
 

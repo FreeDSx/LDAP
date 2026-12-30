@@ -40,6 +40,7 @@ readonly class CoveredAttributes
         PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
         PasswordPolicyOid::NAME_PWD_RESET,
         PasswordPolicyOid::NAME_PWD_HISTORY,
+        AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT,
     ];
 
     /**

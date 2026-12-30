@@ -37,6 +37,8 @@ final readonly class AuthSettings
 
     public const DEFAULT_SASL_MECHANISMS = [SaslMechanism::External];
 
+    public const DEFAULT_REQUIRE_CERTIFICATE_FINGERPRINT = true;
+
     /**
      * @var list<SaslMechanism>
      */
@@ -44,12 +46,14 @@ final readonly class AuthSettings
 
     /**
      * @param list<SaslMechanism> $saslMechanisms Those a bind may use, where any not listed is refused.
+     * @param bool $requireCertificateFingerprint Whether a certificate logs in only to an entry holding its fingerprint.
      */
     public function __construct(
         private bool $requireAuthentication = self::DEFAULT_REQUIRE_AUTHENTICATION,
         private bool $allowAnonymous = self::DEFAULT_ALLOW_ANONYMOUS,
         private ConfidentialityRequirement $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY,
         array $saslMechanisms = self::DEFAULT_SASL_MECHANISMS,
+        private bool $requireCertificateFingerprint = self::DEFAULT_REQUIRE_CERTIFICATE_FINGERPRINT,
     ) {
         // One order whatever was given, as two lists of the same mechanisms are the same setting.
         $this->saslMechanisms = array_values(array_filter(
@@ -88,5 +92,13 @@ final readonly class AuthSettings
     public function getSaslMechanisms(): array
     {
         return $this->saslMechanisms;
+    }
+
+    /**
+     * An entry that holds fingerprints admits only those certificates either way.
+     */
+    public function isRequireCertificateFingerprint(): bool
+    {
+        return $this->requireCertificateFingerprint;
     }
 }

@@ -45,6 +45,8 @@ final readonly class SchemaViolationGate
 {
     use DerivedAttributeTrait;
 
+    private const FINGERPRINT_PATTERN = '/\A[0-9A-F]{2}(?::[0-9A-F]{2}){31}\z/';
+
     public function __construct(
         private SchemaValidator $validator,
         private LinkedAttributes $linked,
@@ -134,7 +136,8 @@ final readonly class SchemaViolationGate
         $this->assertDescriptionsStorable($write->entry);
         $this->assertTypesNamed($write);
         $this->assertOptionsNamed($write);
-        $this->assertPasswordUntagged($write);
+        $this->assertCredentialsUntagged($write);
+        $this->assertFingerprintsMatchable($write);
         $this->assertRdnTypesDistinct($write);
         $this->assertNamedByUserAttributes($write);
         $this->assertServerOwnedUntouched($write);
@@ -239,19 +242,54 @@ final readonly class SchemaViolationGate
     }
 
     /**
-     * A userPassword value under an option could never be a credential, as a bind reads only the untagged one.
+     * What a bind checks is read without options, and a value under one would never be used.
      *
      * @throws OperationException
      */
-    private function assertPasswordUntagged(SchemaWrite $write): void
+    private function assertCredentialsUntagged(SchemaWrite $write): void
     {
         foreach (self::namedAttributes($write) as $attribute) {
-            if (!$attribute->hasOptions() || !$attribute->equals(new Attribute(AttributeTypeOid::NAME_USER_PASSWORD))) {
+            if (!$attribute->hasOptions() || !self::isCredential($attribute)) {
                 continue;
             }
 
             throw new OperationException(
-                'Attribute options are not allowed on userPassword.',
+                sprintf(
+                    'Attribute options are not allowed on %s.',
+                    $attribute->getName(),
+                ),
+                ResultCode::CONSTRAINT_VIOLATION,
+            );
+        }
+    }
+
+    private static function isCredential(Attribute $attribute): bool
+    {
+        return $attribute->equals(new Attribute(AttributeTypeOid::NAME_USER_PASSWORD))
+            || $attribute->equals(new Attribute(AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT));
+    }
+
+    /**
+     * A fingerprint in any other form would match no certificate, whatever the mode allows.
+     *
+     * @throws OperationException
+     */
+    private function assertFingerprintsMatchable(SchemaWrite $write): void
+    {
+        $fingerprints = $write->entry
+            ->get(AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT)
+            ?->getValues() ?? [];
+
+        foreach ($fingerprints as $fingerprint) {
+            if (preg_match(self::FINGERPRINT_PATTERN, $fingerprint) === 1) {
+                continue;
+            }
+
+            throw new OperationException(
+                sprintf(
+                    'A value of %s is not a SHA-256 fingerprint in upper case hex with a colon between each byte.',
+                    AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT,
+                ),
                 ResultCode::CONSTRAINT_VIOLATION,
             );
         }

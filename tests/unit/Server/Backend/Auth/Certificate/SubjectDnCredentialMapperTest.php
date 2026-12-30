@@ -11,11 +11,11 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\Certificate;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
-use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\SubjectDnCredentialMapper;
 use FreeDSx\Socket\Tls\Certificate;
 use OpenSSLCertificate;
 use PHPUnit\Framework\TestCase;

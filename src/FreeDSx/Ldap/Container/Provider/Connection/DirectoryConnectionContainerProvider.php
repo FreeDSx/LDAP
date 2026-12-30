@@ -56,6 +56,8 @@ use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\CustomEntryAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
@@ -72,7 +74,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageSelector;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordPolicyAwareAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\SaslBindPolicyEnforcer;
-use FreeDSx\Ldap\Server\Backend\Auth\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionReleasingSleeper;
@@ -83,6 +84,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
@@ -217,6 +219,10 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ProxyTargetPolicy::class => static fn(Container $container): ProxyTargetPolicy => new ProxyTargetPolicy(
                 $container->get(AccountStateEvaluator::class),
                 $container->get(ManagerElevation::class),
+            ),
+            CertificateEnrollment::class => static fn(Container $container): CertificateEnrollment => new CertificateEnrollment(
+                $container->get(AuthSettings::class),
+                $container->get(EventLogger::class),
             ),
             SimpleBind::class => $this->makeSimpleBind(...),
             SaslBindPolicyEnforcer::class => $this->makeSaslBindPolicyEnforcer(...),
@@ -590,12 +596,14 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
         $options = $container->get(ServerOptions::class);
         $queue = $container->get(ServerQueue::class);
         $authzIdResolver = $container->get(AuthzIdResolver::class);
+        $enrollment = $container->get(CertificateEnrollment::class);
 
         return static fn(): MechanismOptionsBuilderInterface => new ExternalMechanismOptionsBuilder(
             $queue,
             $options,
             $options->getExternalCredentialMapper() ?? new SubjectDnCredentialMapper(),
             $authzIdResolver,
+            $enrollment,
         );
     }
 

@@ -34,19 +34,19 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
-use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use FreeDSx\Socket\Tls\Certificate;
-use OpenSSLAsymmetricKey;
-use OpenSSLCertificate;
-use OpenSSLCertificateSigningRequest;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Protocol\ProxyTargetPolicyFixture;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 final class ExternalMechanismOptionsBuilderTest extends TestCase
 {
@@ -129,7 +129,7 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
         $validate = $this->validateClosure($this->builder(
             encrypted: true,
             validateCert: true,
-            certificate: $this->certificate(),
+            certificate: TestCertificate::User->certificate(),
             mapped: null,
         ));
 
@@ -140,12 +140,15 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
     {
         $this->backend
             ->method('get')
-            ->willReturn(new Entry(new Dn(self::CERT_DN)));
+            ->willReturn(Entry::fromArray(
+                self::CERT_DN,
+                ['freeDSxCertificateFingerprint' => [TestCertificate::User->fingerprint()]],
+            ));
 
         $builder = $this->builder(
             encrypted: true,
             validateCert: true,
-            certificate: $this->certificate(),
+            certificate: TestCertificate::User->certificate(),
             mapped: AuthzId::fromDn(new Dn(self::CERT_DN)),
         );
 
@@ -154,6 +157,29 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
         self::assertSame(
             self::CERT_DN,
             $builder->getResolvedDn()?->toString(),
+        );
+    }
+
+    public function test_a_certificate_the_entry_does_not_hold_fails_without_naming_the_account(): void
+    {
+        $this->backend
+            ->method('get')
+            ->willReturn(new Entry(new Dn(self::CERT_DN)));
+
+        $builder = $this->builder(
+            encrypted: true,
+            validateCert: true,
+            certificate: TestCertificate::User->certificate(),
+            mapped: AuthzId::fromDn(new Dn(self::CERT_DN)),
+        );
+
+        self::assertSame(
+            [false, null, null],
+            [
+                $this->validateClosure($builder)(null),
+                $builder->getResolvedDn(),
+                $builder->getUsername(),
+            ],
         );
     }
 
@@ -183,6 +209,10 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
             ),
             $mapper,
             $this->authzIdResolver,
+            new CertificateEnrollment(
+                new AuthSettings(),
+                new EventLogger(null),
+            ),
         );
     }
 
@@ -205,30 +235,5 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
         }
 
         return $validate;
-    }
-
-    private function certificate(): Certificate
-    {
-        $key = openssl_pkey_new(['private_key_bits' => 2048]);
-        if (!$key instanceof OpenSSLAsymmetricKey) {
-            self::fail('Failed to generate a private key.');
-        }
-
-        $csr = openssl_csr_new(['commonName' => 'client'], $key);
-        if (!$csr instanceof OpenSSLCertificateSigningRequest || !$key instanceof OpenSSLAsymmetricKey) {
-            self::fail('Failed to generate a certificate signing request.');
-        }
-
-        $x509 = openssl_csr_sign($csr, null, $key, 1);
-        if (!$x509 instanceof OpenSSLCertificate) {
-            self::fail('Failed to sign the certificate.');
-        }
-
-        $certificate = Certificate::fromX509($x509);
-        if ($certificate === null) {
-            self::fail('Failed to parse the generated certificate.');
-        }
-
-        return $certificate;
     }
 }

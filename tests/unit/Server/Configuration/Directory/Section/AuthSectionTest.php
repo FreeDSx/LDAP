@@ -55,6 +55,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthAllowAnonymous',
                 'freeDSxAuthConfidentiality',
                 'freeDSxAuthSaslMechanism',
+                'freeDSxAuthFingerprintRequired',
             ],
             $this->subject->settings(),
         );
@@ -87,6 +88,7 @@ final class AuthSectionTest extends TestCase
                 SaslMechanism::Plain,
                 SaslMechanism::ScramSha256,
             ],
+            requireCertificateFingerprint: false,
         ));
 
         self::assertSame(
@@ -95,6 +97,7 @@ final class AuthSectionTest extends TestCase
                 'freeDSxAuthAllowAnonymous' => ['TRUE'],
                 'freeDSxAuthConfidentiality' => ['credentialBind'],
                 'freeDSxAuthSaslMechanism' => ['PLAIN', 'SCRAM-SHA-256'],
+                'freeDSxAuthFingerprintRequired' => ['FALSE'],
             ],
             array_diff_key(
                 $this->subject->seed($options)->toArray(),
@@ -118,6 +121,7 @@ final class AuthSectionTest extends TestCase
             allowAnonymous: true,
             requireConfidentiality: ConfidentialityRequirement::CredentialBind,
             saslMechanisms: SaslMechanism::cases(),
+            requireCertificateFingerprint: false,
         ));
 
         self::assertEquals(
@@ -137,12 +141,14 @@ final class AuthSectionTest extends TestCase
                 allowAnonymous: true,
                 requireConfidentiality: ConfidentialityRequirement::AllOperations,
                 saslMechanisms: [SaslMechanism::CramMd5],
+                requireCertificateFingerprint: false,
             ),
             $this->subject->settingsOf($this->authEntry([
                 'freeDSxAuthRequired' => ['false'],
                 'freeDSxAuthAllowAnonymous' => ['True'],
                 'freeDSxAuthConfidentiality' => ['ALLOPERATIONS'],
                 'freeDSxAuthSaslMechanism' => ['cram-md5'],
+                'freeDSxAuthFingerprintRequired' => ['False'],
             ])),
         );
     }

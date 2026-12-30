@@ -49,6 +49,8 @@ readonly class AuthSection implements ConfigSectionInterface
 
     private const CONFIDENTIALITY = 'freeDSxAuthConfidentiality';
 
+    private const FINGERPRINT_REQUIRED = 'freeDSxAuthFingerprintRequired';
+
     /**
      * Held once, since every modify the server handles is compared against it.
      */
@@ -74,6 +76,7 @@ readonly class AuthSection implements ConfigSectionInterface
             self::ALLOW_ANONYMOUS,
             self::CONFIDENTIALITY,
             self::SASL_MECHANISM,
+            self::FINGERPRINT_REQUIRED,
         ];
     }
 
@@ -103,6 +106,7 @@ readonly class AuthSection implements ConfigSectionInterface
                 self::ALLOW_ANONYMOUS => [SettingValues::fromBoolean($auth->isAllowAnonymous())],
                 self::CONFIDENTIALITY => [self::confidentialityValue($auth->getRequireConfidentiality())],
                 ...($mechanisms === [] ? [] : [self::SASL_MECHANISM => $mechanisms]),
+                self::FINGERPRINT_REQUIRED => [SettingValues::fromBoolean($auth->isRequireCertificateFingerprint())],
             ],
         );
     }
@@ -129,6 +133,7 @@ readonly class AuthSection implements ConfigSectionInterface
             $values->boolean(self::ALLOW_ANONYMOUS) ?? $defaults->isAllowAnonymous(),
             self::confidentialityIn($values) ?? $defaults->getRequireConfidentiality(),
             self::saslMechanismsIn($values),
+            $values->boolean(self::FINGERPRINT_REQUIRED) ?? $defaults->isRequireCertificateFingerprint(),
         );
     }
 

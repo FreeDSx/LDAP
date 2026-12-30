@@ -60,6 +60,8 @@ final class EventContext
 
     public const MECHANISM = 'mechanism';
 
+    public const FINGERPRINT = 'fingerprint';
+
     public const SCHEME = 'scheme';
 
     public const VERSION = 'version';

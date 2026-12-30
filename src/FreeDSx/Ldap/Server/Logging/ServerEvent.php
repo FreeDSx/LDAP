@@ -28,6 +28,7 @@ enum ServerEvent: string
     case BindSuccess                    = 'ldap.bind.success';
     case BindFailure                    = 'ldap.bind.failure';
     case BindAnonymous                  = 'ldap.bind.anonymous';
+    case CertificateRefused             = 'ldap.bind.certificate_refused';
     case StartTlsSucceeded              = 'ldap.starttls.succeeded';
     case StartTlsFailed                 = 'ldap.starttls.failed';
     case StartTlsBufferDiscarded        = 'ldap.starttls.buffer_discarded';
@@ -160,6 +161,7 @@ enum ServerEvent: string
             self::SharedConfigNotAdopted,
             self::NodeTakenOver => LogLevel::WARNING,
             self::BindFailure,
+            self::CertificateRefused,
             self::StartTlsFailed,
             self::PasswordModifyFailed,
             self::AuthorizationDeniedWrite,
@@ -192,6 +194,7 @@ enum ServerEvent: string
             self::BindSuccess => 'A bind authenticated a user.',
             self::BindFailure => 'A bind failed to authenticate.',
             self::BindAnonymous => 'An anonymous bind was performed.',
+            self::CertificateRefused => 'A client certificate was refused by the entry it named.',
             self::StartTlsSucceeded => 'TLS was negotiated on the connection.',
             self::StartTlsFailed => 'A StartTLS request was rejected.',
             self::StartTlsBufferDiscarded => 'Plaintext sent behind a StartTLS request was discarded unread.',

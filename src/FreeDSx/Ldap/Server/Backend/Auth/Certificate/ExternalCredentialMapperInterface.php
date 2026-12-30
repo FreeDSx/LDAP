@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Backend\Auth;
+namespace FreeDSx\Ldap\Server\Backend\Auth\Certificate;
 
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Socket\Tls\Certificate;

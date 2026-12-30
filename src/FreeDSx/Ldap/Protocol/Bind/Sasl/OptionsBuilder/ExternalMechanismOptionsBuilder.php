@@ -18,7 +18,8 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdResolver;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ChallengeOptionsInterface;
@@ -40,6 +41,7 @@ final class ExternalMechanismOptionsBuilder implements MechanismOptionsBuilderIn
         private readonly ServerOptions $options,
         private readonly ExternalCredentialMapperInterface $mapper,
         private readonly AuthzIdResolver $authzIdResolver,
+        private readonly CertificateEnrollment $enrollment,
     ) {}
 
     public function buildOptions(
@@ -90,6 +92,11 @@ final class ExternalMechanismOptionsBuilder implements MechanismOptionsBuilderIn
 
         $authcEntry = $this->authzIdResolver->resolve($authcId);
         if ($authcEntry === null) {
+            return false;
+        }
+
+        // Once the bind names the account, a refusal counts as a wrong password.
+        if (!$this->enrollment->admits($certificate, $authcEntry)) {
             return false;
         }
 
