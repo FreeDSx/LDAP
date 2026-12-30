@@ -362,6 +362,9 @@ entry it names.
 An object class may not require a linked attribute. Removing an entry takes every reference to it along, which would
 leave such a class without an attribute it requires, so the server refuses to start on a schema that does this.
 
+> [!WARNING]
+> Adding or removing `X-LINKED` on existing attributes is not supported.
+
 ### What Changes for a Linked Attribute
 
 | Behaviour | Effect |
