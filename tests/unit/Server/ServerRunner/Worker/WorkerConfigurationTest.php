@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Swoole;
+namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -19,7 +19,7 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerConfiguration;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;

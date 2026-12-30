@@ -16,7 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization\Advisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 

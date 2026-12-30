@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoffInterf
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerStartRecorderInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 

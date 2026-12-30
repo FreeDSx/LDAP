@@ -128,7 +128,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 

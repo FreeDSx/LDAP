@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Initialization\Advisory;
 
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\InitializationWarning;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerLimit;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 
 /**
  * Several Swoole workers are clamped to one when the storage or the listener cannot be shared between processes.
