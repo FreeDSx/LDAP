@@ -100,6 +100,7 @@ use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\LocalStateSupersession;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\SerializingReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -387,6 +388,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $container->get(PdoErrorFactory::class),
             $container->get(SqliteHeapReading::class),
             $container->get(PhpRuntime::class),
+            $container->get(PhpIni::class),
         );
     }
 

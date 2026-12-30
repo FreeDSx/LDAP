@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialec
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\IndexRebuild\IndexRebuildStepsInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use PDO;
 
 /**
@@ -43,9 +44,7 @@ readonly class SubstringIndexRebuild implements IndexRebuildStepsInterface
     public function beforeRestore(): void
     {
         $this->connection->usingPdo(function (PDO $pdo): void {
-            foreach ($this->index->clearStatements() as $statement) {
-                $pdo->exec($statement);
-            }
+            $this->index->clear($pdo);
 
             if ($this->initializesSchema) {
                 $this->schema->recordSubstringIndex(
@@ -74,9 +73,13 @@ readonly class SubstringIndexRebuild implements IndexRebuildStepsInterface
             ];
         }
 
-        $this->connection->usingPdo(fn(PDO $pdo) => $this->dialect->applySchema(
-            $pdo,
-            $statements,
-        ));
+        try {
+            $this->connection->usingPdo(fn(PDO $pdo) => $this->dialect->applySchema(
+                $pdo,
+                $statements,
+            ));
+        } catch (StorageBusyException) {
+            // The rebuild is stored by now, and the next start drops what is still in use here.
+        }
     }
 }

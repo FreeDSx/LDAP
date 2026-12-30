@@ -14,13 +14,16 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnectionProviderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SharedPdoConnectionProvider;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\NoSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexRebuild;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\TrigramSubstringIndex;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use PDO;
@@ -101,6 +104,26 @@ final class SubstringIndexRebuildTest extends TestCase
             'entry_attribute_trigrams',
             $this->tableNames($this->pdo),
         );
+    }
+
+    public function test_after_commit_leaves_an_index_that_is_still_in_use_in_place(): void
+    {
+        $this->open(SubstringIndexMode::None);
+        $connection = $this->createMock(PdoConnection::class);
+        $connection
+            ->expects(self::once())
+            ->method('usingPdo')
+            ->willThrowException(new StorageBusyException('The table is in use.'));
+        $subject = new SubstringIndexRebuild(
+            $connection,
+            $this->schema,
+            new SqliteDialect(),
+            $this->container->get(SubstringIndexChooser::class),
+            new NoSubstringIndex(),
+            true,
+        );
+
+        $subject->afterCommit();
     }
 
     public function test_without_schema_initialization_it_neither_records_nor_drops(): void

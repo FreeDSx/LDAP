@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Storage;
 
 use PDO;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\ConnectionLossTestsTrait;
+use Tests\Integration\FreeDSx\Ldap\Storage\Concern\DatabaseWaitTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\LinkedReferenceTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\RenameLockTestsTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
@@ -25,6 +26,7 @@ use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawayMysqlDatabase;
 class MysqlLdapBackendStorageTest extends LdapBackendStorageTestCase
 {
     use ConnectionLossTestsTrait;
+    use DatabaseWaitTestsTrait;
     use LinkedReferenceTestsTrait;
     use RenameLockTestsTrait;
 

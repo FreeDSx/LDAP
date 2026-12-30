@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedExcept
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnsupportedSchemaVersionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\UnusableSubstringIndexException;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
@@ -41,6 +42,7 @@ readonly class PdoConnector
         private PdoErrorFactory $errors,
         private SqliteHeapReading $heapReading,
         private PhpRuntime $php,
+        private PhpIni $ini,
     ) {}
 
     /**
@@ -84,7 +86,10 @@ readonly class PdoConnector
         }
 
         try {
-            return $this->settings->open($this->php);
+            return $this->settings->open(
+                $this->php,
+                $this->ini,
+            );
         } catch (PDOException $e) {
             $this->throwIfResourceExhausted($e);
 

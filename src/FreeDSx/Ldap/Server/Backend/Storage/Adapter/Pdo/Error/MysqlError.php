@@ -80,14 +80,16 @@ readonly class MysqlError implements PdoErrorInterface
     public function __construct(private DriverErrorInfo $info) {}
 
     /**
-     * InnoDB resolves lock conflicts by failing one transaction, which is then safe to reissue unchanged.
+     * InnoDB resolves a deadlock by failing one transaction, which is then safe to reissue unchanged.
      */
     public function isRetryableConflict(): bool
     {
-        return $this->info->hasDriverCode(
-            self::ERROR_DEADLOCK,
-            self::ERROR_LOCK_WAIT_TIMEOUT,
-        );
+        return $this->info->hasDriverCode(self::ERROR_DEADLOCK);
+    }
+
+    public function isLockWaitExpired(): bool
+    {
+        return $this->info->hasDriverCode(self::ERROR_LOCK_WAIT_TIMEOUT);
     }
 
     public function isDuplicateDn(): bool

@@ -24,11 +24,13 @@ final class MysqlErrorTest extends TestCase
     public function test_a_deadlock_is_retryable(): void
     {
         self::assertTrue($this->errorWithDriverCode(1213)->isRetryableConflict());
+        self::assertFalse($this->errorWithDriverCode(1213)->isLockWaitExpired());
     }
 
-    public function test_a_lock_wait_timeout_is_retryable(): void
+    public function test_a_lock_wait_timeout_is_recognised_and_not_retryable(): void
     {
-        self::assertTrue($this->errorWithDriverCode(1205)->isRetryableConflict());
+        self::assertTrue($this->errorWithDriverCode(1205)->isLockWaitExpired());
+        self::assertFalse($this->errorWithDriverCode(1205)->isRetryableConflict());
     }
 
     public function test_an_unrelated_database_error_is_not_retryable(): void

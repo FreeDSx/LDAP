@@ -26,6 +26,11 @@ interface PdoErrorInterface
     public function isRetryableConflict(): bool;
 
     /**
+     * Whether the statement gave up waiting for a lock that another transaction holds.
+     */
+    public function isLockWaitExpired(): bool;
+
+    /**
      * Whether the storage exhausted its available native resources.
      */
     public function isResourceExhausted(): bool;

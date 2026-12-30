@@ -84,7 +84,7 @@ final readonly class PdoTransactor
      *
      * @return TResult what the operation produced, once it has committed
      *
-     * @throws StorageBusyException when the conflict outlasts the retry budget
+     * @throws StorageBusyException when the conflict outlasts the retry budget, or another transaction keeps a lock too long
      * @throws StorageIoException when the connection to the database is lost
      * @throws StorageResourceExhaustedException when the database exhausts its available resources
      * @throws PDOException when the failure is not a transient conflict, or the transaction is nested
@@ -98,7 +98,7 @@ final readonly class PdoTransactor
                 return $this->runAtomic($operation);
             } catch (PDOException $e) {
                 if (!$this->isReissuable($e)) {
-                    throw $this->connectionLoss->translate($e);
+                    $this->connectionLoss->rethrow($e);
                 }
 
                 $attempt++;
@@ -238,18 +238,15 @@ final readonly class PdoTransactor
         Throwable $cause,
         PdoTxState $state,
     ): Throwable {
-        if ($this->isResourceExhausted($cause)) {
-            return $this->connectionLoss->translate(
-                $cause,
-                $state,
-            );
+        $failure = $this->isResourceExhausted($cause)
+            ? new StorageResourceExhaustedException($cause)
+            : $cause;
+
+        if ($failure instanceof StorageResourceExhaustedException) {
+            $state->exhaust($failure);
         }
 
-        if ($cause instanceof StorageResourceExhaustedException) {
-            $state->exhaust($cause);
-        }
-
-        return $cause;
+        return $failure;
     }
 
     /**

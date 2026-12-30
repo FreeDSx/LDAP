@@ -30,6 +30,13 @@ use const FILTER_VALIDATE_BOOL;
  */
 class PhpIni
 {
+    /**
+     * The original value of each setting changed for some work, then the values of the work in progress.
+     *
+     * @var array<string, array<int, string>>
+     */
+    private array $temporary = [];
+
     public function __construct(private readonly PhpRuntime $runtime = new PhpRuntime()) {}
 
     /**
@@ -102,5 +109,53 @@ class PhpIni
             $name,
             '1',
         );
+    }
+
+    /**
+     * Runs the work with the setting changed where PHP allows it, and puts the old value back after the last of such work.
+     *
+     * @template TResult
+     *
+     * @param callable(): TResult $work
+     *
+     * @return TResult
+     */
+    public function with(
+        string $name,
+        string $value,
+        callable $work,
+    ): mixed {
+        $original = $this->get($name);
+        if (!$this->set($name, $value)) {
+            return $work();
+        }
+
+        $this->temporary[$name] ??= [$original];
+        $this->temporary[$name][] = $value;
+        $key = array_key_last($this->temporary[$name]);
+
+        try {
+            return $work();
+        } finally {
+            $this->putBack(
+                $name,
+                $key,
+            );
+        }
+    }
+
+    private function putBack(
+        string $name,
+        int $key,
+    ): void {
+        unset($this->temporary[$name][$key]);
+        $this->set(
+            $name,
+            (string) end($this->temporary[$name]),
+        );
+
+        if (count($this->temporary[$name]) === 1) {
+            unset($this->temporary[$name]);
+        }
     }
 }

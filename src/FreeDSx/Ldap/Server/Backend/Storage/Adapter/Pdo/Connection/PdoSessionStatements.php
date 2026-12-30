@@ -25,6 +25,16 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
  */
 readonly class PdoSessionStatements
 {
+    /**
+     * The most seconds a statement waits for a lock on a row or a table.
+     */
+    private const MYSQL_LOCK_WAIT = 10;
+
+    /**
+     * The database can end a wait up to a second late.
+     */
+    private const MYSQL_LOCK_WAIT_MARGIN = 2;
+
     public function __construct(private PdoConfig $config) {}
 
     /**
@@ -72,6 +82,25 @@ readonly class PdoSessionStatements
             "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
             // A shallow join-order search keeps a filter with many terms from taking minutes to plan.
             'SET SESSION optimizer_search_depth = 2',
+            sprintf(
+                'SET SESSION innodb_lock_wait_timeout = %1$d, SESSION lock_wait_timeout = %1$d',
+                $this->mysqlLockWait(),
+            ),
         ];
+    }
+
+    /**
+     * A wait longer than the read timeout would cost the connection and go on in the database.
+     */
+    private function mysqlLockWait(): int
+    {
+        $readTimeout = $this->config->getMysqlReadTimeout();
+
+        return $readTimeout === null
+            ? self::MYSQL_LOCK_WAIT
+            : min(
+                self::MYSQL_LOCK_WAIT,
+                $readTimeout - self::MYSQL_LOCK_WAIT_MARGIN,
+            );
     }
 }

@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSel
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
+use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PDO;
 use PDOException;
@@ -172,6 +173,7 @@ final class PdoConnectorTest extends TestCase
             $errors,
             new SqliteHeapReading(),
             new PhpRuntime(),
+            new PhpIni(),
         );
     }
 

@@ -386,10 +386,7 @@ final class Fts5SubstringIndexTest extends TestCase
             'goldsmith',
         );
 
-        $this->runStatements(
-            $pdo,
-            (new Fts5SubstringIndex())->clearStatements(),
-        );
+        (new Fts5SubstringIndex())->clear($pdo);
 
         self::assertSame(
             [],

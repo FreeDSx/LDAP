@@ -17,6 +17,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoSchemaDialec
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
+use PDO;
+use PDOStatement;
 
 /**
  * Portable substring index: a generic trigram table usable across every PDO dialect.
@@ -57,7 +59,17 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         WHERE owner_entry_id = ?
         SQL;
 
-    private const CLEAR_SQL = 'DELETE FROM entry_attribute_trigrams';
+    private const CLEAR_SQL = 'DELETE FROM entry_attribute_trigrams WHERE owner_entry_id > ?';
+
+    /**
+     * The entry a batch of rows to clear ends with.
+     */
+    private const CLEAR_END_SQL = <<<SQL
+        SELECT owner_entry_id FROM entry_attribute_trigrams
+        WHERE owner_entry_id > ?
+        ORDER BY owner_entry_id
+        LIMIT 1 OFFSET 10000
+        SQL;
 
     private const DROP_SQL = 'DROP TABLE IF EXISTS entry_attribute_trigrams';
 
@@ -132,9 +144,31 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
         return [self::DROP_SQL];
     }
 
-    public function clearStatements(): array
+    /**
+     * A single statement over a large index can outlast the read timeout.
+     */
+    public function clear(PDO $pdo): void
     {
-        return [self::CLEAR_SQL];
+        $end = $pdo->prepare(self::CLEAR_END_SQL);
+        $delete = $pdo->prepare(self::CLEAR_SQL . ' AND owner_entry_id <= ?');
+        $after = 0;
+
+        while (true) {
+            $last = $this->endOfBatch(
+                $end,
+                $after,
+            );
+            if ($last === null) {
+                break;
+            }
+            $delete->execute([
+                $after,
+                $last,
+            ]);
+            $after = $last;
+        }
+
+        $pdo->prepare(self::CLEAR_SQL)->execute([$after]);
     }
 
     public function indexes(string $attributeLower): bool
@@ -222,6 +256,19 @@ final class TrigramSubstringIndex implements SubstringIndexInterface
             $trigrams,
             $namingContextId === null ? '' : " AND t.naming_context_id = $namingContextId",
         );
+    }
+
+    private function endOfBatch(
+        PDOStatement $end,
+        int $after,
+    ): ?int {
+        $end->execute([$after]);
+        $last = $end->fetchColumn();
+        $end->closeCursor();
+
+        return is_numeric($last)
+            ? (int) $last
+            : null;
     }
 
     /**
