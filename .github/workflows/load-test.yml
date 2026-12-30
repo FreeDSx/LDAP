@@ -65,7 +65,6 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: ${{ matrix.php != '8.6' && 'swoole, pdo_sqlite, pcntl, opcache' || 'pdo_sqlite, pcntl, opcache' }}
           coverage: none
-          tools: composer:2.9
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
       - name: Install Composer dependencies
@@ -151,7 +150,6 @@ jobs:
           php-version: ${{ matrix.php }}
           extensions: ${{ matrix.php != '8.6' && 'swoole, pdo_mysql, pcntl, opcache' || 'pdo_mysql, pcntl, opcache' }}
           coverage: none
-          tools: composer:2.9
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
       - name: Install Composer dependencies
