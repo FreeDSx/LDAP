@@ -16,11 +16,12 @@ namespace FreeDSx\Ldap\Container\Provider;
 use Closure;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
-use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\WorkerPdoFactory;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
@@ -30,7 +31,9 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -101,6 +104,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\WindowsServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\FiberRuntime;
@@ -180,7 +184,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ->get(RuntimeInterface::class)
                 ->startupTaskRunner(),
             ServedSettingsReader::class => static fn(Container $c): ServedSettingsReader => new ServedSettingsReader(
-                $c->get(ListenerContributorInterface::class)->directorySettings(),
+                $c->get(DirectorySettingsInterface::class),
                 $c->get(StartupTaskRunnerInterface::class),
             ),
             OfferedSaslMechanisms::class => static fn(Container $c): OfferedSaslMechanisms => OfferedSaslMechanisms::of(
@@ -195,7 +199,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             WorkerLimit::class => static fn(Container $c): WorkerLimit => new WorkerLimit(
                 $c->get(ServerListenerOptionsInterface::class),
                 $c->get(SystemResources::class),
-                $c->get(ListenerContributorInterface::class)->supportsMultipleWorkers(),
+                $c->get(ProcessTraits::class)->supportsMultipleWorkers,
             ),
             ServerMemory::class => $this->makeServerMemory(...),
             ConnectionCapacity::class => static fn(Container $c): ConnectionCapacity => new ConnectionCapacity(
@@ -356,7 +360,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             socketServerFactory: $container->get(SocketServerFactory::class),
             childForker: $container->get(ChildForker::class),
             metrics: $container->get(MetricsRelay::class),
-            resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
+            resettable: $container->get(ResettableInterface::class),
             backgroundTasks: $this->makePcntlBackgroundTasks($container),
             capacity: $container->get(ConnectionCapacity::class),
             metricsRecorder: $container->get(MetricsRecorderInterface::class),
@@ -523,27 +527,26 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $this->makeEventLogger($options),
             ),
             withTaskProcess: $withTaskProcess,
-            resettable: $container->get(ListenerContributorInterface::class)->forkResettable(),
+            resettable: $container->get(ResettableInterface::class),
         );
     }
 
     private function makeRunnerConfiguration(Container $container): RunnerConfiguration
     {
-        $contributor = $container->get(ListenerContributorInterface::class);
         // A reloader may change the options it is handed in place.
         $options = clone $container->get(ServerListenerOptionsInterface::class);
         $buildGeneration = $this->makeGenerationBuilder($container);
         $generation = $buildGeneration($options);
         $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
         $generation->get(ServerInitialization::class)->adopt();
-        $generation->get(ListenerContributorInterface::class)->adopt();
+        $generation->get(FollowedConfigurationInterface::class)->adopt();
 
         return new RunnerConfiguration(
             $options,
             $protocolFactory,
             self::makeReloadedProtocolFactoryProvider($buildGeneration),
-            $contributor->followed(),
-            new ReloadCoordinator($contributor->directorySettings()),
+            $container->get(FollowedConfigurationInterface::class),
+            new ReloadCoordinator($container->get(DirectorySettingsInterface::class)),
         );
     }
 
@@ -553,7 +556,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeServerInitialization(Container $container): ServerInitialization
     {
         $options = $container->get(ServerListenerOptionsInterface::class);
-        $contributor = $container->get(ListenerContributorInterface::class);
 
         $listenerChecks = new ConfigurationChecks(
             [
@@ -571,7 +573,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
 
         return new ServerInitialization(
-            $listenerChecks->merge($contributor->checks()),
+            $listenerChecks->merge($container->get(ConfigurationChecks::class)),
             $container->get(DirectoryPreparationInterface::class),
             $this->makeEventLogger($options),
             $container->get(ServerMemory::class),
@@ -591,7 +593,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $options = $container->get(ServerListenerOptionsInterface::class);
         $network = $options->getNetworkConfig();
         $resources = $container->get(SystemResources::class);
-        $contributor = $container->get(ListenerContributorInterface::class);
         $capacity = $container->get(ConnectionCapacity::class);
         $ceiling = $container->get(ConnectionCeiling::class);
 
@@ -619,7 +620,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             new OpenFileLimitAdvisory(
                 $options,
                 $resources->openFileLimit(),
-                $contributor->descriptorsPerClient(),
+                $container->get(ProcessTraits::class)->descriptorsPerClient,
                 $ceiling,
             ),
             new WatchedStreamLimitAdvisory(
@@ -652,11 +653,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         $rebuild = $container->get(ContainerReloadFactory::class);
         $settings = $container->get(ServedSettingsReader::class);
-        $shared = $this->reloadSharedInstances($container);
+        $carried = $this->carriedByReload($container);
 
         return static fn(ServerListenerOptionsInterface $options): Container => $rebuild->rebuild(
             $options,
-            $settings->instancesFor($options) + $shared,
+            $carried->with($settings->instancesFor($options))->instances(),
         );
     }
 
@@ -677,20 +678,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // Warned about only once it has built, since a configuration that fails to build is never served.
             $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
             $initialization->adopt();
-            $generation->get(ListenerContributorInterface::class)->adopt();
+            $generation->get(FollowedConfigurationInterface::class)->adopt();
 
             return $protocolFactory;
         };
     }
 
     /**
-     * Services carried verbatim across a SIGHUP reload so their live state survives into the fresh container.
-     *
-     * @return array<class-string, object>
+     * What a reload keeps of the listener, along with what it keeps for the type of server.
      */
-    private function reloadSharedInstances(Container $container): array
+    private function carriedByReload(Container $container): CarriedServices
     {
-        $shared = [
+        $instances = [
             // Kept since a reload never changes the runner.
             RuntimeInterface::class => $container->get(RuntimeInterface::class),
             MetricsRecorderInterface::class => $container->get(MetricsRecorderInterface::class),
@@ -710,15 +709,15 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
         $metricsRollup = $this->makeMetricsRollup($container);
         if ($metricsRollup !== null) {
-            $shared[MetricsRollupCoordinator::class] = $metricsRollup;
+            $instances[MetricsRollupCoordinator::class] = $metricsRollup;
         }
         // Kept since only the loop already running can serve what a reload builds.
         if ($this->runnerMode($container) === RunnerMode::Fiber) {
-            $shared[EventLoop::class] = $container->get(EventLoop::class);
-            $shared[EventLoopTaskSpawner::class] = $container->get(EventLoopTaskSpawner::class);
+            $instances[EventLoop::class] = $container->get(EventLoop::class);
+            $instances[EventLoopTaskSpawner::class] = $container->get(EventLoopTaskSpawner::class);
         }
 
-        return $shared + $container->get(ListenerContributorInterface::class)->reloadInstances();
+        return $container->get(CarriedServices::class)->with($instances);
     }
 
     /**

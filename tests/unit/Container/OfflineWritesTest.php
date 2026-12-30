@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Container;
 
 use Closure;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
@@ -128,7 +129,7 @@ final class OfflineWritesTest extends TestCase
                     $shared,
                 );
             }),
-            $carried,
+            new CarriedServices($carried),
         );
 
         $writer(

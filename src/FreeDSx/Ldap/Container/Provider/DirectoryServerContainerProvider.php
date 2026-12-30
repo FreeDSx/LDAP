@@ -14,9 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
-use FreeDSx\Ldap\Container\Contributor\DirectoryListenerContributor;
-use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -62,6 +61,7 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\Stored\StoredAccessPolicy;
 use FreeDSx\Ldap\Server\AccessControl\Subject\InstalledAdministratorsSubjectMatcher;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
+use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryIndexShape;
@@ -197,6 +197,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleKind;
@@ -280,6 +281,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTasks;
 use FreeDSx\Ldap\Server\System\Process\Signals\PcntlShutdownSignals;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Ldif\LdifParser;
@@ -347,11 +349,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             StoredLimitRules::class => static fn(Container $c): StoredLimitRules => new StoredLimitRules(
                 $c->get(ListEntryInterface::class),
             ),
-            AccessControlReloader::class => static fn(Container $c): AccessControlReloader => new AccessControlReloader(
-                $c->get(ReloadableAccessControl::class),
-                $c->get(AccessPolicyFactory::class),
-                $c->get(StoredAccessSettings::class),
-            ),
+            FollowedConfigurationInterface::class => static fn(Container $c): FollowedConfigurationInterface
+                => new AccessControlReloader(
+                    $c->get(ReloadableAccessControl::class),
+                    $c->get(AccessPolicyFactory::class),
+                    $c->get(StoredAccessSettings::class),
+                    $c->get(ServerOptions::class),
+                    $c->get(ServedSettings::class),
+                ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             ProxyGrant::class => static fn(Container $c): ProxyGrant => new ProxyGrant(
                 $c->get(AccessControlInterface::class),
@@ -602,7 +607,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ServerProtocolHandlerFactory::class => $this->makeServerProtocolHandlerFactory(...),
             PeriodicTasks::class => $this->makePeriodicTasks(...),
             LongLivedTasks::class => $this->makeLongLivedTasks(...),
-            ListenerContributorInterface::class => $this->makeListenerContributor(...),
+            ProcessTraits::class => static fn(Container $c): ProcessTraits => ProcessTraits::ofDirectory(
+                $c->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig(),
+                $c->get(WorkerLimits::class),
+            ),
+            // The listener adds its own checks to these.
+            ConfigurationChecks::class => $this->makeConfigurationChecks(...),
+            ResettableInterface::class => $this->makeResettable(...),
+            CarriedServices::class => $this->makeCarriedServices(...),
             DirectoryPreparationInterface::class => $this->makeDirectoryPreparation(...),
             WorkerLimits::class => static fn(Container $c): WorkerLimits => WorkerLimits::of(
                 $c->get(ServerOptions::class)->getRunnerConfig(),
@@ -1256,11 +1268,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $container->get(ServerOptions::class),
             $container->get(ServedSettingsReader::class),
             $container->get(ContainerReloadFactory::class),
-            [
+            $container->get(CarriedServices::class)->with([
                 // Kept since a change can also be applied from inside the running server.
                 RuntimeInterface::class => $container->get(RuntimeInterface::class),
-                ...$container->get(ListenerContributorInterface::class)->reloadInstances(),
-            ],
+            ]),
         );
     }
 
@@ -1414,63 +1425,80 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
         return new ServerProtocolHandlerFactory($container->get(ServerOptions::class));
     }
 
-    private function makeListenerContributor(Container $container): ListenerContributorInterface
+    private function makeConfigurationChecks(Container $container): ConfigurationChecks
     {
-        // The concrete keys a reloaded generation resolves its aliases through; each reads and writes by its own schema.
-        $instances = [];
+        return new ConfigurationChecks(
+            $this->makeRequirements($container),
+            $this->makeAdvisories($container),
+            $this->makeServedAdvisories($container),
+        );
+    }
 
-        // Only a connection is held across a fork; in-memory storage lives in the process either way.
-        $resettable = new NonResettable();
-        $storageConfig = $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig();
+    /**
+     * Only a connection is held across a fork; in-memory storage lives in the process either way.
+     */
+    private function makeResettable(Container $container): ResettableInterface
+    {
+        return $container->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig
+            ? $container->get(PdoConnection::class)
+            : new NonResettable();
+    }
 
-        // On the PDO path, share the connection and writer so a reloaded generation never opens or starts another.
-        if ($storageConfig instanceof PdoConfig) {
-            $resettable = $container->get(PdoConnection::class);
-            $instances[PdoConnection::class] = $resettable;
-            $instances[WriterQueueInterface::class] = $container->get(WriterQueueInterface::class);
-            $instances[NamingContextKeys::class] = $container->get(NamingContextKeys::class);
-            // Shared with the data sync, which holds parked links while a refresh runs.
-            $instances[PendingLinkWriter::class] = $container->get(PendingLinkWriter::class);
-            // The substring index is chosen when the storage first connects, which a reloaded generation never does.
-            $instances[SubstringIndexSelection::class] = $container->get(SubstringIndexSelection::class);
-        } else {
-            // The entries live in this instance, so a reloaded generation must keep it or lose them.
-            $instances[InMemoryStorage::class] = $container->get(InMemoryStorage::class);
-        }
-
-        // A reloaded generation keeps the in-memory journal's records and builds its own audit decorator around them.
-        $journaled = $container->get(ServerOptions::class)->getChangeJournalConfig() !== null;
-        if ($journaled && !$storageConfig instanceof PdoConfig) {
-            $instances[InMemoryChangeJournal::class] = $container->get(InMemoryChangeJournal::class);
-        }
-
-        $instances[ReloadableAccessControl::class] = $container->get(ReloadableAccessControl::class);
-
-        // Kept only for tests that replace it.
-        $instances[AccessPolicyFactory::class] = $container->get(AccessPolicyFactory::class);
-
-        // Kept since a reload never changes the runner.
-        $instances[StorageRuntimeInterface::class] = $container->get(StorageRuntimeInterface::class);
+    /**
+     * What a reloaded generation must share instead of building its own.
+     */
+    private function makeCarriedServices(Container $container): CarriedServices
+    {
+        $options = $container->get(ServerOptions::class);
+        $storage = $options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig
+            ? $this->carriedPdoStorage($container)
+            : $this->carriedInMemoryStorage($container);
+        $carried = new CarriedServices([
+            ...$storage,
+            ReloadableAccessControl::class => $container->get(ReloadableAccessControl::class),
+            // Kept only for tests that replace it.
+            AccessPolicyFactory::class => $container->get(AccessPolicyFactory::class),
+            // Kept since a reload never changes the runner.
+            StorageRuntimeInterface::class => $container->get(StorageRuntimeInterface::class),
+        ]);
 
         // Kept so a reload never moves the scope a replica's data sync is checked against, as the sync keeps its own.
-        if ($container->get(ServerOptions::class)->getConsumerConfig() !== null) {
-            $instances[DataSyncReadiness::class] = $container->get(DataSyncReadiness::class);
-        }
+        return $options->getConsumerConfig() === null
+            ? $carried
+            : $carried->with([DataSyncReadiness::class => $container->get(DataSyncReadiness::class)]);
+    }
 
-        return new DirectoryListenerContributor(
-            $resettable,
-            $instances,
-            $container->get(ServerOptions::class),
-            $container->get(ServedSettings::class),
-            $container->get(AccessControlReloader::class),
-            new ConfigurationChecks(
-                $this->makeRequirements($container),
-                $this->makeAdvisories($container),
-                $this->makeServedAdvisories($container),
-            ),
-            $container->get(DirectorySettingsInterface::class),
-            $container->get(WorkerLimits::class),
-        );
+    /**
+     * Shares the connection and writer so a reloaded generation never opens or starts another.
+     *
+     * @return array<class-string, object>
+     */
+    private function carriedPdoStorage(Container $container): array
+    {
+        return [
+            PdoConnection::class => $container->get(PdoConnection::class),
+            WriterQueueInterface::class => $container->get(WriterQueueInterface::class),
+            NamingContextKeys::class => $container->get(NamingContextKeys::class),
+            // Shared with the data sync, which holds parked links while a refresh runs.
+            PendingLinkWriter::class => $container->get(PendingLinkWriter::class),
+            // The substring index is chosen when the storage first connects, which a reloaded generation never does.
+            SubstringIndexSelection::class => $container->get(SubstringIndexSelection::class),
+        ];
+    }
+
+    /**
+     * The entries live in this instance and would be lost with it.
+     *
+     * @return array<class-string, object>
+     */
+    private function carriedInMemoryStorage(Container $container): array
+    {
+        $storage = [InMemoryStorage::class => $container->get(InMemoryStorage::class)];
+
+        // A reloaded generation keeps the journal's records and builds its own audit decorator around them.
+        return $container->get(ServerOptions::class)->getChangeJournalConfig() === null
+            ? $storage
+            : $storage + [InMemoryChangeJournal::class => $container->get(InMemoryChangeJournal::class)];
     }
 
     /**

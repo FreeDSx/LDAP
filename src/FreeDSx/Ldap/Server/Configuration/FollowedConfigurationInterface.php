@@ -25,6 +25,11 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
 interface FollowedConfigurationInterface
 {
     /**
+     * Has the connections of this process decide by the configuration this was built with; call only when it is served.
+     */
+    public function adopt(): void;
+
+    /**
      * Differs from an earlier answer once what the directory stores of it changed, or may have.
      */
     public function revision(): int;

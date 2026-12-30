@@ -14,13 +14,18 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
-use FreeDSx\Ldap\Container\Contributor\ProxyListenerContributor;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
+use FreeDSx\Ldap\Server\Backend\NonResettable;
+use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
+use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
@@ -28,6 +33,7 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequir
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 
 /**
  * Registers the forwarding-proxy services.
@@ -40,7 +46,18 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
     {
         return [
             ServerProtocolFactoryInterface::class => $this->makeProtocolFactory(...),
-            ListenerContributorInterface::class => $this->makeListenerContributor(...),
+            // Each client holds its socket and an upstream connection of its own.
+            ProcessTraits::class => static fn(): ProcessTraits => new ProcessTraits(
+                supportsMultipleWorkers: true,
+                descriptorsPerClient: 2,
+            ),
+            // The listener adds its own checks to these.
+            ConfigurationChecks::class => $this->makeConfigurationChecks(...),
+            ResettableInterface::class => static fn(): ResettableInterface => new NonResettable(),
+            CarriedServices::class => static fn(): CarriedServices => new CarriedServices(),
+            FollowedConfigurationInterface::class => static fn(): FollowedConfigurationInterface
+                => new NoFollowedConfiguration(),
+            DirectorySettingsInterface::class => static fn(): DirectorySettingsInterface => new NoDirectorySettings(),
             DirectoryPreparationInterface::class => static fn(): DirectoryPreparationInterface
                 => new NoDirectoryPreparation(),
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),
@@ -65,11 +82,11 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makeListenerContributor(Container $container): ListenerContributorInterface
+    private function makeConfigurationChecks(Container $container): ConfigurationChecks
     {
-        return new ProxyListenerContributor(new ConfigurationChecks(
+        return new ConfigurationChecks(
             requirements: [new UpstreamConfidentialityRequirement($container->get(ProxyOptions::class))],
-        ));
+        );
     }
 
     private function makeProtocolFactory(Container $container): ServerProtocolFactoryInterface
