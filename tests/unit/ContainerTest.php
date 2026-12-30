@@ -63,7 +63,12 @@ use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\AttributeCredentialMapper;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateMapping;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateName;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
@@ -1426,6 +1431,33 @@ class ContainerTest extends TestCase
                 4_000 + 3 * $copy + $plan + HeldRequestSize::SQL_BYTES_PER_SEARCH_LEAF,
             ],
             $sizes,
+        );
+    }
+
+    public function test_a_credential_mapper_given_in_php_wins_over_the_stored_mapping(): void
+    {
+        $custom = $this->createMock(ExternalCredentialMapperInterface::class);
+        $mapped = TestServerOptions::defaults();
+        $mapped->getInitialSettings()->setAuth(new AuthSettings(certificateMapping: new CertificateMapping(
+            CertificateName::Email,
+            'mail',
+        )));
+
+        self::assertSame(
+            [
+                SubjectDnCredentialMapper::class,
+                AttributeCredentialMapper::class,
+                $custom::class,
+            ],
+            array_map(
+                fn(ServerOptions $options): string => $this->openConnectionScope($this->containerFor($options))
+                    ->get(ExternalCredentialMapperInterface::class)::class,
+                [
+                    TestServerOptions::defaults(),
+                    $mapped,
+                    (clone $mapped)->setExternalCredentialMapper($custom),
+                ],
+            ),
         );
     }
 

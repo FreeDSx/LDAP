@@ -15,7 +15,9 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateNames;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Config\Stored\CertificateName;
 use FreeDSx\Socket\Tls\Certificate;
 
 /**
@@ -30,7 +32,9 @@ final readonly class SingleCertificateMapper implements ExternalCredentialMapper
 
     public function map(Certificate $certificate): ?AuthzId
     {
-        return ($certificate->getSubject()['CN'] ?? null) === $this->commonName
+        $commonNames = CertificateNames::of($certificate)->getValues(CertificateName::CommonName);
+
+        return $commonNames === [$this->commonName]
             ? AuthzId::fromDn(new Dn($this->dn))
             : null;
     }

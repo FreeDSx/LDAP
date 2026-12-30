@@ -159,9 +159,11 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateMappingGuard;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NodeCredentialPolicies;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverChain;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
@@ -423,7 +425,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                     $c->get(SharedEntryRules::class),
                     $c->get(SharedPolicyGuard::class),
                     $c->get(NodeBindMechanismGuard::class),
+                    $c->get(CertificateMappingGuard::class),
                 ),
+            CertificateMappingGuard::class => static fn(Container $c): CertificateMappingGuard
+                => new CertificateMappingGuard($c->get(ServerOptions::class)->getSchema()),
             NodeBindMechanismGuard::class => static fn(Container $c): NodeBindMechanismGuard
                 => new NodeBindMechanismGuard($c->get(ListEntryInterface::class)),
             NodeBindMechanismRecorder::class => static fn(Container $c): NodeBindMechanismRecorder
@@ -640,9 +645,14 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
      */
     private function makeIdentityResolverChain(Container $container): BindNameResolverInterface
     {
+        $spelling = $container->get(AttributeTypeSpelling::class);
+        $configured = $container->get(ServerOptions::class)->getIdentityResolver();
+
         return new BindNameResolverChain([
-            new DnBindNameResolver($container->get(AttributeTypeSpelling::class)),
-            $container->get(ServerOptions::class)->getIdentityResolver(),
+            new DnBindNameResolver($spelling),
+            $configured instanceof AttributeSearchBindNameResolver
+                ? $configured->spelledBy($spelling)
+                : $configured,
         ]);
     }
 

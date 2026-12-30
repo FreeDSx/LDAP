@@ -59,7 +59,7 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | `ldap.bind.success`              | info    | Simple or SASL bind authenticates a user                  |
 | `ldap.bind.failure`              | notice  | Bind authentication fails                                 |
 | `ldap.bind.anonymous`            | info    | An anonymous bind is performed                            |
-| `ldap.bind.certificate_refused`  | notice  | A client certificate is refused by the entry it names     |
+| `ldap.bind.certificate_refused`  | notice  | A client certificate cannot be mapped to one entry, or that entry refuses it |
 | `ldap.starttls.succeeded`        | info    | TLS is negotiated on the connection                       |
 | `ldap.starttls.failed`           | notice  | StartTLS rejected (no cert / already encrypted)           |
 | `ldap.starttls.buffer_discarded` | warning | Plaintext was pipelined behind a StartTLS request and dropped unread |
@@ -70,7 +70,7 @@ Every event is on by default unless marked *off by default*. Events marked PCNTL
 | Event                            | Key                             | Notes                                                     |
 |----------------------------------|---------------------------------|-----------------------------------------------------------|
 | `ldap.bind.success`, `ldap.bind.failure`, `ldap.bind.anonymous` | `mechanism`, `version` | SASL mechanism name (or `simple`), absent on an anonymous bind, and LDAP protocol version. |
-| `ldap.bind.certificate_refused`  | `dn`, `reason`, `fingerprint`   | The entry, the fingerprint of the certificate, and why: `no_fingerprint` when the entry holds none and needs one, or `other_fingerprint` when it only holds others. |
+| `ldap.bind.certificate_refused`  | `dn`, `reason`, `fingerprint`   | The fingerprint of the certificate, and why: `no_fingerprint` when the entry holds none and needs one, `other_fingerprint` when it only holds others, `no_match` or `several_matches` when the stored mapping finds no single entry, `unusable_attribute` when it names an attribute that cannot be searched, or `unreadable_name` when a name in the certificate cannot be read. The entry is only given for the first two. |
 | `ldap.starttls.buffer_discarded` | `reason`                        | Human-readable diagnostic.                                |
 | `ldap.session.disconnect_notice` | `reason_code`, `reason_message` | The Notice of Disconnect's wire-level reason.             |
 | `ldap.session.ended`             | `dn`, `reason`                  | The DN the session was bound as, and why: `deleted` when no entry holds the entryUUID it bound as, `replaced` when an entry was stored at a DN that held none at the bind, `disabled`, `not_yet_valid` or `no_longer_valid` for the account's own state, `moved` when the manager's entry moved away from its DN, `unverified` when the entry could not be read at the bind, or `not_authorized` when the grant to act as another identity no longer covers it. A session acting as another identity ends for the account it authenticated as as well. |

@@ -47,6 +47,7 @@ final readonly class AuthSettings
     /**
      * @param list<SaslMechanism> $saslMechanisms Those a bind may use, where any not listed is refused.
      * @param bool $requireCertificateFingerprint Whether a certificate logs in only to an entry holding its fingerprint.
+     * @param ?CertificateMapping $certificateMapping How a certificate finds its entry, or null for the DN in its subject.
      */
     public function __construct(
         private bool $requireAuthentication = self::DEFAULT_REQUIRE_AUTHENTICATION,
@@ -54,6 +55,7 @@ final readonly class AuthSettings
         private ConfidentialityRequirement $requireConfidentiality = self::DEFAULT_REQUIRE_CONFIDENTIALITY,
         array $saslMechanisms = self::DEFAULT_SASL_MECHANISMS,
         private bool $requireCertificateFingerprint = self::DEFAULT_REQUIRE_CERTIFICATE_FINGERPRINT,
+        private ?CertificateMapping $certificateMapping = null,
     ) {
         // One order whatever was given, as two lists of the same mechanisms are the same setting.
         $this->saslMechanisms = array_values(array_filter(
@@ -100,5 +102,13 @@ final readonly class AuthSettings
     public function isRequireCertificateFingerprint(): bool
     {
         return $this->requireCertificateFingerprint;
+    }
+
+    /**
+     * Null uses the DN in the certificate's subject.
+     */
+    public function getCertificateMapping(): ?CertificateMapping
+    {
+        return $this->certificateMapping;
     }
 }

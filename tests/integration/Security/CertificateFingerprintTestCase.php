@@ -17,14 +17,10 @@ use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
-use FreeDSx\Sasl\Mechanism\MechanismName;
-use FreeDSx\Sasl\Options\ExternalOptions;
-use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
+use Tests\Integration\FreeDSx\Ldap\Security\Concern\CertificateLoginTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
-use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
 use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 /**
@@ -32,13 +28,11 @@ use Tests\Support\FreeDSx\Ldap\TestCertificate;
  */
 abstract class CertificateFingerprintTestCase extends ServerTestCase
 {
-    use ManagedServerTrait;
+    use CertificateLoginTrait;
 
     private const FINGERPRINT = 'freeDSxCertificateFingerprint';
 
     private const USER_DN = AuthOptionGroup::EXTERNAL_USER_DN;
-
-    private const ADMINISTRATOR_DN = 'cn=admin,dc=foo,dc=bar';
 
     /**
      * The entry the subject of the other trusted certificate names.
@@ -141,71 +135,6 @@ abstract class CertificateFingerprintTestCase extends ServerTestCase
         self::assertSame(
             [ResultCode::INVALID_CREDENTIALS, null],
             [$refused, $failures],
-        );
-    }
-
-    private function startCertificateServer(string ...$extraArgs): void
-    {
-        $this->startServer(
-            '--external',
-            '--tls=' . TlsMode::StartTls->value,
-            '--log',
-            ...$extraArgs,
-        );
-    }
-
-    private function requireFingerprints(bool $isRequired): void
-    {
-        $this->changeSetting(
-            ConfigDn::Auth->value,
-            'freeDSxAuthFingerprintRequired',
-            $isRequired ? 'TRUE' : 'FALSE',
-        );
-    }
-
-    private function changeEntry(
-        string $dn,
-        Change $change,
-    ): void {
-        $administrator = $this->openConnection(self::ADMINISTRATOR_DN);
-
-        try {
-            $administrator->sendAndReceive(Operations::modify(
-                $dn,
-                $change,
-            ));
-        } finally {
-            $administrator->unbind();
-        }
-    }
-
-    private function bindResultOf(TestCertificate $certificate): int
-    {
-        $client = $this->connectWith($certificate);
-
-        try {
-            return self::resultOf(fn() => $this->bindExternal($client));
-        } finally {
-            $client->close();
-        }
-    }
-
-    private function connectWith(TestCertificate $certificate): LdapClient
-    {
-        $client = $this->certificateClient(
-            $certificate,
-            useSsl: false,
-        );
-        $client->startTls();
-
-        return $client;
-    }
-
-    private function bindExternal(LdapClient $client): void
-    {
-        $client->bindSasl(
-            new ExternalOptions(),
-            MechanismName::EXTERNAL,
         );
     }
 }

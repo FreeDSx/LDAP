@@ -100,9 +100,17 @@ final class StringPrepTest extends TestCase
     public function test_the_map_step_removes_a_code_point_that_renders_as_nothing(string $value): void
     {
         self::assertSame(
-            'admin',
-            $this->subject->prepareForEquality($value),
+            ['admin', true],
+            [
+                $this->subject->prepareForEquality($value),
+                StringPrep::dropsCharacterOf($value),
+            ],
         );
+    }
+
+    public function test_a_value_that_keeps_every_character_is_told_apart(): void
+    {
+        self::assertFalse(StringPrep::dropsCharacterOf("J\u{00F3}hn  Smith"));
     }
 
     /**

@@ -167,7 +167,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     }
 
     /**
-     * Custom cert->identity policy for SASL EXTERNAL (e.g. map a SAN/UPN or rewrite the DN); null uses the subject DN.
+     * Custom cert->identity policy for SASL EXTERNAL (e.g. rewrite the DN); null uses the certificate mapping setting.
      */
     public function setExternalCredentialMapper(?ExternalCredentialMapperInterface $externalCredentialMapper): self
     {

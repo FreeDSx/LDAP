@@ -56,7 +56,12 @@ use FreeDSx\Ldap\Server\AccessControl\MatchedDnFilter;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\ConfigIdentityAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\CustomEntryAuthenticator;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\EntryAuthenticatorInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\AttributeCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateMappingGuard;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateRefusals;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\GuardedCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\SubjectDnCredentialMapper;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyEvaluator;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGate;
@@ -67,6 +72,7 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\CredentialGatedBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\HeldPasswordBindNameResolver;
+use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\MatchingEntrySearch;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeAdmission;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Auth\Authenticator\PasswordAuthenticator;
@@ -222,8 +228,12 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ),
             CertificateEnrollment::class => static fn(Container $container): CertificateEnrollment => new CertificateEnrollment(
                 $container->get(AuthSettings::class),
+                $container->get(CertificateRefusals::class),
+            ),
+            CertificateRefusals::class => static fn(Container $container): CertificateRefusals => new CertificateRefusals(
                 $container->get(EventLogger::class),
             ),
+            ExternalCredentialMapperInterface::class => $this->makeExternalCredentialMapper(...),
             SimpleBind::class => $this->makeSimpleBind(...),
             SaslBindPolicyEnforcer::class => $this->makeSaslBindPolicyEnforcer(...),
             MechanismOptionsBuilderFactory::class => $this->makeMechanismOptionsBuilderFactory(...),
@@ -595,16 +605,41 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         $options = $container->get(ServerOptions::class);
         $queue = $container->get(ServerQueue::class);
+        $mapper = new GuardedCredentialMapper(
+            $container->get(ExternalCredentialMapperInterface::class),
+            $container->get(CertificateRefusals::class),
+        );
         $authzIdResolver = $container->get(AuthzIdResolver::class);
         $enrollment = $container->get(CertificateEnrollment::class);
 
         return static fn(): MechanismOptionsBuilderInterface => new ExternalMechanismOptionsBuilder(
             $queue,
             $options,
-            $options->getExternalCredentialMapper() ?? new SubjectDnCredentialMapper(),
+            $mapper,
             $authzIdResolver,
             $enrollment,
         );
+    }
+
+    /**
+     * A mapper given in PHP wins over the stored mapping.
+     */
+    private function makeExternalCredentialMapper(Container $container): ExternalCredentialMapperInterface
+    {
+        $custom = $container->get(ServerOptions::class)->getExternalCredentialMapper();
+        $mapping = $container->get(AuthSettings::class)->getCertificateMapping();
+
+        return match (true) {
+            $custom !== null => $custom,
+            $mapping === null => new SubjectDnCredentialMapper(),
+            default => new AttributeCredentialMapper(
+                $mapping,
+                $container->get(CertificateMappingGuard::class),
+                new MatchingEntrySearch($container->get(ReadBackendInterface::class)),
+                $container->get(AttributeTypeSpelling::class),
+                $container->get(CertificateRefusals::class),
+            ),
+        };
     }
 
     private function makeSaslExchange(Container $container): SaslExchange

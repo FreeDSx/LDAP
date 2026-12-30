@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Config\ClientCertificates;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateRefusals;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -211,7 +212,7 @@ final class ExternalMechanismOptionsBuilderTest extends TestCase
             $this->authzIdResolver,
             new CertificateEnrollment(
                 new AuthSettings(),
-                new EventLogger(null),
+                new CertificateRefusals(new EventLogger(null)),
             ),
         );
     }

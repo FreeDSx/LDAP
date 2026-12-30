@@ -19,6 +19,8 @@ use FreeDSx\Ldap\Server\Backend\Auth\Certificate\SubjectDnCredentialMapper;
 use FreeDSx\Socket\Tls\Certificate;
 use OpenSSLCertificate;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\CertificateBuilder;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 final class SubjectDnCredentialMapperTest extends TestCase
 {
@@ -181,13 +183,30 @@ final class SubjectDnCredentialMapperTest extends TestCase
         );
     }
 
+    public function test_a_repeated_type_and_a_part_with_two_attributes_keep_their_place(): void
+    {
+        self::assertSame(
+            'dn:cn=Alice Smith,ou=Sales+uid=alice,o=Acme,ou=People,dc=com',
+            (new SubjectDnCredentialMapper())->map(TestCertificate::Named->certificate())?->toString(),
+        );
+    }
+
+    public function test_a_certificate_without_a_subject_is_refused(): void
+    {
+        $certificate = (new CertificateBuilder())
+            ->addEmail('alice@example.com')
+            ->build();
+
+        self::assertNull((new SubjectDnCredentialMapper())->map($certificate));
+    }
+
     public function test_a_subject_value_that_reads_as_an_escape_keeps_its_literal_text(): void
     {
         $authzId = (new SubjectDnCredentialMapper())->map($this->certificate(self::ESCAPE_LOOKALIKE_PEM));
 
         self::assertNotNull($authzId);
         self::assertSame(
-            'CN=\5c61\5c64\5c6d\5c69\5c6e',
+            'cn=\5c61\5c64\5c6d\5c69\5c6e',
             $authzId->getValue(),
         );
         self::assertNotSame(

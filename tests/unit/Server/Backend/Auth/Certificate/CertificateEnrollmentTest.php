@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Auth\Certificate;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateEnrollment;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateRefusals;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -153,10 +154,10 @@ final class CertificateEnrollmentTest extends TestCase
     {
         return new CertificateEnrollment(
             $settings,
-            new EventLogger(
+            new CertificateRefusals(new EventLogger(
                 $this->logger,
                 EventLogPolicy::all(),
-            ),
+            )),
         );
     }
 

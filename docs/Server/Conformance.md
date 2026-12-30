@@ -53,7 +53,7 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 | `1.3.6.1.4.1.66207`       | FreeDSx             |           |
 | `1.3.6.1.4.1.66207.1`     | LDAP                |           |
 | `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
-| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 64        |
+| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 65        |
 | `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
 | `1.3.6.1.4.1.66207.1.4`   | Object classes      | 14        |
 
@@ -117,6 +117,7 @@ See [Stored Auth Settings](Configuration.md#stored-auth-settings).
 | `1.3.6.1.4.1.66207.1.2.39` | `freeDSxAuthSaslMechanism`       | A SASL mechanism clients may bind with.                                                                 |
 | `1.3.6.1.4.1.66207.1.2.63` | `freeDSxCertificateFingerprint`  | The SHA-256 fingerprint of a certificate that may log in as the entry.                                  |
 | `1.3.6.1.4.1.66207.1.2.64` | `freeDSxAuthFingerprintRequired` | Whether a certificate only logs in to an entry that holds its fingerprint.                              |
+| `1.3.6.1.4.1.66207.1.2.65` | `freeDSxAuthCertificateMapping`  | Which name in a certificate is matched to which attribute to find its entry.                            |
 | `1.3.6.1.4.1.66207.1.4.10` | `freeDSxSasl`                    | The entry holding the SASL settings every server shares.                                                |
 | `1.3.6.1.4.1.66207.1.2.33` | `freeDSxScramMockSecret`         | The secret the SCRAM salt of a name without a credential is derived from, which only the server writes. |
 
