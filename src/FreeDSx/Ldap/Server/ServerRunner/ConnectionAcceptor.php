@@ -440,8 +440,10 @@ class ConnectionAcceptor
                 ['active_connections' => count($this->activeSockets)],
             );
         }
-        foreach ($this->activeSockets as $socket) {
+        foreach ($this->activeSockets as $socketId => $socket) {
             $socket->close();
+            // Its request may be waiting on something other than the client.
+            ($this->activeHandlers[$socketId] ?? null)?->abort();
         }
     }
 

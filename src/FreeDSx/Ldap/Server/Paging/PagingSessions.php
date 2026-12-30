@@ -38,6 +38,11 @@ class PagingSessions implements SessionTeardownInterface
         $this->sessions = [];
     }
 
+    public function abort(): void
+    {
+        // An unfinished search waits for nothing between its pages.
+    }
+
     /**
      * @throws ProtocolException
      */

@@ -53,6 +53,12 @@ final class ProxyUpstreamSession implements SessionTeardownInterface
         }
     }
 
+    public function abort(): void
+    {
+        // An unbind could itself wait on an upstream that stopped reading.
+        $this->client->close();
+    }
+
     /**
      * Whether an identity is currently established upstream.
      */

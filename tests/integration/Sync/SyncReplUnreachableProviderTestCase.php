@@ -22,6 +22,8 @@ use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Sync\Concern\ReplicaMonitorTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\SilentServer;
+use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 use function in_array;
 use function microtime;
@@ -97,6 +99,26 @@ abstract class SyncReplUnreachableProviderTestCase extends ServerTestCase
             5.0,
             microtime(true) - $stoppedAt,
         );
+    }
+
+    public function test_a_replica_stops_while_its_provider_leaves_a_bind_unanswered(): void
+    {
+        $this->stopServer();
+        $provider = SilentServer::listen(TestWorker::port(TestWorker::OFFSET_PROVIDER));
+
+        try {
+            $this->createServerProcess(
+                'tcp',
+                static::serverArgs(),
+            );
+            $provider->waitForRequest();
+            $this->requestServerShutdown();
+            $this->waitForServerExit(10.0);
+
+            self::assertFalse($this->isServerRunning());
+        } finally {
+            $provider->close();
+        }
     }
 
     public function test_the_replicas_task_is_shown_running_and_logged_as_stopped_at_shutdown(): void

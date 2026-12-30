@@ -316,6 +316,28 @@ final class ConnectionAcceptorTest extends TestCase
         );
     }
 
+    public function test_a_shutdown_past_its_timeout_aborts_a_session_that_waits_for_something_other_than_its_client(): void
+    {
+        $this->options->getNetworkConfig()->setShutdownTimeout(0);
+        $ended = new CallLog();
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilAborted($ended));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->subject->shutdown(...),
+        );
+
+        Coroutine\run(function () use ($server): void {
+            $this->subject->accept($server);
+        });
+
+        self::assertSame(
+            ['aborted'],
+            $ended->entries,
+        );
+    }
+
     public function test_a_connection_whose_task_starts_after_a_shutdown_is_closed_without_a_session(): void
     {
         $this->subject = $this->acceptorSpawningWith(new LateTaskSpawner());
@@ -763,6 +785,31 @@ final class ConnectionAcceptorTest extends TestCase
             ->method('shutdown')
             ->willReturnCallback(static function () use ($socket, $seen): void {
                 $seen->record($socket->isConnected() ? 'told while open' : 'told once closed');
+            });
+
+        return $handler;
+    }
+
+    /**
+     * A connection whose session ends only once it is aborted, whatever happens to its socket.
+     */
+    private function connectionHeldUntilAborted(CallLog $ended): ServerProtocolHandler
+    {
+        $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->method('handle')
+            ->willReturnCallback(static function () use ($ended): ?ConnectionObservation {
+                $deadline = microtime(true) + self::CONNECTION_HOLD_SECONDS;
+                while ($ended->entries === [] && microtime(true) < $deadline) {
+                    Coroutine::sleep(0.01);
+                }
+
+                return null;
+            });
+        $handler
+            ->method('abort')
+            ->willReturnCallback(static function () use ($ended): void {
+                $ended->record('aborted');
             });
 
         return $handler;

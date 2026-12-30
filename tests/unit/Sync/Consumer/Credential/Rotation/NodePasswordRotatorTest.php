@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer\Credential\Rotation;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\BindRequest;
@@ -114,7 +115,7 @@ final class NodePasswordRotatorTest extends TestCase
     {
         $this->connections
             ->expects(self::never())
-            ->method('connectLdapClient');
+            ->method('makeClient');
 
         self::assertFalse($this->rotator(stored: NodeFixture::entry())->rotateIfRequested());
         self::assertEquals(
@@ -131,7 +132,7 @@ final class NodePasswordRotatorTest extends TestCase
     ): void {
         $this->connections
             ->expects(self::never())
-            ->method('connectLdapClient');
+            ->method('makeClient');
 
         self::assertFalse($this->rotator(
             $bind,
@@ -197,11 +198,12 @@ final class NodePasswordRotatorTest extends TestCase
     {
         $pending = $this->nonces->pending();
         $this->connections
-            ->method('connectLdapClient')
-            ->willReturnCallback(function () use ($pending): LdapClient {
+            ->method('makeClient')
+            ->willReturn($this->client);
+        $this->connections
+            ->method('connect')
+            ->willReturnCallback(function () use ($pending): void {
                 $this->nonces->promote($pending);
-
-                return $this->client;
             });
         $this->client
             ->expects(self::never())
@@ -211,6 +213,50 @@ final class NodePasswordRotatorTest extends TestCase
             ->method('disconnect');
 
         self::assertTrue($this->rotator()->rotateIfRequested());
+    }
+
+    public function test_a_close_while_connecting_closes_that_connection_and_reports_no_failure(): void
+    {
+        $subject = $this->rotator();
+        $this->connections
+            ->method('makeClient')
+            ->willReturn($this->client);
+        $this->connections
+            ->method('connect')
+            ->willReturnCallback(static function () use ($subject): never {
+                $subject->close();
+
+                throw new ConnectionException('The connection was closed.');
+            });
+        $this->client
+            ->expects(self::once())
+            ->method('close');
+
+        $subject->rotateIfRequested();
+
+        self::assertSame(
+            [],
+            $this->eventLog->events(),
+        );
+    }
+
+    public function test_a_close_before_there_is_a_connection_opens_none(): void
+    {
+        $subject = $this->rotator();
+        $this->connections
+            ->method('makeClient')
+            ->willReturn($this->client);
+        $this->connections
+            ->expects(self::never())
+            ->method('connect');
+        $subject->close();
+
+        $subject->rotateIfRequested();
+
+        self::assertSame(
+            [],
+            $this->eventLog->events(),
+        );
     }
 
     private function rotator(
@@ -248,7 +294,7 @@ final class NodePasswordRotatorTest extends TestCase
     private function primaryAnswers(?OperationException $failure = null): void
     {
         $this->connections
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn($this->client);
         $this->client
             ->method('sendAndReceive')

@@ -108,6 +108,14 @@ class PasswordPolicyForwarder
     }
 
     /**
+     * Breaks off a forward in progress and starts no other.
+     */
+    public function close(): void
+    {
+        $this->sender->close();
+    }
+
+    /**
      * The standing refusal for this subject, or null when its state has moved on and deserves a fresh attempt.
      */
     private function refusalFor(ReplicaForwardState $pending): ?RefusedForward

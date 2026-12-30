@@ -36,4 +36,9 @@ interface ForwardStateSenderInterface
      * Drop the session to the primary, which the next request opens again.
      */
     public function disconnect(): void;
+
+    /**
+     * Drop the session for good and refuse any later request.
+     */
+    public function close(): void;
 }

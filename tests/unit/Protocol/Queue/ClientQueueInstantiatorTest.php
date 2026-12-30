@@ -15,7 +15,9 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue;
 
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Protocol\Decoder\ResponseMessageDecoder;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueueInstantiator;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Socket;
@@ -116,5 +118,28 @@ final class ClientQueueInstantiatorTest extends TestCase
         $this->expectException(ConnectionException::class);
 
         $this->subject->make();
+    }
+
+    public function test_a_queue_closed_for_good_while_it_connects_is_closed_and_refuses_to_send(): void
+    {
+        $this->mockPool
+            ->expects(self::once())
+            ->method('connect')
+            ->willReturnCallback(function (): Socket {
+                $this->subject->closeForGood();
+
+                return $this->mockSocket;
+            });
+        $this->mockSocket
+            ->expects(self::once())
+            ->method('close');
+        $queue = $this->subject->make();
+
+        $this->expectException(ConnectionException::class);
+
+        $queue->sendMessage(new LdapMessageRequest(
+            1,
+            new UnbindRequest(),
+        ));
     }
 }
