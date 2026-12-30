@@ -124,7 +124,6 @@ jobs:
           php-version: ${{ matrix.php-versions }}
           extensions: ${{ matrix.php-versions != '8.6' && 'swoole, pdo_mysql' || 'pdo_mysql' }}
           coverage: none
-          tools: composer:2.9
 
       - name: Setup PHP (Windows)
         if: runner.os == 'Windows'
@@ -133,7 +132,6 @@ jobs:
           php-version: ${{ matrix.php-versions }}
           extensions: pdo_sqlite, pdo_mysql, sockets, gmp
           coverage: none
-          tools: composer:2.9
 
       - name: Get Composer Cache Directory
         id: composer-cache

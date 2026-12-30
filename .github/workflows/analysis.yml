@@ -51,7 +51,6 @@ jobs:
           php-version: '8.5'
           extensions: openssl,mbstring,swoole
           coverage: ${{ matrix.coverage }}
-          tools: composer:2.9
 
       - name: Get Composer Cache Directory
         id: composer-cache
