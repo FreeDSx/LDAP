@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Control\ControlBag;
 use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Paging\PagingSessions;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
 use FreeDSx\Ldap\Server\PasswordPolicy\Bind\BindFailureRecorder;
@@ -157,6 +158,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSel
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Server\Backend\NonResettable;
+use FreeDSx\Ldap\Server\Backend\ResettableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedResolver;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
@@ -166,7 +168,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
-use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
@@ -230,6 +232,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
@@ -369,7 +372,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(PendingLinkWriter::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[PendingLinkWriter::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[PendingLinkWriter::class] ?? null,
         );
     }
 
@@ -378,7 +381,7 @@ class ContainerTest extends TestCase
         $container = Container::forServer(new ServerOptions(TestServerOptions::database(
             PdoConfig::forSqlite(':memory:'),
         )));
-        $carried = $container->get(ListenerContributorInterface::class)->reloadInstances();
+        $carried = $container->get(CarriedServices::class)->instances();
 
         self::assertSame(
             [false, false, false],
@@ -828,7 +831,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(InMemoryChangeJournal::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[InMemoryChangeJournal::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[InMemoryChangeJournal::class] ?? null,
         );
     }
 
@@ -841,7 +844,7 @@ class ContainerTest extends TestCase
 
         self::assertArrayNotHasKey(
             ChangeJournalInterface::class,
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         );
     }
 
@@ -856,9 +859,9 @@ class ContainerTest extends TestCase
             (clone $options)->setInitialSettings(
                 (new InitialSettings())->setAccess(new AccessSettings(['cn=user,dc=foo,dc=bar'])),
             ),
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         );
-        $generation->get(ListenerContributorInterface::class)->adopt();
+        $generation->get(FollowedConfigurationInterface::class)->adopt();
 
         self::assertSame(
             [false, true],
@@ -874,7 +877,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(NamingContextKeys::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[NamingContextKeys::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[NamingContextKeys::class] ?? null,
         );
     }
 
@@ -884,7 +887,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(StorageRuntimeInterface::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[StorageRuntimeInterface::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[StorageRuntimeInterface::class] ?? null,
         );
     }
 
@@ -896,7 +899,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(SubstringIndexSelection::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[SubstringIndexSelection::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[SubstringIndexSelection::class] ?? null,
         );
     }
 
@@ -975,7 +978,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(DataSyncReadiness::class),
-            $container->get(ListenerContributorInterface::class)->reloadInstances()[DataSyncReadiness::class] ?? null,
+            $container->get(CarriedServices::class)->instances()[DataSyncReadiness::class] ?? null,
         );
     }
 
@@ -985,7 +988,7 @@ class ContainerTest extends TestCase
 
         self::assertArrayNotHasKey(
             DataSyncReadiness::class,
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         );
     }
 
@@ -995,7 +998,7 @@ class ContainerTest extends TestCase
 
         self::assertArrayNotHasKey(
             InMemoryChangeJournal::class,
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         );
     }
 
@@ -1025,7 +1028,7 @@ class ContainerTest extends TestCase
         $reloaded->getInitialSettings()->setSearchLimits(new SearchLimitSettings(maxSearchLookthrough: 1));
         $generation = $container->get(ContainerReloadFactory::class)->rebuild(
             $reloaded,
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         );
 
         $this->expectException(OperationException::class);
@@ -1151,7 +1154,7 @@ class ContainerTest extends TestCase
 
         self::assertSame(
             $container->get(PdoConnection::class),
-            $container->get(ListenerContributorInterface::class)->forkResettable(),
+            $container->get(ResettableInterface::class),
         );
     }
 
@@ -1163,7 +1166,7 @@ class ContainerTest extends TestCase
 
         self::assertInstanceOf(
             NonResettable::class,
-            $container->get(ListenerContributorInterface::class)->forkResettable(),
+            $container->get(ResettableInterface::class),
         );
     }
 
@@ -1971,6 +1974,47 @@ class ContainerTest extends TestCase
                 $this->subject->get(PeriodicTasks::class)->tasks,
                 $this->subject->get(LongLivedTasks::class)->tasks,
             ],
+        );
+    }
+
+    public function test_a_proxy_starts_and_builds_its_runner(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $container = $this->proxyContainerFor(new ProxyServerOptions());
+
+        $container->get(ServerInitialization::class)->start();
+
+        self::assertInstanceOf(
+            PcntlServerRunner::class,
+            $container->get(ServerRunnerInterface::class),
+        );
+    }
+
+    public function test_each_directory_client_holds_only_its_socket_when_the_server_reads_through_query_workers(): void
+    {
+        $container = $this->containerFor(
+            (new ServerOptions(TestServerOptions::database(PdoConfig::forMysql(
+                'mysql:host=127.0.0.1;dbname=ldap',
+                'ldap',
+                'secret',
+            ))))->setRunnerConfig(RunnerConfig::forFiber()),
+        );
+
+        self::assertSame(
+            1,
+            $container->get(ProcessTraits::class)->descriptorsPerClient,
+        );
+    }
+
+    public function test_each_proxy_client_holds_its_socket_and_its_upstream_connection_on_any_worker(): void
+    {
+        self::assertEquals(
+            new ProcessTraits(
+                supportsMultipleWorkers: true,
+                descriptorsPerClient: 2,
+            ),
+            $this->proxyContainer()->get(ProcessTraits::class),
         );
     }
 

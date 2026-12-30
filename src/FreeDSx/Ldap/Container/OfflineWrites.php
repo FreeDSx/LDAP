@@ -29,14 +29,11 @@ use FreeDSx\Ldap\ServerOptions;
  */
 readonly class OfflineWrites
 {
-    /**
-     * @param array<class-string, object> $carried What a generation shares with the container it came from.
-     */
     public function __construct(
         private ServerOptions $options,
         private ServedSettingsReader $settings,
         private ContainerReloadFactory $containers,
-        private array $carried,
+        private CarriedServices $carried,
     ) {}
 
     /**
@@ -63,11 +60,13 @@ readonly class OfflineWrites
 
     private function generation(bool $ignoreStoredSettings): Container
     {
+        $carried = $ignoreStoredSettings
+            ? $this->carried
+            : $this->carried->with($this->settings->instancesFor($this->options));
+
         return $this->containers->rebuild(
             $this->options,
-            $ignoreStoredSettings
-                ? $this->carried
-                : $this->settings->instancesFor($this->options) + $this->carried,
+            $carried->instances(),
         );
     }
 }

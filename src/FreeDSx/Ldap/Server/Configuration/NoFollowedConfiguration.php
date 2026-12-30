@@ -24,6 +24,8 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 readonly class NoFollowedConfiguration implements FollowedConfigurationInterface
 {
+    public function adopt(): void {}
+
     public function revision(): int
     {
         return 0;

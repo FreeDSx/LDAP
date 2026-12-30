@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
-use FreeDSx\Ldap\Container\Contributor\ListenerContributorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeap;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -106,7 +106,7 @@ final class SqliteHeapLimitTest extends TestCase
             new ServerOptions(TestServerOptions::database(
                 $this->database->config()->setSqliteHeapLimit(30_000_000),
             )),
-            $container->get(ListenerContributorInterface::class)->reloadInstances(),
+            $container->get(CarriedServices::class)->instances(),
         )->get(ServerInitialization::class)->reload();
 
         self::assertSame(

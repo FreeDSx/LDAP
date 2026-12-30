@@ -30,8 +30,10 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -62,26 +64,14 @@ final class AccessControlReloaderTest extends TestCase
         $this->storage = EntryFixture::inMemoryStorage();
         $this->accessControl = new ReloadableAccessControl(new RuleBasedAccessControl(AclRules::fromEmpty()));
 
-        $this->subject = new AccessControlReloader(
-            $this->accessControl,
-            new AccessPolicyFactory(),
-            new StoredAccessSettings(
-                $this->storage,
-                new DirectReads(),
-                new AccessSection(),
-                new StoredAccessRules($this->storage),
-            ),
-        );
+        $this->subject = $this->serving(new AccessSettings());
     }
 
-    public function test_an_installed_policy_replaces_the_one_open_connections_decide_with(): void
+    public function test_an_adopted_policy_replaces_the_one_open_connections_decide_with(): void
     {
         $allowedBefore = $this->allowsTheOperation();
 
-        $this->subject->install(
-            $this->options,
-            $this->allowing(self::USER),
-        );
+        $this->serving($this->allowing(self::USER))->adopt();
 
         self::assertSame(
             [false, true],
@@ -89,22 +79,19 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_an_installed_rule_naming_its_subject_by_an_alias_applies(): void
+    public function test_an_adopted_rule_naming_its_subject_by_an_alias_applies(): void
     {
-        $this->subject->install(
-            $this->options,
-            $this->allowing('commonName=user,dc=foo,dc=bar'),
-        );
+        $this->serving($this->allowing('commonName=user,dc=foo,dc=bar'))->adopt();
 
         self::assertTrue($this->allowsTheOperation());
     }
 
-    public function test_an_installed_rule_naming_its_subject_by_an_alias_the_reloaded_schema_adds_applies(): void
+    public function test_an_adopted_rule_naming_its_subject_by_an_alias_the_reloaded_schema_adds_applies(): void
     {
-        $this->subject->install(
-            $this->reloadedSchema(),
+        $this->serving(
             $this->allowing('reloadedAlias=user,dc=foo,dc=bar'),
-        );
+            $this->reloadedSchema(),
+        )->adopt();
 
         self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
     }
@@ -114,10 +101,7 @@ final class AccessControlReloaderTest extends TestCase
         $revisions = [$this->subject->revision()];
 
         foreach ([[], [self::USER], [self::USER]] as $administrators) {
-            $this->subject->install(
-                $this->options,
-                new AccessSettings($administrators),
-            );
+            $this->serving(new AccessSettings($administrators))->adopt();
             $revisions[] = $this->subject->revision();
         }
 
@@ -137,10 +121,7 @@ final class AccessControlReloaderTest extends TestCase
 
     public function test_a_reread_decides_with_the_administrators_stored_now(): void
     {
-        $this->subject->install(
-            $this->options,
-            new AccessSettings([self::USER]),
-        );
+        $this->serving(new AccessSettings([self::USER]))->adopt();
         $before = $this->allowsTheOperation();
         $this->store(new AccessSettings(['cn=other,dc=foo,dc=bar']));
 
@@ -156,13 +137,13 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_a_reread_uses_the_schema_installed_and_not_one_the_options_were_given_since(): void
+    public function test_a_reread_uses_the_schema_adopted_and_not_one_the_options_were_given_since(): void
     {
         $options = $this->reloadedSchema();
-        $this->subject->install(
-            $options,
+        $this->serving(
             new AccessSettings(),
-        );
+            $options,
+        )->adopt();
         $this->store(new AccessSettings(['reloadedAlias=user,dc=foo,dc=bar']));
         $options->setSchemaConfig(new SchemaConfig());
 
@@ -171,20 +152,17 @@ final class AccessControlReloaderTest extends TestCase
         self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
     }
 
-    public function test_a_refused_configuration_allows_nothing_until_one_is_installed(): void
+    public function test_a_replica_that_could_not_read_the_access_rules_allows_nothing_until_it_can(): void
     {
         $access = $this->allowing(self::USER);
-        $this->subject->install(
-            $this->options,
-            $access,
-        );
+        $this->serving($access)->adopt();
         $before = $this->allowsTheOperation();
-        $this->subject->refuse($this->options);
-        $refused = $this->allowsTheOperation();
-        $this->subject->install(
-            $this->options,
+        $this->serving(
             $access,
-        );
+            adoption: new SharedConfigAdoption([ConfigDn::Access->dn()]),
+        )->adopt();
+        $refused = $this->allowsTheOperation();
+        $this->serving($access)->adopt();
 
         self::assertSame(
             [true, false, true],
@@ -196,6 +174,16 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
+    public function test_a_replica_that_could_not_adopt_another_section_adopts_the_access_policy(): void
+    {
+        $this->serving(
+            $this->allowing(self::USER),
+            adoption: new SharedConfigAdoption([ConfigDn::Limits->dn()]),
+        )->adopt();
+
+        self::assertTrue($this->allowsTheOperation());
+    }
+
     public function test_the_options_of_another_server_type_change_no_policy(): void
     {
         $generation = $this->accessControl->generation();
@@ -205,6 +193,28 @@ final class AccessControlReloaderTest extends TestCase
         self::assertSame(
             $generation,
             $this->accessControl->generation(),
+        );
+    }
+
+    private function serving(
+        AccessSettings $access,
+        ?ServerOptions $options = null,
+        ?SharedConfigAdoption $adoption = null,
+    ): AccessControlReloader {
+        return new AccessControlReloader(
+            $this->accessControl,
+            new AccessPolicyFactory(),
+            new StoredAccessSettings(
+                $this->storage,
+                new DirectReads(),
+                new AccessSection(),
+                new StoredAccessRules($this->storage),
+            ),
+            $options ?? $this->options,
+            new ServedSettings(
+                access: $access,
+                adoption: $adoption,
+            ),
         );
     }
 
