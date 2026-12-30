@@ -46,6 +46,11 @@ final class AuthSettingsTest extends TestCase
         );
     }
 
+    public function test_a_certificate_needs_its_fingerprint_on_the_entry_by_default(): void
+    {
+        self::assertTrue((new AuthSettings())->isRequireCertificateFingerprint());
+    }
+
     public function test_the_same_sasl_mechanisms_are_held_alike_however_they_are_given(): void
     {
         self::assertEquals(

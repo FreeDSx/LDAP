@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
@@ -183,8 +184,8 @@ final class BuiltInRulesTest extends TestCase
         );
     }
 
-    #[DataProvider('accountStatusAttributeProvider')]
-    public function test_an_administrator_may_write_the_lock_and_policy_of_an_account(string $attribute): void
+    #[DataProvider('accountControlAttributeProvider')]
+    public function test_an_administrator_may_write_what_controls_the_login_of_an_account(string $attribute): void
     {
         $this->subject->authorizeAttribute(
             $this->admin(),
@@ -196,8 +197,8 @@ final class BuiltInRulesTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    #[DataProvider('accountStatusAttributeProvider')]
-    public function test_an_identity_may_not_write_its_own_lock_or_policy(string $attribute): void
+    #[DataProvider('accountControlAttributeProvider')]
+    public function test_an_identity_may_not_write_what_controls_its_own_login(string $attribute): void
     {
         $this->expectRefusal();
 
@@ -212,11 +213,12 @@ final class BuiltInRulesTest extends TestCase
     /**
      * @return array<string, array{string}>
      */
-    public static function accountStatusAttributeProvider(): array
+    public static function accountControlAttributeProvider(): array
     {
         return [
             'the account lock' => [PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME],
             'the assigned policy' => [PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY],
+            'the certificate fingerprint' => [AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT],
         ];
     }
 

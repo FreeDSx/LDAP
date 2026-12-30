@@ -151,6 +151,7 @@ class BuiltInRules
                 AttributeTypeOid::NAME_USER_PASSWORD,
                 PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
                 PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
+                AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT,
             )
                 ->forWrite()
                 ->named(BuiltInRule::CredentialProtection->value),

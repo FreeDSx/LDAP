@@ -50,6 +50,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\DataSyncRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
@@ -403,7 +404,16 @@ trait ReplicaAccessTestsTrait
         );
         $this->waitForReplicaServing();
         $this->waitForReplicaReady();
-        $allowed = $this->externalBindResult();
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+            self::POLICY_ACCOUNT,
+            Change::add(
+                'freeDSxCertificateFingerprint',
+                TestCertificate::User->fingerprint(),
+            ),
+        )));
+        $allowed = $this->pollUntil(
+            fn(): bool => $this->externalBindResult() === ResultCode::SUCCESS,
+        );
 
         $this->setReplicaCredentialPolicy(
             NodeEntry::ATTRIBUTE_DENY_SUBTREE,
@@ -414,7 +424,7 @@ trait ReplicaAccessTestsTrait
         );
 
         self::assertSame(
-            [ResultCode::SUCCESS, true],
+            [true, true],
             [
                 $allowed,
                 $refused,

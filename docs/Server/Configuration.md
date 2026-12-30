@@ -91,6 +91,7 @@ LDAP Server Configuration
     * [ConsumerConfig:setIdleTimeout](#setidletimeout-1)
 * [SASL Options](#sasl-options)
     * [AuthSettings:saslMechanisms](#saslmechanisms)
+    * [AuthSettings:requireCertificateFingerprint](#requirecertificatefingerprint)
     * [ServerOptions:setExternalCredentialMapper](#setexternalcredentialmapper)
 
 The LDAP server is configured through a `ServerOptions` object. The configuration object is passed to the server
@@ -708,7 +709,8 @@ $network = (new NetworkConfig())
     ->setSslCaCert('/path/to/client-ca.pem');
 ```
 
-Clients can then log in with their certificate, as `EXTERNAL` is one of the default [saslMechanisms](#saslmechanisms).
+A client can then log in with SASL `EXTERNAL` to an entry that holds the
+[fingerprint of its certificate](#requirecertificatefingerprint).
 
 > [!NOTE]
 > `Required` does not refuse unencrypted connections. Use [requireConfidentiality](#requireconfidentiality) for that.
@@ -721,7 +723,8 @@ Clients can then log in with their certificate, as `EXTERNAL` is one of the defa
 #### setSslCaCert
 
 Path to the CA certificates that client certificates are verified with. The server does not start without it when
-[setClientCertificates](#setclientcertificates) is `Optional` or `Required`.
+[setClientCertificates](#setclientcertificates) is `Optional` or `Required`. Any CA in the file can issue a certificate
+that names any entry.
 
 To test with a self-signed client certificate, create one and use it as the bundle. The subject is the entry's DN in
 reverse order:
@@ -1552,14 +1555,15 @@ freeDSxAuthAllowAnonymous: TRUE
 -
 ```
 
-| Attribute                    | Setting                                           |
-|------------------------------|---------------------------------------------------|
-| `freeDSxAuthRequired`        | [requireAuthentication](#requireauthentication)   |
-| `freeDSxAuthAllowAnonymous`  | [allowAnonymous](#allowanonymous)                 |
-| `freeDSxAuthConfidentiality` | [requireConfidentiality](#requireconfidentiality) |
-| `freeDSxAuthSaslMechanism`   | [saslMechanisms](#saslmechanisms)                 |
+| Attribute                        | Setting                                                         |
+|----------------------------------|-----------------------------------------------------------------|
+| `freeDSxAuthRequired`            | [requireAuthentication](#requireauthentication)                 |
+| `freeDSxAuthAllowAnonymous`      | [allowAnonymous](#allowanonymous)                               |
+| `freeDSxAuthFingerprintRequired` | [requireCertificateFingerprint](#requirecertificatefingerprint) |
+| `freeDSxAuthConfidentiality`     | [requireConfidentiality](#requireconfidentiality)               |
+| `freeDSxAuthSaslMechanism`       | [saslMechanisms](#saslmechanisms)                               |
 
-The first two hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
+The first three hold `TRUE` or `FALSE`, and `freeDSxAuthConfidentiality` holds `none`, `credentialBind` or
 `allOperations`. Any other boolean is refused with `invalidAttributeSyntax`, and any other requirement with
 `constraintViolation`. A requirement other than `none` is also refused with `constraintViolation` when the listener has
 neither TLS nor a unix socket, since no connection could then satisfy it, the manager's included.
@@ -1912,6 +1916,37 @@ See [SASL Authentication](General-Usage.md#sasl-authentication) for full usage d
 **Default**: `[SaslMechanism::External]`
 
 ------------------
+#### requireCertificateFingerprint
+
+Requires an entry to hold the fingerprint of a client certificate before that certificate can log in to it. This only
+matters for an entry that holds no fingerprints:
+
+- `true`: it refuses every certificate.
+- `false`: it accepts any trusted certificate that names it.
+
+An entry that holds fingerprints only ever accepts those certificates.
+
+Print the fingerprint of a certificate with:
+
+```bash
+openssl x509 -in client.crt -noout -fingerprint -sha256
+```
+
+Then add the part after the `=` to the entry. Only an administrator can by default:
+
+```ldif
+dn: cn=alice,dc=example,dc=com
+changetype: modify
+add: freeDSxCertificateFingerprint
+freeDSxCertificateFingerprint: 5B:0E:...:9C
+-
+```
+
+An entry can hold several. To replace a certificate, add the new fingerprint first and delete the old one last.
+
+**Default**: `true`
+
+------------------
 #### setExternalCredentialMapper
 
 Customizes how a verified TLS client certificate is mapped to an identity for the `EXTERNAL` mechanism. The
@@ -1925,7 +1960,7 @@ Provide a custom mapper to instead map a SAN/UPN, rewrite the DN, or gate on the
 
 ```php
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
 use FreeDSx\Socket\Tls\Certificate;
 
 $mapper = new class implements ExternalCredentialMapperInterface {

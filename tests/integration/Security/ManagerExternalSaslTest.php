@@ -20,26 +20,50 @@ use FreeDSx\Sasl\Mechanism\MechanismName;
 use FreeDSx\Sasl\Options\ExternalOptions;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
+
+use function array_values;
+use function sprintf;
 
 /**
- * A manager with no password, reached only by the client certificate an operator mapped to it.
+ * A manager with no password, reached only by the client certificate an operator mapped to it and enrolled offline.
  */
 final class ManagerExternalSaslTest extends ServerTestCase
 {
+    private FlagFile $enrollment;
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-server');
 
         parent::setUp();
 
-        $this->createServerProcess(
-            'tcp',
-            [
-                '--tls=ldaps',
-                '--external',
-                '--external-identity=' . AuthOptionGroup::MANAGER_DN,
-            ],
+        $this->enrollment = FlagFile::create(sprintf(
+            <<<LDIF
+                dn: %s
+                changetype: modify
+                add: freeDSxCertificateFingerprint
+                freeDSxCertificateFingerprint: %s
+                -
+                LDIF,
+            AuthOptionGroup::MANAGER_DN,
+            TestCertificate::User->fingerprint(),
+        ));
+
+        // The first start stores the manager that the change is then replayed onto.
+        $this->startServer();
+        $this->startServer(
+            '--keep-db',
+            '--changes=' . $this->enrollment->path,
         );
+    }
+
+    public function tearDown(): void
+    {
+        parent::tearDown();
+
+        $this->enrollment->remove();
     }
 
     public function test_an_external_bind_with_the_mapped_certificate_is_the_privileged_manager(): void
@@ -89,6 +113,19 @@ final class ManagerExternalSaslTest extends ServerTestCase
         $this->certificateClient()->bind(
             AuthOptionGroup::MANAGER_DN,
             AuthOptionGroup::MANAGER_PASSWORD,
+        );
+    }
+
+    private function startServer(string ...$extraArgs): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                '--tls=ldaps',
+                '--external',
+                '--external-identity=' . AuthOptionGroup::MANAGER_DN,
+                ...array_values($extraArgs),
+            ],
         );
     }
 }

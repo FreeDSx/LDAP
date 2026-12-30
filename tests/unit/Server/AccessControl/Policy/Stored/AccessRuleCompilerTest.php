@@ -531,6 +531,7 @@ final class AccessRuleCompilerTest extends TestCase
         yield 'the policy' => ['freeDSxPasswordPolicy'];
         yield 'the reset flag' => ['pwdReset'];
         yield 'the history' => ['pwdHistory'];
+        yield 'the certificate fingerprint' => ['freeDSxCertificateFingerprint'];
     }
 
     #[DataProvider('monitorTargetProvider')]

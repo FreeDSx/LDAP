@@ -15,7 +15,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Backend\Auth;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Server\Backend\Auth\ExternalCredentialMapperInterface;
+use FreeDSx\Ldap\Server\Backend\Auth\Certificate\ExternalCredentialMapperInterface;
 use FreeDSx\Socket\Tls\Certificate;
 
 /**

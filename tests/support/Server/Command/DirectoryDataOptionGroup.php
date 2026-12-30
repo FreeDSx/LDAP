@@ -13,6 +13,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
+use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 /**
  * The entries the directory starts with, the changes replayed onto them and where they are dumped.
@@ -159,6 +160,7 @@ final class DirectoryDataOptionGroup implements DirectoryLoaderInterface
                     'cn' => 'extuser',
                     'objectClass' => 'inetOrgPerson',
                     'sn' => 'External',
+                    'freeDSxCertificateFingerprint' => TestCertificate::User->fingerprint(),
                 ],
             );
         }
