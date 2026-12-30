@@ -19,10 +19,12 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\BindException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
+use FreeDSx\Ldap\Operation\Response\DeleteResponse;
 use FreeDSx\Ldap\Operation\Response\SearchResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
+use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
@@ -35,6 +37,8 @@ use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RunnerArgsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Support\FreeDSx\Ldap\DripsRequestsTrait;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
+use Tests\Support\FreeDSx\Ldap\Server\SilentServer;
+use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 use function array_map;
 use function microtime;
@@ -165,6 +169,53 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
             'dn:cn=user,dc=foo,dc=bar',
             $this->ldapClient()->whoami(),
         );
+    }
+
+    public function testAClientWaitingOnAnUpstreamThatNeverAnswersDoesNotHoldUpAnother(): void
+    {
+        $upstream = $this->proxyToASilentUpstream();
+        $waiting = $this->rawQueue();
+        $other = $this->rawQueue(5);
+
+        try {
+            $this->bindUntilUpstreamHasIt(
+                $waiting,
+                $upstream,
+            );
+            $other->sendMessage(new LdapMessageRequest(
+                1,
+                Operations::delete('cn=foo,dc=foo,dc=bar'),
+            ));
+
+            self::assertInstanceOf(
+                DeleteResponse::class,
+                $other->getMessage(1)->getResponse(),
+            );
+        } finally {
+            $waiting->close();
+            $other->close();
+            $upstream->close();
+        }
+    }
+
+    public function testAShutdownKeepsToItsTimeoutWhileAClientWaitsOnAnUpstreamThatNeverAnswers(): void
+    {
+        $upstream = $this->proxyToASilentUpstream();
+        $waiting = $this->rawQueue();
+
+        try {
+            $this->bindUntilUpstreamHasIt(
+                $waiting,
+                $upstream,
+            );
+            $this->requestServerShutdown();
+            $this->waitForServerExit(6.0);
+
+            self::assertFalse($this->isServerRunning());
+        } finally {
+            $waiting->close();
+            $upstream->close();
+        }
     }
 
     public function testAnIncrementalSyncPollThroughTheProxyReportsDeletedEntries(): void
@@ -307,6 +358,39 @@ abstract class ProxyRunnerTestCase extends ServerTestCase
             $search->getEntries(),
         );
         self::assertFalse($response->controls()->has(Control::OID_SYNC_DONE));
+    }
+
+    /**
+     * Starts a proxy with a short shutdown timeout in front of an upstream that never answers.
+     */
+    private function proxyToASilentUpstream(): SilentServer
+    {
+        $this->stopServer();
+        $upstream = SilentServer::listen(TestWorker::port(TestWorker::OFFSET_UPSTREAM));
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--upstream-down',
+                '--shutdown-timeout=1',
+            ],
+        );
+
+        return $upstream;
+    }
+
+    private function bindUntilUpstreamHasIt(
+        ClientQueue $client,
+        SilentServer $upstream,
+    ): void {
+        $client->sendMessage(new LdapMessageRequest(
+            1,
+            Operations::bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            ),
+        ));
+        $upstream->waitForRequest();
     }
 
     /**

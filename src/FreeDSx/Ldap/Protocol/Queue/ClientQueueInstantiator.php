@@ -41,13 +41,17 @@ class ClientQueueInstantiator
         if ($this->clientQueue) {
             return $this->clientQueue;
         }
-        if ($this->isClosedForGood) {
+        if ($this->isClosedForGood()) {
             throw new ConnectionException('The connection was closed for good and is not reopened.');
         }
         $this->clientQueue = new ClientQueue(
             $this->socketPool,
             $this->messageDecoder,
         );
+        // Another task may have closed it for good while it connected.
+        if ($this->isClosedForGood()) {
+            $this->clientQueue->closeForGood();
+        }
 
         return $this->clientQueue;
     }
@@ -87,5 +91,13 @@ class ClientQueueInstantiator
     {
         $this->isClosedForGood = true;
         $this->clientQueue?->closeForGood();
+    }
+
+    /**
+     * @phpstan-impure
+     */
+    private function isClosedForGood(): bool
+    {
+        return $this->isClosedForGood;
     }
 }

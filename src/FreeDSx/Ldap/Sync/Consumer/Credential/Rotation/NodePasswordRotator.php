@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer\Credential\Rotation;
 
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\PasswordModifyRequest;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -47,6 +48,10 @@ class NodePasswordRotator
     public const RETRY_SECONDS = 300;
 
     private ?int $attemptedAt = null;
+
+    private ?LdapClient $client = null;
+
+    private bool $isClosed = false;
 
     public function __construct(
         private readonly RotationRequest $request,
@@ -86,6 +91,11 @@ class NodePasswordRotator
         try {
             $this->rotate($this->bind);
         } catch (Throwable $e) {
+            // A change broken off by the close is tried again after the next start.
+            if ($this->isClosed) {
+                return true;
+            }
+
             $this->failed(
                 RotationFailedReason::Error,
                 $e,
@@ -93,6 +103,15 @@ class NodePasswordRotator
         }
 
         return true;
+    }
+
+    /**
+     * Breaks off a change in progress and starts no other.
+     */
+    public function close(): void
+    {
+        $this->isClosed = true;
+        $this->client?->close();
     }
 
     private function isWaiting(int $now): bool
@@ -107,21 +126,43 @@ class NodePasswordRotator
     private function rotate(RotatableBind $bind): void
     {
         $nonce = $this->nonces->pending();
-        $client = $this->connections->connectLdapClient();
+
+        // Held before it connects, for a close to reach it while the primary keeps it waiting.
+        $client = $this->connections->makeClient();
+        $this->client = $client;
 
         try {
-            // Connecting promotes a pending password an earlier attempt already got accepted.
-            if ($this->nonces->read()->current === $nonce) {
+            // A close that came any earlier had no client to close.
+            if ($this->isClosed) {
                 return;
             }
-
-            $client->sendAndReceive(new PasswordModifyRequest(newPassword: $bind->secretFrom($nonce)));
-
-            if ($this->nonces->promote($nonce)) {
-                $this->events->record(ServerEvent::ReplicaPasswordRotated);
-            }
+            $this->change(
+                $client,
+                $bind,
+                $nonce,
+            );
         } finally {
+            $this->client = null;
             $client->disconnect();
+        }
+    }
+
+    private function change(
+        LdapClient $client,
+        RotatableBind $bind,
+        string $nonce,
+    ): void {
+        $this->connections->connect($client);
+
+        // Connecting promotes a pending password an earlier attempt already got accepted.
+        if ($this->nonces->read()->current === $nonce) {
+            return;
+        }
+
+        $client->sendAndReceive(new PasswordModifyRequest(newPassword: $bind->secretFrom($nonce)));
+
+        if ($this->nonces->promote($nonce)) {
+            $this->events->record(ServerEvent::ReplicaPasswordRotated);
         }
     }
 

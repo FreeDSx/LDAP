@@ -84,6 +84,12 @@ final class LdapProxyCommand extends Command
                 null,
                 InputOption::VALUE_NONE,
                 'Let the standard user run content synchronization searches against the upstream',
+            )
+            ->addOption(
+                'upstream-down',
+                null,
+                InputOption::VALUE_NONE,
+                'Point the proxy at a plaintext upstream that is not running',
             );
 
         foreach ($this->optionGroups() as $group) {
@@ -132,7 +138,7 @@ final class LdapProxyCommand extends Command
     }
 
     /**
-     * Starts the upstream the proxy forwards to and returns the client options that reach it.
+     * Starts the upstream unless the test wants it down, and returns the client options that reach it.
      */
     private function spawnUpstream(
         InputInterface $input,
@@ -140,6 +146,13 @@ final class LdapProxyCommand extends Command
         bool $useStartTls,
     ): ClientOptions {
         $upstreamPort = TestWorker::port(TestWorker::OFFSET_UPSTREAM);
+
+        if ($input->getOption('upstream-down') === true) {
+            return (new ClientOptions())
+                ->setServers(['127.0.0.1'])
+                ->setPort($upstreamPort);
+        }
+
         $upstream = $this->startUpstream(
             $upstreamPort,
             $useStartTls,

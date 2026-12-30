@@ -413,6 +413,22 @@ final class ServerProtocolHandlerTest extends TestCase
         );
     }
 
+    public function test_an_abort_ends_what_the_session_waits_for_without_tearing_it_down(): void
+    {
+        $teardown = $this->createMock(SessionTeardownInterface::class);
+        $teardown
+            ->expects(self::once())
+            ->method('abort');
+        $teardown
+            ->expects(self::never())
+            ->method('tearDown');
+
+        $this->handlerWith(
+            new StubMiddlewareHandler(OperationOutcomeResult::succeeded()),
+            teardown: $teardown,
+        )->abort();
+    }
+
     public function test_the_session_is_torn_down_when_closing_the_client_connection_fails(): void
     {
         $this->mockQueue

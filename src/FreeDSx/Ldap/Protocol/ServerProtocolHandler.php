@@ -80,6 +80,14 @@ readonly class ServerProtocolHandler
     }
 
     /**
+     * Used asynchronously to end what a request still waits for once the server no longer waits for the session.
+     */
+    public function abort(): void
+    {
+        $this->teardown->abort();
+    }
+
+    /**
      * Reads and dispatches messages until the connection is closed or a failure ends the session.
      *
      * @throws EncoderException

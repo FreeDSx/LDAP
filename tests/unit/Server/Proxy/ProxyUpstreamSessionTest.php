@@ -384,6 +384,18 @@ final class ProxyUpstreamSessionTest extends TestCase
         $this->subject->tearDown();
     }
 
+    public function test_an_abort_closes_the_upstream_connection_for_good_without_an_unbind(): void
+    {
+        $this->client
+            ->expects(self::once())
+            ->method('close');
+        $this->client
+            ->expects(self::never())
+            ->method('unbind');
+
+        $this->subject->abort();
+    }
+
     private function makeStartTlsSession(): ProxyUpstreamSession
     {
         return new ProxyUpstreamSession(

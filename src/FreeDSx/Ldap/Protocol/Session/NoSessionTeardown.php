@@ -22,4 +22,6 @@ namespace FreeDSx\Ldap\Protocol\Session;
 class NoSessionTeardown implements SessionTeardownInterface
 {
     public function tearDown(): void {}
+
+    public function abort(): void {}
 }

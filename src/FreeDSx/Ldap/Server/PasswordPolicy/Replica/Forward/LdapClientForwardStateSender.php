@@ -37,6 +37,8 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
 {
     private ?LdapClient $client = null;
 
+    private bool $isClosed = false;
+
     public function __construct(private readonly PrimaryConnectionFactory $connectionFactory) {}
 
     /**
@@ -51,8 +53,15 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
 
     public function disconnect(): void
     {
-        $this->client?->disconnect();
+        // A merely disconnected client reopens on its next request, unbound and in the clear.
+        $this->client?->close();
         $this->client = null;
+    }
+
+    public function close(): void
+    {
+        $this->isClosed = true;
+        $this->disconnect();
     }
 
     /**
@@ -82,9 +91,31 @@ class LdapClientForwardStateSender implements ForwardStateSenderInterface
         }
     }
 
+    /**
+     * @throws Throwable when the session was closed for good, or the primary cannot be reached or refuses the bind.
+     */
     private function connect(): LdapClient
     {
-        return $this->client ??= $this->connectionFactory->connectLdapClient();
+        if ($this->client !== null) {
+            return $this->client;
+        }
+        if ($this->isClosed) {
+            throw new ForwardStateException('The session to the primary was closed for good.');
+        }
+
+        // Held before it connects, for a close to reach it while the primary keeps it waiting.
+        $client = $this->connectionFactory->makeClient();
+        $this->client = $client;
+
+        try {
+            $this->connectionFactory->connect($client);
+        } catch (Throwable $e) {
+            $this->disconnect();
+
+            throw $e;
+        }
+
+        return $client;
     }
 
     /**

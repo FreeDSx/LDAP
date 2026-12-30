@@ -59,19 +59,7 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
             if ($this->stopping) {
                 break;
             }
-
-            try {
-                $this->forwarder->forwardOnce();
-                $this->backoff->reset();
-                $this->sleeper->sleep($this->settings->current()->getForwardInterval());
-            } catch (ForwardStateException $e) {
-                $this->events->record(
-                    ServerEvent::ReplicaForwardFailed,
-                    [EventContext::BACKOFF_SECONDS => $this->backoff->delay()],
-                    cause: $e,
-                );
-                $this->backoff->wait();
-            }
+            $this->drain();
         }
     }
 
@@ -83,6 +71,29 @@ class PasswordPolicyForwardWorker implements LongLivedRunnableInterface
         $this->stopping = true;
         $this->sleeper->stop();
         $this->backoff->stop();
+        $this->rotator->close();
+        $this->forwarder->close();
+    }
+
+    private function drain(): void
+    {
+        try {
+            $this->forwarder->forwardOnce();
+            $this->backoff->reset();
+            $this->sleeper->sleep($this->settings->current()->getForwardInterval());
+        } catch (ForwardStateException $e) {
+            // A forward broken off by the stop stays pending for the next start.
+            if ($this->stopping) {
+                return;
+            }
+
+            $this->events->record(
+                ServerEvent::ReplicaForwardFailed,
+                [EventContext::BACKOFF_SECONDS => $this->backoff->delay()],
+                cause: $e,
+            );
+            $this->backoff->wait();
+        }
     }
 
     private function rotateIfRequested(): void

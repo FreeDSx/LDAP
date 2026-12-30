@@ -149,6 +149,31 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
         $this->subject->run();
     }
 
+    public function test_a_forward_broken_off_by_a_stop_is_not_reported_as_a_failure(): void
+    {
+        $this->forwarder
+            ->method('forwardOnce')
+            ->willReturnCallback(function (): never {
+                $this->subject->stop();
+
+                throw new ForwardStateException('The connection was closed.');
+            });
+        $this->forwarder
+            ->expects(self::once())
+            ->method('close');
+
+        $this->subject->run();
+
+        self::assertSame(
+            [],
+            $this->eventLog->events(),
+        );
+        self::assertSame(
+            [],
+            $this->slept,
+        );
+    }
+
     public function test_run_backs_off_on_a_delivery_failure(): void
     {
         $this->forwarder
@@ -235,6 +260,14 @@ final class PasswordPolicyForwardWorkerTest extends TestCase
     {
         $this->backoffSleeper->expects(self::once())
             ->method('stop');
+
+        $this->subject->stop();
+    }
+
+    public function test_stopping_breaks_off_a_rotation(): void
+    {
+        $this->rotator->expects(self::once())
+            ->method('close');
 
         $this->subject->stop();
     }

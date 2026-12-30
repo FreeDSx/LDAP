@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
@@ -76,6 +77,8 @@ final class LdapReplicaTest extends TestCase
     private SyncRepl&MockObject $syncRepl;
 
     private PrimaryConnectionFactory&MockObject $connectionFactory;
+
+    private LdapClient&MockObject $client;
 
     private LdapReplica $subject;
 
@@ -153,7 +156,10 @@ final class LdapReplicaTest extends TestCase
                 return $this->syncRepl;
             });
 
+        $this->client = $this->createMock(LdapClient::class);
         $this->connectionFactory = $this->createMock(PrimaryConnectionFactory::class);
+        $this->connectionFactory->method('makeClient')
+            ->willReturn($this->client);
         $this->connectionFactory->method('connectSyncRepl')
             ->willReturnCallback(function (): SyncRepl {
                 $this->stateAtConnect = $this->replicaMetrics()?->state;
@@ -1455,7 +1461,7 @@ final class LdapReplicaTest extends TestCase
             ->willReturnCallback(function (): void {
                 ($this->shutdown)();
             });
-        $this->syncRepl->expects(self::once())
+        $this->client->expects(self::once())
             ->method('close');
 
         $this->subject->run();
@@ -1467,12 +1473,61 @@ final class LdapReplicaTest extends TestCase
             ->willReturnCallback(function (): void {
                 ($this->shutdown)();
             });
-        $this->syncRepl->expects(self::exactly(2))
+        $this->client->expects(self::exactly(2))
             ->method('close');
-        $this->syncRepl->expects(self::never())
+        $this->client->expects(self::never())
             ->method('disconnect');
 
         $this->subject->run();
+    }
+
+    public function test_a_stop_while_connecting_closes_that_connection_for_good(): void
+    {
+        $closed = 0;
+        $closedByTheStop = 0;
+        $this->client->method('close')
+            ->willReturnCallback(static function () use (&$closed): void {
+                ++$closed;
+            });
+        $connectionFactory = $this->createMock(PrimaryConnectionFactory::class);
+        $connectionFactory->method('makeClient')
+            ->willReturn($this->client);
+        $connectionFactory->method('connectSyncRepl')
+            ->willReturnCallback(function () use (&$closed, &$closedByTheStop): never {
+                ($this->shutdown)();
+                $closedByTheStop = $closed;
+
+                throw new ConnectionException('The connection was closed.');
+            });
+        $this->connectionFactory = $connectionFactory;
+
+        $this->replica()->run();
+
+        self::assertSame(
+            1,
+            $closedByTheStop,
+        );
+        self::assertSame(
+            [],
+            $this->failureContexts(),
+        );
+    }
+
+    public function test_a_stop_while_the_checkpoint_is_read_connects_to_nothing(): void
+    {
+        $checkpoint = $this->createMock(ReplicationCheckpointInterface::class);
+        $checkpoint->method('read')
+            ->willReturnCallback(function (): string {
+                ($this->shutdown)();
+
+                return 'cookie-1';
+            });
+        $this->checkpoint = $checkpoint;
+        $this->connectionFactory
+            ->expects(self::never())
+            ->method('connectSyncRepl');
+
+        $this->replica()->run();
     }
 
     public function test_a_connection_lost_while_persisting_counts_as_a_failure(): void
@@ -1506,6 +1561,8 @@ final class LdapReplicaTest extends TestCase
     public function test_a_stop_while_connecting_ends_the_sync_before_it_listens(): void
     {
         $this->connectionFactory = $this->createMock(PrimaryConnectionFactory::class);
+        $this->connectionFactory->method('makeClient')
+            ->willReturn($this->client);
         $this->connectionFactory->method('connectSyncRepl')
             ->willReturnCallback(function (): SyncRepl {
                 ($this->shutdown)();

@@ -22,4 +22,9 @@ namespace FreeDSx\Ldap\Protocol\Session;
 interface SessionTeardownInterface
 {
     public function tearDown(): void;
+
+    /**
+     * Ends what a request of the session still waits for, called from outside the session.
+     */
+    public function abort(): void;
 }

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward;
 
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\ForwardStateException;
 use FreeDSx\Ldap\Exception\ForwardStateRejectedException;
 use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
@@ -55,12 +56,15 @@ final class LdapClientForwardStateSenderTest extends TestCase
     public function test_a_disconnected_session_is_bound_again_by_the_next_forward(): void
     {
         $this->connections
-            ->expects(self::exactly(2))
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn($this->client);
+        $this->connections
+            ->expects(self::exactly(2))
+            ->method('connect')
+            ->with($this->client);
         $this->client
             ->expects(self::once())
-            ->method('disconnect');
+            ->method('close');
         $this->answering(
             ResultCode::SUCCESS,
             ResultCode::SUCCESS,
@@ -74,13 +78,52 @@ final class LdapClientForwardStateSenderTest extends TestCase
     public function test_a_database_failure_while_connecting_is_a_failed_forward(): void
     {
         $this->connections
-            ->method('connectLdapClient')
+            ->method('makeClient')
+            ->willReturn($this->client);
+        $this->connections
+            ->method('connect')
             ->willThrowException(new class ('The disk is full.') extends PDOException {
                 /**
                  * @var string
                  */
                 protected $code = 'HY000';
             });
+        $this->client
+            ->expects(self::once())
+            ->method('close');
+
+        $this->expectException(ForwardStateException::class);
+
+        $this->subject->send($this->request());
+    }
+
+    public function test_a_close_reaches_a_session_that_is_still_connecting(): void
+    {
+        $this->connections
+            ->method('makeClient')
+            ->willReturn($this->client);
+        $this->connections
+            ->method('connect')
+            ->willReturnCallback(function (): never {
+                $this->subject->close();
+
+                throw new ConnectionException('The connection was closed.');
+            });
+        $this->client
+            ->expects(self::once())
+            ->method('close');
+
+        $this->expectException(ForwardStateException::class);
+
+        $this->subject->send($this->request());
+    }
+
+    public function test_a_closed_session_is_never_opened_again(): void
+    {
+        $this->connections
+            ->expects(self::never())
+            ->method('makeClient');
+        $this->subject->close();
 
         $this->expectException(ForwardStateException::class);
 
@@ -98,7 +141,7 @@ final class LdapClientForwardStateSenderTest extends TestCase
             ));
         $this->connections
             ->expects(self::exactly(2))
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn(
                 $ended,
                 $this->client,
@@ -122,7 +165,7 @@ final class LdapClientForwardStateSenderTest extends TestCase
     {
         $this->connections
             ->expects(self::once())
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn($this->client);
         $this->answering(
             ResultCode::SUCCESS,
@@ -148,7 +191,7 @@ final class LdapClientForwardStateSenderTest extends TestCase
     public function test_it_returns_the_position_the_primary_acknowledged_the_forward_at(): void
     {
         $this->connections
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn($this->client);
         $this->answeringWithValue((new SyncCookie(
             new ReplicaId('primary'),
@@ -171,7 +214,7 @@ final class LdapClientForwardStateSenderTest extends TestCase
     public function test_an_acknowledgement_naming_no_position_returns_none(?string $value): void
     {
         $this->connections
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturn($this->client);
         $this->answeringWithValue($value);
 

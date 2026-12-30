@@ -905,7 +905,7 @@ final class NodeRegistryServerTest extends ServerTestCase
         $password = self::PASSWORD;
         $connections = $this->createStub(PrimaryConnectionFactory::class);
         $connections
-            ->method('connectLdapClient')
+            ->method('makeClient')
             ->willReturnCallback(function () use (&$password): LdapClient {
                 return $this->protectedNode($password);
             });

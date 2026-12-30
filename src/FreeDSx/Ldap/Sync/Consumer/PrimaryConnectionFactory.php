@@ -79,22 +79,26 @@ readonly class PrimaryConnectionFactory
         return $this->base !== null && ConfigDn::Shared->dn()->equals($this->base);
     }
 
-    public function connectLdapClient(): LdapClient
+    /**
+     * Makes a client that is not connected yet.
+     */
+    public function makeClient(): LdapClient
     {
-        $client = new LdapClient($this->primary);
+        return new LdapClient($this->primary);
+    }
 
+    public function connect(LdapClient $client): void
+    {
         if ($this->config->getUseStartTls()) {
             $client->startTls();
         }
 
         $this->binder->bind($client);
-
-        return $client;
     }
 
-    public function connectSyncRepl(): SyncRepl
+    public function connectSyncRepl(LdapClient $client): SyncRepl
     {
-        $client = $this->connectLdapClient();
+        $this->connect($client);
 
         if ($this->base === null) {
             return $client->syncRepl($this->config->getFilter());

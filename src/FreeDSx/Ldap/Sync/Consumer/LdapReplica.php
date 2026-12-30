@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
 use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\CrossContextMoveException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
@@ -34,7 +35,6 @@ use FreeDSx\Ldap\Server\System\Process\Signals\ShutdownSignalsInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
-use FreeDSx\Ldap\Sync\SyncRepl;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
 use Throwable;
 
@@ -68,7 +68,7 @@ final class LdapReplica implements LongLivedRunnableInterface
      */
     private bool $refreshAwaitsCheckpoint = false;
 
-    private ?SyncRepl $activeSync = null;
+    private ?LdapClient $client = null;
 
     /**
      * @param ?ShutdownSignalsInterface $signals null when a host server owns SIGTERM and drives {@see stop()} instead
@@ -106,7 +106,7 @@ final class LdapReplica implements LongLivedRunnableInterface
         $this->stopping = true;
         $this->backoff->stop();
         // A merely disconnected client reopens on its next request, unbound and in the clear.
-        $this->activeSync?->close();
+        $this->client?->close();
     }
 
     private function attemptSync(): void
@@ -206,7 +206,31 @@ final class LdapReplica implements LongLivedRunnableInterface
         $this->status->connecting();
         $cookie = $this->consumer->startingCookie();
 
-        $syncRepl = $this->connectionFactory->connectSyncRepl();
+        // Held before it connects, for a stop to reach it while the primary keeps it waiting.
+        $client = $this->connectionFactory->makeClient();
+        $this->client = $client;
+
+        try {
+            // A stop that came any earlier had no client to close.
+            if ($this->stopping) {
+                return;
+            }
+            $this->listen(
+                $client,
+                $cookie,
+            );
+        } finally {
+            $this->client = null;
+            // A read that timed out leaves the connection open, and the next sync opens its own.
+            $client->close();
+        }
+    }
+
+    private function listen(
+        LdapClient $client,
+        ?string $cookie,
+    ): void {
+        $syncRepl = $this->connectionFactory->connectSyncRepl($client);
         $syncRepl
             ->useCookie($cookie)
             ->useCookieHandler($this->persistCookie(...))
@@ -214,20 +238,12 @@ final class LdapReplica implements LongLivedRunnableInterface
             ->useRefreshDoneHandler($this->reconcileRefresh(...))
             ->useRefreshRequiredHandler($this->startRefresh(...));
 
-        $this->activeSync = $syncRepl;
-
-        try {
-            // A stop that came while connecting had no sync to disconnect.
-            if ($this->stopping) {
-                return;
-            }
-            $this->startRefresh($cookie);
-            $syncRepl->listen($this->applyEntry(...));
-        } finally {
-            $this->activeSync = null;
-            // A read that timed out leaves the connection open, and the next sync opens its own.
-            $syncRepl->close();
+        // The connection may have been ready just before the stop closed it.
+        if ($this->stopping) {
+            return;
         }
+        $this->startRefresh($cookie);
+        $syncRepl->listen($this->applyEntry(...));
     }
 
     /**
