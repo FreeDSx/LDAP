@@ -22,16 +22,13 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Socket\SocketServerInterface;
 use Throwable;
 
 use function array_keys;
-use function is_int;
-use function pcntl_waitpid;
-use function posix_kill;
 
 use const SIGKILL;
-use const WNOHANG;
 
 /**
  * Starts the processes of a pool, and replaces each one that ends.
@@ -85,11 +82,8 @@ class ProcessPool
 
     public function signal(int $signal): void
     {
-        foreach ($this->running() as $pid) {
-            posix_kill(
-                $pid,
-                $signal,
-            );
+        foreach ($this->running() as $child) {
+            $child->signal($signal);
         }
     }
 
@@ -103,12 +97,12 @@ class ProcessPool
      */
     public function reap(): void
     {
-        foreach ($this->running() as $index => $pid) {
-            $status = 0;
-            if (pcntl_waitpid($pid, $status, WNOHANG) !== 0) {
+        foreach ($this->running() as $index => $child) {
+            $exit = $child->reap();
+            if ($exit !== null) {
                 $this->end(
                     $this->slots[$index],
-                    is_int($status) ? ChildExit::fromStatus($status) : new ChildExit(),
+                    $exit,
                 );
             }
         }
@@ -120,14 +114,11 @@ class ProcessPool
     public function kill(): void
     {
         $running = $this->running();
+        // One that is slow to end must not keep the others from the signal.
         $this->signal(SIGKILL);
 
-        foreach ($running as $index => $pid) {
-            $status = 0;
-            pcntl_waitpid(
-                $pid,
-                $status,
-            );
+        foreach ($running as $index => $child) {
+            $child->kill();
             $this->slots[$index]->ended(
                 $this->now(),
                 wasLost: true,
@@ -144,15 +135,15 @@ class ProcessPool
     }
 
     /**
-     * @return array<int, int> The process ids by the index of their slot.
+     * @return array<int, ChildProcess> By the index of their slot.
      */
     private function running(): array
     {
         $running = [];
         foreach ($this->slots as $index => $slot) {
-            $pid = $slot->pid();
-            if ($pid !== null) {
-                $running[$index] = $pid;
+            $child = $slot->child();
+            if ($child !== null) {
+                $running[$index] = $child;
             }
         }
 
@@ -169,11 +160,11 @@ class ProcessPool
                     $slot,
                     $listener,
                 ),
-                fn(int $pid) => $slot->started(
-                    $pid,
+                fn(ChildProcess $child) => $slot->started(
+                    $child,
                     $this->now(),
                 ),
-                fn(int $pid) => $this->reportDelay($slot),
+                fn() => $this->reportDelay($slot),
             );
         } catch (ForkFailedException $e) {
             $slot->notStarted($this->now());

@@ -16,9 +16,8 @@ namespace FreeDSx\Ldap\Server\System\Process\Child;
 use Countable;
 
 use function count;
-use function pcntl_waitpid;
 
-use const WNOHANG;
+use const SIGKILL;
 
 /**
  * The connection children a forking runner has started and not yet reaped.
@@ -68,25 +67,29 @@ class ChildProcesses implements Countable
         $reaped = [];
 
         foreach ($this->children as $child) {
-            $status = 0;
-            $result = pcntl_waitpid(
-                $child->getPid(),
-                $status,
-                WNOHANG,
-            );
-
-            if ($result === 0) {
+            if ($child->reap() === null) {
                 $running[] = $child;
-
-                continue;
+            } else {
+                $reaped[] = $child;
             }
-
-            // A failed wait is reaped too, since the child is gone all the same.
-            $reaped[] = $child;
         }
         $this->children = $running;
 
         return $reaped;
+    }
+
+    /**
+     * Ends the children still running, which the next reap returns.
+     */
+    public function kill(): void
+    {
+        // One that is slow to end must not keep the others from the signal.
+        foreach ($this->children as $child) {
+            $child->signal(SIGKILL);
+        }
+        foreach ($this->children as $child) {
+            $child->kill();
+        }
     }
 
     /**

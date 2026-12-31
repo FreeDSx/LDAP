@@ -17,7 +17,6 @@ use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
 use FreeDSx\Ldap\Server\Logging\TaskFailedReason;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
@@ -25,16 +24,11 @@ use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\NoChildReporters;
 use Throwable;
 
-use function array_map;
-use function is_int;
+use function array_filter;
 use function microtime;
-use function pcntl_waitpid;
-use function posix_kill;
 use function usleep;
 
-use const SIGKILL;
 use const SIGTERM;
-use const WNOHANG;
 
 /**
  * Runs each background task in a process of its own, and tells when and how those processes end.
@@ -82,50 +76,16 @@ class TaskProcesses
     ): void {
         $reporter = $this->reporters->openChildReporter();
 
-        try {
-            $this->childForker->start(
-                fn(): never => $this->runTask(
-                    $name,
-                    $run,
-                    $reporter,
-                ),
-                static function (int $pid) use ($reporter, $onStarted): void {
-                    $onStarted(new ChildProcess(
-                        $pid,
-                        $reporter,
-                    ));
-                },
-                static function () use ($reporter): void {
-                    $reporter?->inParent();
-                },
-            );
-        } catch (ForkFailedException $e) {
-            $reporter?->close();
-
-            throw $e;
-        }
-    }
-
-    /**
-     * How the child ended, or null while it runs.
-     */
-    public function exitOf(ChildProcess $child): ?ChildExit
-    {
-        $status = 0;
-        $result = pcntl_waitpid(
-            $child->getPid(),
-            $status,
-            WNOHANG,
+        $this->childForker->start(
+            fn(): never => $this->runTask(
+                $name,
+                $run,
+                $reporter,
+            ),
+            $onStarted,
+            static function (): void {},
+            $reporter,
         );
-
-        if ($result === 0) {
-            return null;
-        }
-
-        // A child no wait can find any longer was already reaped elsewhere, which leaves how it ended unknown.
-        return $result === -1 || !is_int($status)
-            ? new ChildExit()
-            : ChildExit::fromStatus($status);
     }
 
     /**
@@ -147,57 +107,25 @@ class TaskProcesses
      */
     public function end(array $children): void
     {
-        $pids = array_map(
-            static fn(ChildProcess $child): int => $child->getPid(),
-            $children,
-        );
-
-        foreach ($pids as $pid) {
-            posix_kill(
-                $pid,
-                SIGTERM,
-            );
+        foreach ($children as $child) {
+            $child->signal(SIGTERM);
         }
 
         $deadline = microtime(true) + $this->gracefulStopSeconds;
-        $pending = $pids;
+        $pending = $children;
         while ($pending !== [] && microtime(true) < $deadline) {
-            $pending = $this->reapExited($pending);
+            $pending = array_filter(
+                $pending,
+                static fn(ChildProcess $child): bool => $child->reap() === null,
+            );
             if ($pending !== []) {
                 usleep(10000);
             }
         }
 
-        foreach ($pending as $pid) {
-            posix_kill(
-                $pid,
-                SIGKILL,
-            );
-            $status = 0;
-            pcntl_waitpid(
-                $pid,
-                $status,
-            );
+        foreach ($pending as $child) {
+            $child->kill();
         }
-    }
-
-    /**
-     * @param list<int> $pids
-     * @return list<int> those not yet reaped
-     */
-    private function reapExited(array $pids): array
-    {
-        $pending = [];
-
-        foreach ($pids as $pid) {
-            $status = 0;
-
-            if (pcntl_waitpid($pid, $status, WNOHANG) === 0) {
-                $pending[] = $pid;
-            }
-        }
-
-        return $pending;
     }
 
     /**

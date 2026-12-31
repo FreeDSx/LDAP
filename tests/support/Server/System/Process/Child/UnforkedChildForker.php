@@ -15,26 +15,36 @@ namespace Tests\Support\FreeDSx\Ldap\Server\System\Process\Child;
 
 use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 
 /**
- * Starts no process and hands the parent side a pid no process can have, so the child reads as already exited.
+ * Starts no process and hands the parent side a scripted child in its place.
  */
 final class UnforkedChildForker extends ChildForker
 {
-    public const PID = 2147483646;
-
     public int $starts = 0;
 
     /**
-     * @param int $failingStarts How many of the first starts fail as a fork would.
+     * @var list<ScriptedChildProcess>
      */
-    public function __construct(private int $failingStarts = 0) {}
+    public array $children = [];
+
+    /**
+     * @param int $failingStarts How many of the first starts fail as a fork would.
+     * @param ?ChildExit $exit How each child has already ended, or null for one that runs until killed.
+     */
+    public function __construct(
+        private int $failingStarts = 0,
+        private readonly ?ChildExit $exit = new ChildExit(),
+    ) {}
 
     public function start(
         Closure $inChild,
         Closure $track,
         Closure $inParent,
+        ?ChildReporter $reporter = null,
     ): void {
         if ($this->failingStarts > 0) {
             $this->failingStarts--;
@@ -43,7 +53,13 @@ final class UnforkedChildForker extends ChildForker
         }
 
         $this->starts++;
-        $track(self::PID);
-        $inParent(self::PID);
+        $child = new ScriptedChildProcess(
+            $reporter,
+            $this->exit,
+        );
+        $this->children[] = $child;
+        $track($child);
+        $reporter?->inParent();
+        $inParent($child);
     }
 }
