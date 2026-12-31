@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\PasswordModify\Target;
 
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -91,7 +92,10 @@ class TargetAuthorizer
         }
 
         // The change is written as the system, which no guard on the client's own writes would see.
-        $this->reservedContexts->assertWritable(new ModifyRequest($found->getDn()));
+        $this->reservedContexts->assertWritable(new ModifyRequest(
+            $found->getDn(),
+            Change::replace(AttributeTypeOid::NAME_USER_PASSWORD),
+        ));
 
         return new TargetEntry(
             $found,

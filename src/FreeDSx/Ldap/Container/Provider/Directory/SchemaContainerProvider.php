@@ -255,7 +255,6 @@ final class SchemaContainerProvider implements ContainerProviderInterface
             new RdnSyntaxCheck($syntaxResolver),
             new AttributeSyntaxCheck($syntaxResolver),
             new NoUserModificationCheck($schema),
-            new DistinctDescriptionsCheck(),
             new EquivalentValuesCheck($container->get(EqualityComparatorResolver::class)),
             new NamingAttributesCheck($schema),
             new StructuralClassChangeCheck(),
@@ -276,6 +275,7 @@ final class SchemaContainerProvider implements ContainerProviderInterface
     private function makeLimitChecks(Container $container): array
     {
         return [
+            new DistinctDescriptionsCheck(),
             new ValueLimitCheck(
                 $container->get(Schema::class),
                 $container->get(LinkedAttributes::class),

@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filters;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -37,11 +38,13 @@ use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationDisposition;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolations;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Backend\Write\WriteHandlerTestTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -762,6 +765,57 @@ final class AddEntryHandlerTest extends TestCase
         );
     }
 
+    #[DataProvider('validationModeProvider')]
+    public function test_an_add_supplying_an_attribute_twice_is_refused_in_every_validation_mode(
+        SchemaValidationMode $mode,
+    ): void {
+        $this->validatedGraph($mode);
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::ATTRIBUTE_OR_VALUE_EXISTS);
+
+        $this->adds()->handle(
+            new AddCommand(Entry::fromArray(
+                'cn=Alice,dc=example,dc=com',
+                [
+                    'objectClass' => ['person'],
+                    'cn' => ['Alice'],
+                    'sn' => ['Smith'],
+                    'SN' => ['Jones'],
+                ],
+            )),
+            $this->context(),
+        );
+    }
+
+    public function test_an_added_schema_is_checked_beside_one_stored_while_it_waited(): void
+    {
+        $this->writeGraph(
+            EntryFixture::inMemoryStorage(
+                Entry::fromArray(
+                    ConfigDn::Shared->value,
+                    ['cn' => ['shared']],
+                ),
+                Entry::fromArray(
+                    ConfigDn::Schemas->value,
+                    ['cn' => ['schema']],
+                ),
+            ),
+            sharedInstances: [RowLockableInterface::class => $this->locksThatStore(SchemaSetFixture::entry('colors'))],
+        );
+
+        self::expectException(OperationException::class);
+        self::expectExceptionCode(ResultCode::CONSTRAINT_VIOLATION);
+
+        $this->adds()->handle(
+            new AddCommand(SchemaSetFixture::entry(
+                'acme',
+                ["( 1.3.6.1.4.1.99999.20.9 NAME 'acmeColor' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )"],
+            )),
+            $this->context(),
+        );
+    }
+
     #[DataProvider('undefinableDescriptionProvider')]
     public function test_an_add_naming_an_attribute_no_schema_can_define_is_refused_in_every_validation_mode(
         SchemaValidationMode $mode,
@@ -1213,6 +1267,23 @@ final class AddEntryHandlerTest extends TestCase
         );
 
         return $journal;
+    }
+
+    private function locksThatStore(Entry $entry): RowLockableInterface
+    {
+        $locks = $this->createStub(RowLockableInterface::class);
+        $locks
+            ->method('lockForWrite')
+            ->willReturnCallback(function () use ($entry): array {
+                $this->storage->store(EntryFixture::withUuid($entry));
+
+                return [];
+            });
+        $locks
+            ->method('lockForReference')
+            ->willReturn(true);
+
+        return $locks;
     }
 
     private function anotherAlice(): Entry

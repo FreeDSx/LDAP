@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
@@ -35,19 +36,34 @@ final class SchemaSetsInMemoryTest extends ServerTestCase
 
     public function test_a_set_that_adds_a_linked_attribute_is_refused_and_one_that_does_not_is_added(): void
     {
-        $this->startServer();
+        $this->startServer('--log');
+        $linkedResult = $this->managerResult(Operations::add(SchemaSetFixture::entry(
+            'links',
+            [SchemaSetFixture::LINKED],
+        )));
+        $colorResult = $this->managerResult(Operations::add(SchemaSetFixture::entry('acme')));
+        $this->waitForReload();
+        $admin = $this->openConnection('cn=admin,dc=foo,dc=bar');
 
         self::assertSame(
             [
-                ResultCode::CONSTRAINT_VIOLATION,
-                ResultCode::SUCCESS,
+                'linked' => ResultCode::CONSTRAINT_VIOLATION,
+                'color' => ResultCode::SUCCESS,
+                'an entry with a color' => ResultCode::SUCCESS,
             ],
             [
-                $this->managerResult(Operations::add(SchemaSetFixture::entry(
-                    'links',
-                    [SchemaSetFixture::LINKED],
+                'linked' => $linkedResult,
+                'color' => $colorResult,
+                'an entry with a color' => self::resultOf(static fn() => $admin->create(Entry::fromArray(
+                    'cn=widget,dc=foo,dc=bar',
+                    [
+                        'objectClass' => [
+                            'device',
+                            'extensibleObject',
+                        ],
+                        'acmeColor' => 'Blue',
+                    ],
                 ))),
-                $this->managerResult(Operations::add(SchemaSetFixture::entry('acme'))),
             ],
         );
     }

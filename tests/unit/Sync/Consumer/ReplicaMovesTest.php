@@ -17,11 +17,12 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ServerOwnedContextException;
+use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
-use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Sync\Consumer\MovedAsideEntries;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -36,15 +37,31 @@ final class ReplicaMovesTest extends TestCase
 
     protected function setUp(): void
     {
-        $container = Container::forServer(TestServerOptions::unvalidatedCore());
-        $this->storage = $container->get(InMemoryStorage::class);
-        $this->subject = new ReplicaMoves(
-            $this->storage,
-            $this->storage,
-            $this->storage,
-            NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]),
-            new AttributeTypeSpelling($container->get(ServerOptions::class)->getSchema()),
+        $this->storage = Container::forServer(TestServerOptions::unvalidatedCore())->get(InMemoryStorage::class);
+        $this->subject = $this->movesOver(new MovedAsideEntries());
+    }
+
+    public function test_an_entry_moved_aside_before_a_schema_change_is_still_reported_when_nothing_places_it(): void
+    {
+        $this->storePerson(
+            'cn=One,dc=example,dc=com',
+            self::UUID,
         );
+        $this->storePerson(
+            'cn=Two,dc=example,dc=com',
+            'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        );
+        $movedAside = new MovedAsideEntries();
+        $this->movesOver($movedAside)->relocate(
+            self::UUID,
+            new Dn('cn=Two,dc=example,dc=com'),
+        );
+        $rebuilt = $this->movesOver($movedAside);
+        $rebuilt->settle();
+
+        $this->expectException(UnresolvedReplicaMovesException::class);
+
+        $rebuilt->settle();
     }
 
     public function test_relocating_an_entry_held_within_the_servers_own_configuration_is_refused(): void
@@ -74,5 +91,30 @@ final class ReplicaMovesTest extends TestCase
         }
 
         self::assertNotNull($this->storage->find((new Dn('cn=server,cn=config'))->normalize()));
+    }
+
+    private function movesOver(MovedAsideEntries $movedAside): ReplicaMoves
+    {
+        return new ReplicaMoves(
+            $this->storage,
+            $this->storage,
+            $this->storage,
+            NamingContextRegistry::forServer([new Dn('dc=example,dc=com')]),
+            new AttributeTypeSpelling(TestServerOptions::unvalidatedCore()->getSchema()),
+            $movedAside,
+        );
+    }
+
+    private function storePerson(
+        string $dn,
+        string $uuid,
+    ): void {
+        $this->storage->store(Entry::fromArray(
+            $dn,
+            [
+                'objectClass' => ['person'],
+                'entryUUID' => [$uuid],
+            ],
+        ));
     }
 }

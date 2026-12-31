@@ -40,7 +40,7 @@ readonly class StoredSchemaGuard
     ) {}
 
     /**
-     * Has sets be added one after another, called before the add reads anything.
+     * Lets one set be added at a time, and must run before the add reads anything.
      */
     public function lockToAdd(Dn $dn): void
     {

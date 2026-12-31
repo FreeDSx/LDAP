@@ -39,6 +39,31 @@ final class SchemaEntryTest extends TestCase
         );
     }
 
+    public function test_a_definition_that_does_not_parse_is_named_by_its_place_and_never_repeated(): void
+    {
+        try {
+            SchemaEntry::read(SchemaSetFixture::entry(
+                'acme',
+                [
+                    SchemaSetFixture::COLOR,
+                    '( secret',
+                ],
+            ));
+            self::fail('Expected the definition to be refused.');
+        } catch (InvalidArgumentException $e) {
+            self::assertSame(
+                [
+                    'Value 2 of "attributeTypes" does not parse at offset 1: Expected a numeric OID.',
+                    null,
+                ],
+                [
+                    $e->getMessage(),
+                    $e->getPrevious(),
+                ],
+            );
+        }
+    }
+
     #[DataProvider('unreadableProvider')]
     public function test_it_refuses(Entry $entry): void
     {
