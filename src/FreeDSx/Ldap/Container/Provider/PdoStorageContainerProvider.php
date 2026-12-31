@@ -17,8 +17,10 @@ use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoTransactionDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\DescendantScope;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PausingSqliteTransactions;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
@@ -69,6 +71,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\SqlSortKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedListQueries;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoStatementPool;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\PdoReplicaPasswordStateStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\MysqlFilterDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqlFilterDialectInterface;
@@ -93,6 +96,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\PdoJournalGeneration;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeContextInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\AttributeIndexForms;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
@@ -434,7 +438,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
             $statements,
             new PdoTransactor(
                 $provider,
-                $container->get(PdoDialectInterface::class),
+                $this->makeTransactions($container),
                 $errors,
                 $connectionLoss,
                 $container->get(SleeperInterface::class),
@@ -444,6 +448,23 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 $statements,
             ),
         );
+    }
+
+    private function makeTransactions(Container $container): PdoTransactionDialectInterface
+    {
+        $dialect = $container->get(PdoDialectInterface::class);
+        $config = $this->requirePdoConfig($container);
+        $writesInWorker = $container->get(WorkerLimits::class)->areNeeded();
+
+        return $writesInWorker && $config->getDriver() === PdoDriver::Sqlite
+            ? new PausingSqliteTransactions(
+                $dialect,
+                $container->get(PdoErrorFactory::class),
+                $container->get(SleeperInterface::class),
+                $container->get(ClockInterface::class),
+                $config->getSqliteBusyTimeout(),
+            )
+            : $dialect;
     }
 
     private function makeLongReads(
