@@ -308,7 +308,7 @@ final class Schema
      */
     public function getSyntaxOid(string $nameOrOid): ?string
     {
-        return $this->inheritedRuleOid(
+        return $this->inheritedValue(
             $nameOrOid,
             static fn(AttributeType $type): ?string => $type->syntaxOid,
         );
@@ -629,7 +629,7 @@ final class Schema
             if ($type->orderingOid === null) {
                 continue;
             }
-            $oids[$this->getMatchingRule($type->orderingOid)->oid ?? $type->orderingOid] = true;
+            $oids[$this->ruleOid($type->orderingOid)] = true;
         }
 
         return $oids;
@@ -739,22 +739,45 @@ final class Schema
     }
 
     /**
-     * The first OID the accessor finds walking up from the type, per the inheritance RFC 4512 §2.5.1 defines.
-     *
-     * @param callable(AttributeType): ?string $ruleOid
+     * @param callable(AttributeType): ?string $declaredRule
      */
     private function inheritedRuleOid(
         string $nameOrOid,
-        callable $ruleOid,
+        callable $declaredRule,
+    ): ?string {
+        $rule = $this->inheritedValue(
+            $nameOrOid,
+            $declaredRule,
+        );
+
+        return $rule === null
+            ? null
+            : $this->ruleOid($rule);
+    }
+
+    private function ruleOid(string $nameOrOid): string
+    {
+        // RFC 4512 §4.1.2 lets a type give its rules by name.
+        return $this->getMatchingRule($nameOrOid)->oid ?? $nameOrOid;
+    }
+
+    /**
+     * The first value the accessor finds walking up from the type, per the inheritance RFC 4512 §2.5.1 defines.
+     *
+     * @param callable(AttributeType): ?string $declaredValue
+     */
+    private function inheritedValue(
+        string $nameOrOid,
+        callable $declaredValue,
     ): ?string {
         $attributeType = $this->getAttributeType($nameOrOid);
         $seen = [];
 
         while ($attributeType !== null && !isset($seen[$attributeType->oid])) {
-            $oid = $ruleOid($attributeType);
+            $value = $declaredValue($attributeType);
 
-            if ($oid !== null) {
-                return $oid;
+            if ($value !== null) {
+                return $value;
             }
 
             $seen[$attributeType->oid] = true;

@@ -14,14 +14,19 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
@@ -76,12 +81,68 @@ final class SchemaSetsPcntlTest extends SchemaSetsTestCase
         );
     }
 
+    public function test_a_set_that_names_its_matching_rules_sorts_and_filters_by_them(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry(
+            'acme',
+            [
+                "( 1.3.6.1.4.1.99999.20.5 NAME 'acmeSize' EQUALITY integerMatch ORDERING integerOrderingMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.27 )",
+                "( 1.3.6.1.4.1.99999.20.6 NAME 'acmeKind' EQUALITY objectIdentifierMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.38 )",
+            ],
+        )));
+        $this->waitForReload();
+        foreach (['100', '9', '10'] as $size) {
+            $this->addResultOf(self::sized($size));
+        }
+        $user = $this->openConnection('cn=user,dc=foo,dc=bar');
+
+        $sizes = [];
+        $sorted = $user->search(
+            Operations::search(Filters::present('acmeSize'))->base('dc=foo,dc=bar'),
+            Controls::sort('acmeSize'),
+        );
+        foreach ($sorted as $entry) {
+            $sizes[] = $entry->get('acmeSize')?->firstValue();
+        }
+        $notOfAnUnknownKind = $user->search(
+            Operations::search(Filters::not(Filters::equal(
+                'acmeKind',
+                'noSuchName',
+            )))->base('dc=foo,dc=bar'),
+        );
+
+        self::assertSame(
+            [
+                ['9', '10', '100'],
+                0,
+            ],
+            [
+                $sizes,
+                $notOfAnUnknownKind->count(),
+            ],
+        );
+    }
+
     protected function serverArgs(): array
     {
         return [
             '--runner=pcntl',
             '--storage=sqlite',
         ];
+    }
+
+    private static function sized(string $size): Entry
+    {
+        return Entry::fromArray(
+            "cn=size-$size,dc=foo,dc=bar",
+            [
+                'objectClass' => [
+                    'device',
+                    'extensibleObject',
+                ],
+                'acmeSize' => $size,
+            ],
+        );
     }
 
     private function addResultUnderAnotherSchema(): int
