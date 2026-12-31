@@ -69,7 +69,7 @@ readonly class ServedConfiguration
      */
     public function maxConnectionsOfProcess(): int
     {
-        return $this->ceiling->applyTo(0);
+        return $this->ceiling->ofProcess();
     }
 
     public function acceptTimeout(): float

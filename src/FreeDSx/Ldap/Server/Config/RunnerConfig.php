@@ -70,11 +70,14 @@ final class RunnerConfig
     }
 
     /**
-     * Many clients in one process, or in each of several, without the Swoole extension.
+     * Fiber handling, accepting on $workers processes, or on one per available CPU up to 16 when null.
      */
-    public static function forFiber(): self
+    public static function forFiber(?int $workers = null): self
     {
-        return new self(RunnerMode::Fiber);
+        return new self(
+            RunnerMode::Fiber,
+            $workers ?? self::AUTO_DETECT_WORKERS,
+        );
     }
 
     public function getMode(): RunnerMode
@@ -172,7 +175,7 @@ final class RunnerConfig
     }
 
     /**
-     * The most processes that the Fiber runner reads from a database with at once, besides up to four for writes.
+     * The processes that the workers of the Fiber runner divide to read from a database, with a minimum for each.
      */
     public function setMaxQueryWorkers(int $maxQueryWorkers): self
     {

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
 use FreeDSx\Socket\SocketInterface;
 use FreeDSx\Socket\SocketServerInterface;
 
@@ -25,7 +26,10 @@ use FreeDSx\Socket\SocketServerInterface;
  */
 readonly class SharedListener implements SocketServerInterface
 {
-    public function __construct(private SocketServerInterface $listener) {}
+    public function __construct(
+        private SocketServerInterface $listener,
+        private WorkerBalance $balance,
+    ) {}
 
     public function awaitClient(float $timeout = -1.0): bool
     {
@@ -34,7 +38,13 @@ readonly class SharedListener implements SocketServerInterface
 
     public function accept(float $timeout = -1.0): ?SocketInterface
     {
-        return $this->listener->accept($timeout);
+        if (!$this->listener->awaitClient($timeout)) {
+            return null;
+        }
+        $this->balance->awaitTurn();
+
+        // Another process may have taken the client by now.
+        return $this->listener->accept(0.0);
     }
 
     public function close(bool $shutdown = false): static

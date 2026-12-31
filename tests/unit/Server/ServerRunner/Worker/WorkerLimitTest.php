@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Worker;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\SingleWorkerReason;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
@@ -254,6 +255,31 @@ final class WorkerLimitTest extends TestCase
         );
     }
 
+    public function test_auto_detection_leaves_the_memory_kept_for_query_workers(): void
+    {
+        $this->options->setRunnerConfig(RunnerConfig::forFiber()->setMemoryLimit(1_073_741_824));
+        $this->resources
+            ->method('cpuCount')
+            ->willReturn(8);
+        $this->php
+            ->method('hasFunction')
+            ->willReturn(true);
+
+        self::assertSame(
+            [7, 5],
+            [
+                $this->limit(true)->workers(),
+                $this->limit(
+                    true,
+                    new WorkerLimits(
+                        8,
+                        4,
+                    ),
+                )->workers(),
+            ],
+        );
+    }
+
     /**
      * @return array{int, ?SingleWorkerReason}
      */
@@ -267,13 +293,16 @@ final class WorkerLimitTest extends TestCase
         ];
     }
 
-    private function limit(bool $backendSupportsMultipleWorkers): WorkerLimit
-    {
+    private function limit(
+        bool $backendSupportsMultipleWorkers,
+        WorkerLimits $queryWorkers = new WorkerLimits(),
+    ): WorkerLimit {
         return new WorkerLimit(
             $this->options,
             $this->resources,
             $this->php,
             $backendSupportsMultipleWorkers,
+            $queryWorkers,
         );
     }
 }

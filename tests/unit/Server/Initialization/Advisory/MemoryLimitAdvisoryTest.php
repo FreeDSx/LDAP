@@ -102,6 +102,22 @@ final class MemoryLimitAdvisoryTest extends TestCase
         );
     }
 
+    public function test_it_does_not_warn_when_there_is_memory_for_the_share_of_each_process(): void
+    {
+        $memoryLimit = new MemoryLimit(560_000_000);
+
+        self::assertSame(
+            [1, 0],
+            [
+                count($this->advisoryFor($memoryLimit)->warnings()),
+                count($this->advisoryFor(
+                    $memoryLimit,
+                    ceiling: new ConnectionCeiling(processes: 4),
+                )->warnings()),
+            ],
+        );
+    }
+
     private function advisoryFor(
         MemoryLimit $memoryLimit,
         int $baseline = 0,

@@ -40,29 +40,24 @@ readonly class ConnectionCeiling
      * @param ?int $watchableStreams The descriptors a process can wait on, or null without a limit.
      * @param int $spare How many of them are not for clients.
      * @param int $perClient How many of them each client takes.
+     * @param int $processes How many processes share the clients of the server evenly.
      */
     public function __construct(
         private ?int $watchableStreams = null,
         private int $spare = self::SPARE_DESCRIPTORS,
         private int $perClient = 1,
+        private int $processes = 1,
     ) {}
 
     /**
-     * The connection limit to enforce (zero or less is no limit).
+     * The connection limit that the server can meet (zero or less is no limit).
      */
     public function applyTo(int $maxConnections): int
     {
-        if ($this->watchableStreams === null) {
+        $clients = $this->ofProcess() * $this->processes;
+        if ($clients === 0) {
             return $maxConnections;
         }
-
-        $clients = max(
-            1,
-            intdiv(
-                $this->watchableStreams - $this->spare,
-                $this->perClient,
-            ),
-        );
 
         return $maxConnections <= 0
             ? $clients
@@ -70,6 +65,35 @@ readonly class ConnectionCeiling
                 $maxConnections,
                 $clients,
             );
+    }
+
+    /**
+     * The most clients one process can serve (zero is no limit).
+     */
+    public function ofProcess(): int
+    {
+        if ($this->watchableStreams === null) {
+            return 0;
+        }
+
+        return max(
+            1,
+            intdiv(
+                $this->watchableStreams - $this->spare,
+                $this->perClient,
+            ),
+        );
+    }
+
+    /**
+     * How many clients one process serves once the server reaches its connection limit (zero is no limit).
+     */
+    public function shareOf(int $maxConnections): int
+    {
+        return intdiv(
+            $this->applyTo($maxConnections) + $this->processes - 1,
+            $this->processes,
+        );
     }
 
     public function isReachedBefore(int $maxConnections): bool

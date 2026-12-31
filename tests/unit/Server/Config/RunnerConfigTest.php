@@ -95,13 +95,21 @@ final class RunnerConfigTest extends TestCase
         );
     }
 
-    public function test_it_builds_a_fiber_runner_on_a_single_process(): void
+    public function test_it_builds_a_fiber_runner_that_auto_detects_its_workers_by_default(): void
     {
         $subject = RunnerConfig::forFiber();
 
         self::assertSame(
-            [RunnerMode::Fiber, 1],
+            [RunnerMode::Fiber, RunnerConfig::AUTO_DETECT_WORKERS],
             [$subject->getMode(), $subject->getWorkers()],
+        );
+    }
+
+    public function test_it_builds_a_fiber_runner_with_a_fixed_worker_count(): void
+    {
+        self::assertSame(
+            4,
+            RunnerConfig::forFiber(4)->getWorkers(),
         );
     }
 

@@ -96,12 +96,60 @@ final class WorkerLimitsTest extends TestCase
         );
     }
 
-    public function test_the_workers_share_a_quarter_of_the_memory(): void
+    /**
+     * @return array<string, array{array{int, int}, int, array{int, int}}>
+     */
+    public static function dividedProvider(): array
     {
-        $subject = new WorkerLimits(
-            2,
-            2,
+        return [
+            'one process' => [[8, 4], 1, [8, 4]],
+            'two processes' => [[8, 4], 2, [4, 2]],
+            'too many processes for the configured number' => [[8, 4], 16, [2, 1]],
+            'fewer reads configured than each process gets at least' => [[1, 1], 4, [1, 1]],
+            'none needed' => [[0, 0], 4, [0, 0]],
+        ];
+    }
+
+    /**
+     * @param array{int, int} $configured
+     * @param array{int, int} $expected
+     */
+    #[DataProvider('dividedProvider')]
+    public function test_several_server_processes_divide_the_workers_with_enough_for_each(
+        array $configured,
+        int $processes,
+        array $expected,
+    ): void {
+        $ofProcess = (new WorkerLimits(...$configured))->dividedAmong($processes);
+
+        self::assertSame(
+            $expected,
+            [$ofProcess->readers(), $ofProcess->writers()],
         );
+    }
+
+    public function test_the_workers_of_several_server_processes_share_the_same_quarter_of_the_memory(): void
+    {
+        $subject = (new WorkerLimits(
+            8,
+            4,
+        ))->dividedAmong(4);
+
+        self::assertSame(
+            [214_748_364, 9_663_676_416],
+            [
+                $subject->memoryOfEach(12_884_901_888),
+                $subject->memoryLeft(12_884_901_888),
+            ],
+        );
+    }
+
+    public function test_the_workers_of_one_server_process_share_a_quarter_of_the_memory(): void
+    {
+        $subject = (new WorkerLimits(
+            2,
+            2,
+        ))->dividedAmong(1);
 
         self::assertSame(
             [134_217_728, 1_610_612_736],

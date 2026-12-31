@@ -2082,6 +2082,7 @@ class ContainerTest extends TestCase
 
     #[DataProvider('proxyCeilingProvider')]
     public function test_the_streams_a_process_can_wait_on_limit_the_clients_of_a_proxy(
+        RunnerConfig $runnerConfig,
         bool $isWindows,
         int $expected,
     ): void {
@@ -2093,8 +2094,11 @@ class ContainerTest extends TestCase
         $php
             ->method('isWindows')
             ->willReturn($isWindows);
+        $php
+            ->method('hasFunction')
+            ->willReturn(!$isWindows);
         $container = Container::forProxy(
-            new ProxyOptions(new ProxyServerOptions()),
+            new ProxyOptions(new ProxyServerOptions(runnerConfig: $runnerConfig)),
             [
                 SocketRuntimeInterface::class => $sockets,
                 PhpRuntime::class => $php,
@@ -2108,17 +2112,29 @@ class ContainerTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{bool, int}>
+     * @return iterable<string, array{RunnerConfig, bool, int}>
      */
     public static function proxyCeilingProvider(): iterable
     {
         yield 'each client takes two where open streams count' => [
+            RunnerConfig::forFiber(1),
             false,
             480,
         ];
         yield 'each client takes one where only streams waited on now count' => [
+            RunnerConfig::forFiber(1),
             true,
             1_018,
+        ];
+        yield 'fiber workers share the clients' => [
+            RunnerConfig::forFiber(4),
+            false,
+            1_920,
+        ];
+        yield 'swoole workers may not get the same number of clients' => [
+            RunnerConfig::forSwoole(4),
+            false,
+            480,
         ];
     }
 
@@ -2339,7 +2355,7 @@ class ContainerTest extends TestCase
 
     public function test_the_fiber_runner_starts_a_proxy(): void
     {
-        $container = $this->proxyContainerFor(new ProxyServerOptions(runnerConfig: RunnerConfig::forFiber()));
+        $container = $this->proxyContainerFor(new ProxyServerOptions(runnerConfig: RunnerConfig::forFiber(1)));
         $container->get(ServerInitialization::class)->start();
 
         self::assertInstanceOf(

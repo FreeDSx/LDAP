@@ -129,7 +129,7 @@ connections, which means the recorded changes must be visible to whichever proce
 | --- | --- | --- |
 | PCNTL (default) | One forked child process per connection | A storage that is shared across processes, such as SQLite or MySQL. In-memory storage is private to each child, so the server refuses this pairing at startup. |
 | Swoole | One process, one coroutine per connection | Any storage, including in-memory, since everything shares one process. |
-| Fiber | One process, one fiber per connection | Any storage, including in-memory. |
+| Fiber | Several processes, or one with in-memory storage, and one fiber per connection | Any storage, including in-memory. |
 
 In short, the persistent listen mode is available when either the runner serves every connection from one process or the
 storage is shared across processes.

@@ -42,8 +42,9 @@ readonly class OpenFileLimitAdvisory implements AdvisoryInterface
             return [];
         }
 
-        $maxConnections = $this->ceiling->applyTo($this->options->getNetworkConfig()->getMaxConnections());
-        if (!$this->openFileLimit->isReachedBefore($maxConnections, $this->descriptorsPerClient)) {
+        $maxConnections = $this->options->getNetworkConfig()->getMaxConnections();
+        $ofProcess = $this->ceiling->shareOf($maxConnections);
+        if (!$this->openFileLimit->isReachedBefore($ofProcess, $this->descriptorsPerClient)) {
             return [];
         }
 
@@ -52,7 +53,7 @@ readonly class OpenFileLimitAdvisory implements AdvisoryInterface
                 ConcurrencyLimitReason::OpenFileLimit,
                 [
                     'open_file_limit' => $this->openFileLimit->getSoftLimit(),
-                    'max_connections' => $maxConnections,
+                    'max_connections' => $this->ceiling->applyTo($maxConnections),
                     'descriptors_per_client' => $this->descriptorsPerClient,
                 ],
             ),

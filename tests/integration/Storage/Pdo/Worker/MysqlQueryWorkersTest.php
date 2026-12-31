@@ -46,7 +46,7 @@ final class MysqlQueryWorkersTest extends TestCase
     {
         $container = Container::forServer(
             TestServerOptions::forStorage($this->database->config())
-                ->setRunnerConfig(RunnerConfig::forFiber()),
+                ->setRunnerConfig(RunnerConfig::forFiber(1)),
         );
         $this->loop = $container->get(EventLoop::class);
         $this->tasks = $container->get(EventLoopTaskSpawner::class);

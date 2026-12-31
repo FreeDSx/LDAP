@@ -218,7 +218,7 @@ final class FiberWriteTransactionTest extends TestCase
     {
         return TestServerOptions::defaults()
             ->setDatabaseConfig(TestServerOptions::database($config))
-            ->setRunnerConfig(RunnerConfig::forFiber())
+            ->setRunnerConfig(RunnerConfig::forFiber(1))
             ->setChangeJournalConfig(new ChangeJournalConfig());
     }
 

@@ -41,8 +41,8 @@ final class ClockAdvancingSleeper implements StoppableSleeperInterface
 
         $this->durations[] = $seconds;
         $this->clock->setTo($this->clock->now()->modify(sprintf(
-            '+%d milliseconds',
-            (int) round($seconds * 1000),
+            '+%d microseconds',
+            (int) round($seconds * 1_000_000),
         )));
     }
 
