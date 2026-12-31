@@ -13,12 +13,10 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Initialization;
 
-use Closure;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use PHPUnit\Framework\TestCase;
 
 final class DirectoryPreparationTest extends TestCase
@@ -40,7 +38,6 @@ final class DirectoryPreparationTest extends TestCase
             [$this->initializer('write precondition')],
             [$this->initializer('server content')],
             [$this->requirement('reload requirement')],
-            $this->runner(),
         );
     }
 
@@ -62,9 +59,7 @@ final class DirectoryPreparationTest extends TestCase
             [
                 'requirement',
                 'write requirement',
-                'runner',
                 'write precondition',
-                'runner end',
             ],
             $this->steps,
         );
@@ -101,9 +96,7 @@ final class DirectoryPreparationTest extends TestCase
                 'write requirement',
                 'requirement',
                 'write requirement',
-                'runner',
                 'write precondition',
-                'runner end',
             ],
             $this->steps,
         );
@@ -117,12 +110,8 @@ final class DirectoryPreparationTest extends TestCase
             [
                 'requirement',
                 'write requirement',
-                'runner',
                 'write precondition',
-                'runner end',
-                'runner',
                 'server content',
-                'runner end',
             ],
             $this->steps,
         );
@@ -136,11 +125,7 @@ final class DirectoryPreparationTest extends TestCase
         $this->subject->prepareToServe();
 
         self::assertSame(
-            [
-                'runner',
-                'server content',
-                'runner end',
-            ],
+            ['server content'],
             $this->steps,
         );
     }
@@ -185,19 +170,5 @@ final class DirectoryPreparationTest extends TestCase
             });
 
         return $initializer;
-    }
-
-    private function runner(): StartupTaskRunnerInterface
-    {
-        $runner = $this->createStub(StartupTaskRunnerInterface::class);
-        $runner
-            ->method('run')
-            ->willReturnCallback(function (Closure $task): void {
-                $this->steps[] = 'runner';
-                $task();
-                $this->steps[] = 'runner end';
-            });
-
-        return $runner;
     }
 }

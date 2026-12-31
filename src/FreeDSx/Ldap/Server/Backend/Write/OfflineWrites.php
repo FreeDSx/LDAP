@@ -23,8 +23,6 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
 use FreeDSx\Ldap\Schema\ResolvedSchema;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
@@ -65,18 +63,13 @@ readonly class OfflineWrites
         if ($this->options->isReadOnly()) {
             throw new RuntimeException('A read-only replica cannot be written locally; write to the provider instead.');
         }
-        $container = $this->prepared($options->isIgnoreStoredSettings());
 
-        try {
-            $container->get(LdapImporter::class)->importEntries(
-                $stream->entries(),
-                $options->getCreatorDn(),
-                $options->isIgnoreValidation(),
-                $options->isSkipExisting(),
-            );
-        } finally {
-            self::drainWrites($container);
-        }
+        $this->prepared($options->isIgnoreStoredSettings())->get(LdapImporter::class)->importEntries(
+            $stream->entries(),
+            $options->getCreatorDn(),
+            $options->isIgnoreValidation(),
+            $options->isSkipExisting(),
+        );
     }
 
     /**
@@ -90,13 +83,7 @@ readonly class OfflineWrites
         iterable $changes,
         ReplayOptions $options,
     ): void {
-        $container = $this->prepared($options->isIgnoreStoredSettings());
-
-        try {
-            $container->get(WriteRequestReplayer::class)->apply($changes);
-        } finally {
-            self::drainWrites($container);
-        }
+        $this->prepared($options->isIgnoreStoredSettings())->get(WriteRequestReplayer::class)->apply($changes);
     }
 
     private function prepared(bool $ignoreStoredSettings): Container
@@ -143,17 +130,5 @@ readonly class OfflineWrites
             $this->options,
             $instances + $this->storage->instances(),
         );
-    }
-
-    /**
-     * Under Swoole a writer still waiting for work would hold open the scope it was spawned in.
-     */
-    private static function drainWrites(Container $container): void
-    {
-        $writes = $container->get(WriteEntryInterface::class);
-
-        if ($writes instanceof DrainableWritesInterface) {
-            $writes->drainWrites();
-        }
     }
 }

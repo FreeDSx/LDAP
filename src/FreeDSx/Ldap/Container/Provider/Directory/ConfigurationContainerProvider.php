@@ -20,9 +20,6 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Auth\Certificate\CertificateMappingGuard;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryWriter;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
@@ -97,7 +94,6 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CompleteSharedConfigRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\NamingContextDeclarationRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\PasswordHashingRequirement;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKeyInitializer;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -290,35 +286,15 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         );
     }
 
-    /**
-     * The writer the server builds its own entries with at startup, before any worker's coroutine exists.
-     */
     private function makeConfigEntryWriter(Container $container): ConfigEntryWriter
     {
-        $writes = $container->get(WriteEntryInterface::class);
-        $locks = $container->get(RowLockableInterface::class);
-
-        // Startup has no concurrent writes to serialise, so skip the serializer, which a worker's coroutine drives.
         return new ConfigEntryWriter(
-            $writes instanceof SerializedEntryWriter
-                ? $container->get(EntryWriter::class)
-                : $writes,
+            $container->get(WriteEntryInterface::class),
             $container->get(ReadEntryInterface::class),
-            $this->startupTransaction($container),
-            $locks instanceof SerializedEntryWriter
-                ? $container->get(EntryWriter::class)
-                : $locks,
+            $container->get(TransactionalWriteInterface::class),
+            $container->get(RowLockableInterface::class),
             $container->get(ChangeRecorderInterface::class),
         );
-    }
-
-    private function startupTransaction(Container $container): TransactionalWriteInterface
-    {
-        $transaction = $container->get(TransactionalWriteInterface::class);
-
-        return $transaction instanceof SerializedEntryWriter
-            ? $container->get(PdoConnection::class)
-            : $transaction;
     }
 
     private function makeConfigContextInitializer(Container $container): ConfigContextInitializer
@@ -359,7 +335,7 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         return new SchemaFingerprintInitializer(
             $container->get(SchemaFingerprintRecorder::class),
             $stored,
-            $this->startupTransaction($container),
+            $container->get(TransactionalWriteInterface::class),
             $storesNone
                 ? null
                 : $this->makeInitialEntryInitializer(
@@ -487,7 +463,6 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                 $container->get(OwnNodeInitializer::class),
             ],
             [new CompleteSharedConfigRequirement($container->get(ServedSettings::class)->adoption)],
-            $container->get(StartupTaskRunnerInterface::class),
         );
     }
 }

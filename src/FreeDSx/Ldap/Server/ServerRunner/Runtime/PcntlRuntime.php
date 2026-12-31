@@ -15,8 +15,6 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
@@ -45,11 +43,6 @@ class PcntlRuntime implements RuntimeInterface
     public function stoppableSleeper(): StoppableSleeperInterface
     {
         return new BlockingStoppableSleeper();
-    }
-
-    public function startupTaskRunner(): StartupTaskRunnerInterface
-    {
-        return new BlockingStartupTaskRunner();
     }
 
     /**

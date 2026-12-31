@@ -25,7 +25,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\Requirement\QueryWorkerRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -102,14 +101,14 @@ class FiberStorageRuntime implements StorageRuntimeInterface
             : new ImmediateWriterQueue();
     }
 
-    public function checks(ServerOptions $options): ConfigurationChecks
+    public function requirements(ServerOptions $options): array
     {
         $requirements = [new SeveralConnectionsStorageRequirement($options)];
         if ($this->limits->areNeeded()) {
             $requirements[] = new QueryWorkerRequirement($this->php);
         }
 
-        return new ConfigurationChecks($requirements);
+        return $requirements;
     }
 
     /**

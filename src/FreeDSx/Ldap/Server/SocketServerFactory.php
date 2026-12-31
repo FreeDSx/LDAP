@@ -67,7 +67,7 @@ readonly class SocketServerFactory
             ->setSslCiphers($this->network->getSslCiphers())
             ->setSslValidateCert($clientCertificates->areVerified())
             ->setSslRequirePeerCert($clientCertificates === ClientCertificates::Required)
-            ->setSslCapturePeerCert($this->runtime->capturesPeerCertificates())
+            ->setSslCapturePeerCert(true)
             ->setSslCaCert($this->network->getSslCaCert())
             // Otherwise the certificates in PHP's own CA directory are trusted too.
             ->setSslCaPath('')

@@ -67,7 +67,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSetChecks;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -125,11 +124,9 @@ final class SchemaContainerProvider implements ContainerProviderInterface
         }
         $schemas = $container->get(ServedSchemas::class);
 
-        return $container->get(StartupTaskRunnerInterface::class)->run(
-            $options->getReplicationConfig()->isConsumer()
-                ? $schemas->readOrLastUsable(...)
-                : $schemas->read(...),
-        );
+        return $options->getReplicationConfig()->isConsumer()
+            ? $schemas->readOrLastUsable()
+            : $schemas->read();
     }
 
     private function makeSchemaSetChecks(): SchemaSetChecks

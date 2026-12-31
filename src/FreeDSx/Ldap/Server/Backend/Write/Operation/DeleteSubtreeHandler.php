@@ -142,7 +142,7 @@ readonly class DeleteSubtreeHandler
             $chunkContext = $context->withoutControlEvaluator();
 
             if (!$progress->isComplete()) {
-                // gives other coroutines a chance to work (for coroutine-based runners
+                // gives other clients a chance to work when one process serves them all
                 $this->sleeper->sleep(self::PAUSE_SECONDS);
             }
         }

@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ForkSafeStorageRequirement;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\PcntlStorageRuntime;
 use PHPUnit\Framework\TestCase;
@@ -31,13 +30,13 @@ final class PcntlStorageRuntimeTest extends TestCase
         $this->subject = new PcntlStorageRuntime();
     }
 
-    public function test_it_requires_storage_that_survives_a_fork_and_warns_about_none(): void
+    public function test_it_requires_storage_that_survives_a_fork(): void
     {
         $options = TestServerOptions::defaults();
 
         self::assertEquals(
-            new ConfigurationChecks([new ForkSafeStorageRequirement($options)]),
-            $this->subject->checks($options),
+            [new ForkSafeStorageRequirement($options)],
+            $this->subject->requirements($options),
         );
     }
 

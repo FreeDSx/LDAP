@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
@@ -36,8 +35,6 @@ interface RuntimeInterface
      * Makes a new one each time since a stopped sleeper never sleeps again.
      */
     public function stoppableSleeper(): StoppableSleeperInterface;
-
-    public function startupTaskRunner(): StartupTaskRunnerInterface;
 
     /**
      * Asks the process that handles a reload signal for a reload.

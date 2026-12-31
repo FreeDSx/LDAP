@@ -364,16 +364,6 @@ final class SerializedEntryWriterTest extends TestCase
         );
     }
 
-    public function test_draining_releases_the_queue(): void
-    {
-        $this->subject->drainWrites();
-
-        self::assertSame(
-            1,
-            $this->queue->drainedCount,
-        );
-    }
-
     public function test_write_exceptions_propagate(): void
     {
         $entry = new Entry(
