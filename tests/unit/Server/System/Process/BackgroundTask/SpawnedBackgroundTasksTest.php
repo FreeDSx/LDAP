@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\BackgroundTask;
 
 use Closure;
+use FreeDSx\EventLoop\Channel;
+use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -21,20 +23,18 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Observation\TaskState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
+use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTask;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
-use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
+use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use Swoole\Coroutine;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\ClockAdvancingSleeper;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\CallbackRunnable;
 
@@ -43,9 +43,9 @@ use function microtime;
 
 final class SpawnedBackgroundTasksTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     private const MAX_RUNS = 20;
+
+    private EventLoop $loop;
 
     private RecordingLogger $eventLog;
 
@@ -71,8 +71,7 @@ final class SpawnedBackgroundTasksTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->requireSwoole();
-
+        $this->loop = EventLoop::create();
         $this->eventLog = new RecordingLogger();
         $this->recorder = new StoredMetricsRecorder();
         $this->clock = FrozenClock::fromString('2026-01-01T00:00:00Z');
@@ -122,7 +121,7 @@ final class SpawnedBackgroundTasksTest extends TestCase
                     [],
                     [],
                     $this->restartPolicy(),
-                    new CoroutineTaskSpawner(),
+                    new EventLoopTaskSpawner($this->loop),
                     $this->sleeper,
                 ))->hasTasks(),
             ],
@@ -290,22 +289,16 @@ final class SpawnedBackgroundTasksTest extends TestCase
 
     public function test_a_stop_reaches_the_instance_that_is_running(): void
     {
-        $subject = $this->tasksRunning(static function (
+        $subject = $this->tasksRunning(function (
             int $run,
             CallbackRunnable $instance,
         ): void {
             for ($wait = 0; $wait < 1_000 && $instance->stops === 0; $wait++) {
-                Coroutine::sleep(0.001);
+                $this->loop->sleep(0.001);
             }
         });
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-            Coroutine::create(static function () use ($subject): void {
-                Coroutine::sleep(0.01);
-                $subject->stop();
-            });
-        });
+        $this->startAndStopSoonAfter($subject);
 
         self::assertSame(
             [1, []],
@@ -323,17 +316,11 @@ final class SpawnedBackgroundTasksTest extends TestCase
     {
         $subject = $this->tasksRunning(
             static function (): void {},
-            new CoroutineStoppableSleeper(),
+            new EventLoopStoppableSleeper($this->loop),
         );
         $started = microtime(true);
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-            Coroutine::create(static function () use ($subject): void {
-                Coroutine::sleep(0.01);
-                $subject->stop();
-            });
-        });
+        $this->startAndStopSoonAfter($subject);
 
         self::assertSame(
             [1, [], TaskState::Stopped],
@@ -360,8 +347,8 @@ final class SpawnedBackgroundTasksTest extends TestCase
             longLivedTasks: [
                 new LongLivedTask(
                     'test-task',
-                    static function () use (&$runs): CallbackRunnable {
-                        Coroutine::sleep(0.02);
+                    function () use (&$runs): CallbackRunnable {
+                        $this->loop->sleep(0.02);
 
                         return new CallbackRunnable(static function () use (&$runs): void {
                             $runs++;
@@ -370,19 +357,13 @@ final class SpawnedBackgroundTasksTest extends TestCase
                 ),
             ],
             restartPolicy: $this->restartPolicy(),
-            spawner: new CoroutineTaskSpawner(),
+            spawner: new EventLoopTaskSpawner($this->loop),
             sleeper: $this->sleeper,
             lifecycle: $this->lifecycle(),
             clock: $this->clock,
         );
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-            Coroutine::create(static function () use ($subject): void {
-                Coroutine::sleep(0.01);
-                $subject->stop();
-            });
-        });
+        $this->startAndStopSoonAfter($subject);
 
         self::assertSame(
             [
@@ -403,7 +384,7 @@ final class SpawnedBackgroundTasksTest extends TestCase
     {
         $subject = $this->tasksRunning(static function (): void {});
 
-        Coroutine\run(static function () use ($subject): void {
+        $this->loop->run(static function () use ($subject): void {
             $subject->stop();
             $subject->start();
         });
@@ -433,14 +414,12 @@ final class SpawnedBackgroundTasksTest extends TestCase
             ],
             longLivedTasks: [],
             restartPolicy: $this->restartPolicy(),
-            spawner: new CoroutineTaskSpawner(),
-            sleeper: new CoroutineStoppableSleeper(),
+            spawner: new EventLoopTaskSpawner($this->loop),
+            sleeper: new EventLoopStoppableSleeper($this->loop),
             lifecycle: $this->lifecycle(),
         );
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-        });
+        $this->start($subject);
 
         self::assertSame(
             [['error'], []],
@@ -463,13 +442,13 @@ final class SpawnedBackgroundTasksTest extends TestCase
                 new PeriodicTask(
                     'test-periodic',
                     5.0,
-                    static function () use (&$subject, &$runs): void {
+                    function () use (&$subject, &$runs): void {
                         $runs++;
                         if ($runs === 3) {
                             $subject?->stop();
                         }
                         if ($runs > self::MAX_RUNS) {
-                            Coroutine::suspend();
+                            (new Channel($this->loop))->pop();
                         }
                         throw new RuntimeException('Task failure.');
                     },
@@ -477,14 +456,12 @@ final class SpawnedBackgroundTasksTest extends TestCase
             ],
             longLivedTasks: [],
             restartPolicy: $this->restartPolicy(),
-            spawner: new CoroutineTaskSpawner(),
+            spawner: new EventLoopTaskSpawner($this->loop),
             sleeper: $this->sleeper,
             lifecycle: $this->lifecycle(),
         );
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-        });
+        $this->start($subject);
 
         self::assertSame(
             [3, [5.0, 5.0, 5.0]],
@@ -510,19 +487,13 @@ final class SpawnedBackgroundTasksTest extends TestCase
             ],
             longLivedTasks: [],
             restartPolicy: $this->restartPolicy(),
-            spawner: new CoroutineTaskSpawner(),
-            sleeper: new CoroutineStoppableSleeper(),
+            spawner: new EventLoopTaskSpawner($this->loop),
+            sleeper: new EventLoopStoppableSleeper($this->loop),
             lifecycle: $this->lifecycle(),
         );
         $started = microtime(true);
 
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-            Coroutine::create(static function () use ($subject): void {
-                Coroutine::sleep(0.01);
-                $subject->stop();
-            });
-        });
+        $this->startAndStopSoonAfter($subject);
 
         self::assertSame(
             0,
@@ -550,7 +521,7 @@ final class SpawnedBackgroundTasksTest extends TestCase
                 ),
             ],
             restartPolicy: $this->restartPolicy(),
-            spawner: new CoroutineTaskSpawner(),
+            spawner: new EventLoopTaskSpawner($this->loop),
             sleeper: $sleeper ?? $this->sleeper,
             lifecycle: $this->lifecycle(),
             clock: $this->clock,
@@ -604,11 +575,18 @@ final class SpawnedBackgroundTasksTest extends TestCase
         );
     }
 
+    private function startAndStopSoonAfter(SpawnedBackgroundTasks $subject): void
+    {
+        $this->loop->run(function () use ($subject): void {
+            $subject->start();
+            $this->loop->sleep(0.01);
+            $subject->stop();
+        });
+    }
+
     private function start(SpawnedBackgroundTasks $subject): void
     {
-        Coroutine\run(static function () use ($subject): void {
-            $subject->start();
-        });
+        $this->loop->run($subject->start(...));
 
         self::assertFalse(
             $this->hasRunAway,

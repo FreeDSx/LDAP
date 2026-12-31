@@ -236,13 +236,13 @@ use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\PooledServerRunner as PooledFiberRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
@@ -272,6 +272,7 @@ use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 use Tests\Support\FreeDSx\Ldap\TestCertificate;
 
 use function array_map;
+use function memory_get_usage;
 use function str_repeat;
 use function strlen;
 use function substr;
@@ -1071,13 +1072,16 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_a_swoole_pool_shares_the_server_memory_between_its_workers_and_its_task_process(): void
+    public function test_a_pool_shares_what_query_workers_leave_of_the_server_memory_with_its_task_process(): void
     {
+        $this->requirePcntl();
+        $this->requirePosix();
+
         self::assertSame(
-            200_000_000,
+            150_000_000,
             $this->containerFor(
                 (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
-                    ->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(1_000_000_000)),
+                    ->setRunnerConfig(RunnerConfig::forFiber(4)->setMemoryLimit(1_000_000_000)),
             )->get(ServerMemory::class)->processShare(),
         );
     }
@@ -1087,7 +1091,7 @@ class ContainerTest extends TestCase
         self::assertSame(
             1_000_000_000,
             $this->containerFor(TestServerOptions::defaults()
-                ->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit(1_000_000_000)))
+                ->setRunnerConfig(RunnerConfig::forFiber()->setMemoryLimit(1_000_000_000)))
                 ->get(ServerMemory::class)
                 ->processShare(),
         );
@@ -1929,14 +1933,12 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_the_snapshot_provider_is_the_live_recorder_under_swoole(): void
+    public function test_the_snapshot_provider_is_the_live_recorder_when_clients_share_a_process(): void
     {
-        $this->requireSwoole();
-
         $container = $this->containerFor(
             (TestServerOptions::defaults())
                 ->setMonitorEnabled(true)
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+                ->setRunnerConfig(RunnerConfig::forFiber()),
         );
 
         self::assertSame(
@@ -1963,14 +1965,12 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_metrics_are_not_flushed_under_swoole(): void
+    public function test_metrics_are_not_flushed_when_clients_share_a_process(): void
     {
-        $this->requireSwoole();
-
         $container = $this->containerFor(
             (TestServerOptions::defaults())
                 ->setMonitorEnabled(true)
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+                ->setRunnerConfig(RunnerConfig::forFiber()),
         );
 
         self::assertInstanceOf(
@@ -2002,16 +2002,14 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_the_swoole_runner_builds_with_a_retention_sweeper(): void
+    public function test_the_fiber_runner_builds_with_a_retention_sweeper(): void
     {
-        $this->requireSwoole();
-
         $container = $this->containerFor(
-            $this->journalingOptions()->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+            $this->journalingOptions()->setRunnerConfig(RunnerConfig::forFiber(1)),
         );
 
         self::assertInstanceOf(
-            ServerRunnerInterface::class,
+            FiberServerRunner::class,
             $container->get(ServerRunnerInterface::class),
         );
     }
@@ -2254,18 +2252,16 @@ class ContainerTest extends TestCase
 
     public function test_several_workers_build_the_pooled_runner_for_shared_storage(): void
     {
-        $this->requireSwoole();
+        $this->requirePcntl();
+        $this->requirePosix();
 
         $container = $this->containerFor(
             (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
-                ->setRunnerConfig(new RunnerConfig(
-                    RunnerMode::Swoole,
-                    4,
-                )),
+                ->setRunnerConfig(RunnerConfig::forFiber(4)),
         );
 
         self::assertInstanceOf(
-            PooledServerRunner::class,
+            PooledFiberRunner::class,
             $container->get(ServerRunnerInterface::class),
         );
     }
@@ -2308,28 +2304,6 @@ class ContainerTest extends TestCase
                 LogLevel::WARNING,
                 ConcurrencyLimitReason::ConnectionsNotSpread->value,
             ],
-            $this->concurrencyLimitsRecorded($logger),
-        );
-    }
-
-    public function test_auto_detection_runs_one_process_for_in_memory_storage_without_a_warning(): void
-    {
-        $this->requireSwoole();
-        $logger = new RecordingLogger();
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())
-                ->setLogger($logger)
-                ->setRunnerConfig(RunnerConfig::forSwoole()),
-        );
-        $container->get(ServerInitialization::class)->start();
-
-        self::assertInstanceOf(
-            SwooleServerRunner::class,
-            $container->get(ServerRunnerInterface::class),
-        );
-        self::assertSame(
-            [],
             $this->concurrencyLimitsRecorded($logger),
         );
     }
@@ -2524,19 +2498,18 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_swoole_warns_at_startup_when_its_connections_can_need_more_than_its_memory_limit(): void
+    public function test_a_process_its_clients_share_warns_at_startup_when_they_can_need_more_than_its_memory_limit(): void
     {
-        $this->requireSwoole();
         $logger = new RecordingLogger();
         $options = TestServerOptions::defaults()
             ->setLogger($logger)
-            ->setRunnerConfig(new RunnerConfig(
-                RunnerMode::Swoole,
-                1,
-            ));
-        $options->getNetworkConfig()->setMaxConnections(50_000);
+            ->setRunnerConfig(RunnerConfig::forFiber());
+        $options->getNetworkConfig()->setMaxHeldRequestSize(35_000_000);
 
-        $this->containerFor($options)->get(ServerInitialization::class)->start();
+        $this->containerFor(
+            $options,
+            new MemoryLimit(memory_get_usage(true) + 40_000_000),
+        )->get(ServerInitialization::class)->start();
 
         self::assertContains(
             [
@@ -2547,19 +2520,13 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_swoole_without_a_held_request_size_limit_warns_at_startup_about_its_memory_limit(): void
+    public function test_a_shared_process_without_a_held_request_size_limit_warns_at_startup_about_its_memory_limit(): void
     {
-        $this->requireSwoole();
         $logger = new RecordingLogger();
-        $options = TestServerOptions::defaults()
-            ->setLogger($logger)
-            ->setRunnerConfig(new RunnerConfig(
-                RunnerMode::Swoole,
-                1,
-            ));
+        $options = TestServerOptions::defaults()->setLogger($logger);
         $options->getNetworkConfig()->setMaxHeldRequestSize(0);
 
-        $this->containerFor($options)->get(ServerInitialization::class)->start();
+        $this->startOnFiber($options);
 
         self::assertContains(
             [
@@ -2668,7 +2635,6 @@ class ContainerTest extends TestCase
      */
     private function resolveReplicaTasks(ConsumerConfig $consumer): void
     {
-        $this->requireSwoole();
         $database = ThrowawaySqliteDatabase::create();
 
         try {
@@ -2677,12 +2643,13 @@ class ContainerTest extends TestCase
                     new NodeId('replica'),
                     $consumer,
                 ))
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)))
+                ->setRunnerConfig(RunnerConfig::forFiber()))
                 ->get(LongLivedTasks::class);
             foreach ($tasks->tasks as $task) {
                 ($task->make)();
             }
         } finally {
+            unset($tasks, $task);
             $database->drop();
         }
     }

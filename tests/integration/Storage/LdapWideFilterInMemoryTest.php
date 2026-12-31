@@ -17,15 +17,14 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 use Tests\Integration\FreeDSx\Ldap\Storage\Concern\Query\WideFilterTestsTrait;
 
 /**
- * Wide filters against in-memory storage on Swoole.
+ * Wide filters against in-memory storage.
  */
-final class LdapWideFilterSwooleTest extends ServerTestCase
+final class LdapWideFilterInMemoryTest extends ServerTestCase
 {
     use WideFilterTestsTrait;
 
     public function setUp(): void
     {
-        $this->requireSwoole();
         $this->setServerMode('ldap-backend-storage');
 
         parent::setUp();
@@ -35,7 +34,7 @@ final class LdapWideFilterSwooleTest extends ServerTestCase
     {
         return [
             '--storage=memory',
-            '--runner=swoole',
+            '--runner=fiber',
         ];
     }
 }
