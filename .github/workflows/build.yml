@@ -64,6 +64,11 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           (
+            # Docker Hub can fail a pull for a moment.
+            for delay in 5 15 30; do
+              docker pull ${{ matrix.database }} && break
+              sleep "$delay"
+            done
             status=0
             docker run -d --name freedsx-mysql \
               --tmpfs /var/lib/mysql:rw \
