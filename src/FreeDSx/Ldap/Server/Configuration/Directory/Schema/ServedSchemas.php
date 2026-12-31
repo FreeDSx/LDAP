@@ -83,7 +83,7 @@ class ServedSchemas
         try {
             return $this->read();
         } catch (UnreadableEntryException) {
-            return $this->served ?? new ResolvedSchema(
+            return $this->served ??= new ResolvedSchema(
                 $this->assembly->shipped,
                 $this->clock->now(),
             );

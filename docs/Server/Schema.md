@@ -181,7 +181,7 @@ it. The control waives only the rules the draft RFC names for an existing entry.
 Each violation is logged and the first that is not waived decides the result code. An entry's identity and the values
 the server derives for it are refused with `constraintViolation` in every mode, `Off` included: an entry holds exactly
 one `entryUUID`, and a rename may not drop it. An entry named by an operational or linked attribute is refused with
-`namingViolation` in every mode as well.
+`namingViolation` in every mode as well, and an attribute given twice with `attributeOrValueExists`.
 
 A value a relaxed write supplies for one of these attributes is stored as given. A timestamp may not be in the future,
 and `createTimestamp` may not be later than `modifyTimestamp`. A supplied `entryUUID` may not be one another entry holds.

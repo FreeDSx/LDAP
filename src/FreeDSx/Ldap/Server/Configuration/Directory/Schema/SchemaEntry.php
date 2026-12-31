@@ -26,6 +26,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 
 use function array_filter;
+use function array_search;
+use function array_values;
 use function sprintf;
 use function strcasecmp;
 
@@ -111,11 +113,57 @@ readonly class SchemaEntry
                 ),
             );
         } catch (SchemaParseException $e) {
-            throw new InvalidArgumentException(
-                $e->getMessage(),
-                previous: $e,
-            );
+            // The parse failure is not chained because a log would print the definition it repeats.
+            throw new InvalidArgumentException(self::describe(
+                $e,
+                $entry,
+            ));
         }
+    }
+
+    private static function describe(
+        SchemaParseException $failure,
+        Entry $entry,
+    ): string {
+        if ($failure->getOffset() < 0) {
+            return $failure->getReason();
+        }
+
+        return sprintf(
+            '%s does not parse at offset %d: %s.',
+            self::locate(
+                $failure->getDefinition(),
+                $entry,
+            ),
+            $failure->getOffset(),
+            $failure->getReason(),
+        );
+    }
+
+    /**
+     * Names a definition by its place in the entry.
+     */
+    private static function locate(
+        string $definition,
+        Entry $entry,
+    ): string {
+        foreach (self::DEFINITIONS as $name) {
+            $position = array_search(
+                $definition,
+                array_values($entry->get($name)?->getValues() ?? []),
+                true,
+            );
+
+            if ($position !== false) {
+                return sprintf(
+                    'Value %d of "%s"',
+                    $position + 1,
+                    $name,
+                );
+            }
+        }
+
+        return 'A definition';
     }
 
     /**

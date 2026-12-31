@@ -130,6 +130,19 @@ final class ServedSchemasTest extends TestCase
         );
     }
 
+    public function test_a_replica_that_never_had_a_usable_set_keeps_one_shipped_schema(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry(
+            'broken',
+            ['( broken'],
+        )));
+
+        self::assertSame(
+            $this->subject->readOrLastUsable(),
+            $this->subject->readOrLastUsable(),
+        );
+    }
+
     private static function initializedContainer(): Entry
     {
         return EntryFixture::withUuid(Entry::fromArray(

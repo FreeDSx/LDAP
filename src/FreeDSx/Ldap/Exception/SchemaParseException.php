@@ -27,15 +27,28 @@ use function sprintf;
 class SchemaParseException extends Exception
 {
     public function __construct(
-        string $message,
+        private readonly string $reason,
         private readonly string $definition = '',
         private readonly int $offset = -1,
     ) {
         parent::__construct(
             $offset >= 0
-                ? sprintf('%s (at offset %d in "%s").', $message, $offset, $definition)
-                : $message,
+                ? sprintf(
+                    '%s (at offset %d in "%s").',
+                    $reason,
+                    $offset,
+                    $definition,
+                )
+                : $reason,
         );
+    }
+
+    /**
+     * What failed, without the definition the message repeats.
+     */
+    public function getReason(): string
+    {
+        return $this->reason;
     }
 
     /**

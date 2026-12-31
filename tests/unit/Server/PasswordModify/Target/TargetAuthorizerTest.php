@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Server\Token\ManagerToken;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
 final class TargetAuthorizerTest extends TestCase
@@ -236,6 +237,26 @@ final class TargetAuthorizerTest extends TestCase
         $this->subject->authorize(
             new PasswordModifyRequest(
                 'cn=server,cn=config',
+                null,
+                'new-secret',
+            ),
+            ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)),
+        );
+    }
+
+    public function test_a_stored_schema_cannot_be_given_a_password(): void
+    {
+        $schema = SchemaSetFixture::entry('acme');
+        $this->names
+            ->method('resolve')
+            ->willReturn($schema);
+
+        $this->expectException(OperationException::class);
+        $this->expectExceptionCode(ResultCode::UNWILLING_TO_PERFORM);
+
+        $this->subject->authorize(
+            new PasswordModifyRequest(
+                $schema->getDn()->toString(),
                 null,
                 'new-secret',
             ),

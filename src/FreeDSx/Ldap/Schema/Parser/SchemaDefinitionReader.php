@@ -162,10 +162,7 @@ final class SchemaDefinitionReader
 
         if (preg_match(self::NUMERIC_OID, $oid) !== 1) {
             $this->error(
-                sprintf(
-                    'Expected a numeric OID, got "%s"',
-                    $oid,
-                ),
+                'Expected a numeric OID',
                 $at,
             );
         }
