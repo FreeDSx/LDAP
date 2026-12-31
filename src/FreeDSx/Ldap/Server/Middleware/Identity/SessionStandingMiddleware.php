@@ -19,10 +19,11 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\AbandonRequest;
+use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -65,7 +66,7 @@ class SessionStandingMiddleware implements MiddlewareInterface
     private ?DateTimeImmutable $checkedAt = null;
 
     public function __construct(
-        private readonly ServerAuthorization $authorization,
+        private readonly SessionIdentity $identity,
         private readonly SessionStandingInterface $standings,
         private readonly EventLogger $events,
         private readonly ClockInterface $clock,
@@ -81,13 +82,13 @@ class SessionStandingMiddleware implements MiddlewareInterface
     ): ResponseStream {
         $request = $context->message->getRequest();
 
-        if ($this->authorization->isAuthenticationRequest($request)) {
+        if ($request instanceof BindRequest) {
             return $this->bound(
                 $context,
                 $next,
             );
         }
-        $token = $this->authorization->getToken();
+        $token = $this->identity->getToken();
         $isChecked = $this->isChecked(
             $token,
             $request,
@@ -155,7 +156,7 @@ class SessionStandingMiddleware implements MiddlewareInterface
         }
         if ($standing->movedTo !== null) {
             $moved = $token->movedTo($standing->movedTo);
-            $this->authorization->setToken($moved);
+            $this->identity->setToken($moved);
             $this->events->record(
                 ServerEvent::SessionIdentityMoved,
                 [
@@ -182,7 +183,7 @@ class SessionStandingMiddleware implements MiddlewareInterface
         $stream = $next->handle($context);
 
         try {
-            $this->standings->pin($this->authorization->getToken());
+            $this->standings->pin($this->identity->getToken());
         } catch (AnswerableExceptionInterface) {
             // The bind was already answered, and an identity no check could follow must not stay.
             throw new SessionEndedException(SessionEndedReason::Unverified);

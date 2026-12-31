@@ -21,8 +21,7 @@ use FreeDSx\Ldap\Protocol\DecodeFailureOutcome;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -38,7 +37,7 @@ final class DecodeFailureResponderTest extends TestCase
 {
     private ServerQueue&MockObject $queue;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private RecordingLogger $logger;
 
@@ -47,11 +46,11 @@ final class DecodeFailureResponderTest extends TestCase
     protected function setUp(): void
     {
         $this->queue = $this->createMock(ServerQueue::class);
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->logger = new RecordingLogger();
         $this->subject = new DecodeFailureResponder(
             $this->queue,
-            $this->authorization,
+            $this->identity,
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::all(),
@@ -203,7 +202,7 @@ final class DecodeFailureResponderTest extends TestCase
 
     public function test_a_bind_that_fails_to_decode_leaves_the_session_anonymous(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
 
         $this->subject->answer(new MessageDecodeException(
             2,
@@ -214,14 +213,14 @@ final class DecodeFailureResponderTest extends TestCase
 
         self::assertInstanceOf(
             AnonToken::class,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
         );
     }
 
     public function test_another_request_that_fails_to_decode_keeps_the_sessions_bind(): void
     {
         $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
 
         $this->subject->answer(new MessageDecodeException(
             2,
@@ -232,7 +231,7 @@ final class DecodeFailureResponderTest extends TestCase
 
         self::assertSame(
             $token,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
         );
     }
 }

@@ -29,8 +29,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use Generator;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -61,11 +60,11 @@ final class ResponseWriterTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->queue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
                 new OutOfSequenceResponder(
                     $this->queue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
             ),
         );

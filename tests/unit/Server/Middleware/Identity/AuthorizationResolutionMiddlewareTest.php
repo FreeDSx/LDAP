@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\DispatchAuthorizer;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Identity\AuthorizationResolutionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -31,7 +32,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 
 final class AuthorizationResolutionMiddlewareTest extends TestCase
 {
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private PasswordPolicyContext $passwordPolicyContext;
 
@@ -39,7 +40,7 @@ final class AuthorizationResolutionMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->passwordPolicyContext = new PasswordPolicyContext();
         $this->next = new RecordingMiddlewareHandler(new CallLog());
     }
@@ -66,7 +67,7 @@ final class AuthorizationResolutionMiddlewareTest extends TestCase
     {
         $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
         $token->markMustChangePassword();
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
 
         try {
             $this->subject()->process(
@@ -91,7 +92,7 @@ final class AuthorizationResolutionMiddlewareTest extends TestCase
     public function test_an_authorized_request_is_delegated_with_the_resolved_token(): void
     {
         $token = BindToken::fromDn('cn=user,dc=foo,dc=bar');
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
 
         $this->subject()->process(
             $this->context(),
@@ -108,7 +109,13 @@ final class AuthorizationResolutionMiddlewareTest extends TestCase
     private function subject(): AuthorizationResolutionMiddleware
     {
         return new AuthorizationResolutionMiddleware(
-            new DispatchAuthorizer($this->authorization),
+            new DispatchAuthorizer(
+                new ServerAuthorization(
+                    new AuthSettings(),
+                    $this->identity,
+                ),
+                $this->identity,
+            ),
             $this->passwordPolicyContext,
         );
     }

@@ -20,41 +20,40 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
-use FreeDSx\Ldap\Server\Token\AnonToken;
+use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ServerAuthorizationTest extends TestCase
 {
+    private SessionIdentity $identity;
+
     private ServerAuthorization $subject;
 
     protected function setUp(): void
     {
-        $this->subject = new ServerAuthorization(new AuthSettings());
-    }
-
-    public function test_it_should_have_an_anonymous_token_by_default(): void
-    {
-        self::assertInstanceOf(
-            AnonToken::class,
-            $this->subject->getToken(),
+        $this->identity = new SessionIdentity();
+        $this->subject = new ServerAuthorization(
+            new AuthSettings(),
+            $this->identity,
         );
     }
 
-    public function test_it_should_set_the_token(): void
+    public function test_it_should_not_be_authenticated_before_a_login(): void
     {
-        $token = new AnonToken('foo');
+        self::assertFalse($this->subject->isAuthenticated());
+    }
 
-        $this->subject->setToken($token);
+    public function test_it_should_be_authenticated_after_a_login(): void
+    {
+        $this->identity->setToken(BindToken::fromDn('cn=foo,dc=bar'));
 
-        self::assertEquals(
-            $token,
-            $this->subject->getToken(),
-        );
+        self::assertTrue($this->subject->isAuthenticated());
     }
 
     public function test_it_should_not_require_authentication_for_a_start_tls_request(): void
@@ -108,7 +107,10 @@ final class ServerAuthorizationTest extends TestCase
     #[DataProvider('authExpectedRequestsDataProvider')]
     public function test_it_should_not_require_authentication_if_it_has_been_explicitly_disabled(RequestInterface $request): void
     {
-        $this->subject = new ServerAuthorization(new AuthSettings(requireAuthentication: false));
+        $this->subject = new ServerAuthorization(
+            new AuthSettings(requireAuthentication: false),
+            $this->identity,
+        );
 
         self::assertFalse($this->subject->isAuthenticationRequired($request));
     }
@@ -120,7 +122,10 @@ final class ServerAuthorizationTest extends TestCase
 
     public function test_it_should_respect_the_option_for_whether_anon_binds_are_allowed(): void
     {
-        $this->subject = new ServerAuthorization(new AuthSettings(allowAnonymous: true));
+        $this->subject = new ServerAuthorization(
+            new AuthSettings(allowAnonymous: true),
+            $this->identity,
+        );
 
         self::assertTrue($this->subject->isAuthenticationTypeSupported(Operations::bindAnonymously()));
     }
@@ -143,6 +148,7 @@ final class ServerAuthorizationTest extends TestCase
     {
         $this->subject = new ServerAuthorization(
             new AuthSettings(),
+            $this->identity,
             new OfferedSaslMechanisms([SaslMechanism::Plain]),
         );
 
@@ -155,6 +161,7 @@ final class ServerAuthorizationTest extends TestCase
     {
         $this->subject = new ServerAuthorization(
             new AuthSettings(),
+            $this->identity,
             new OfferedSaslMechanisms([SaslMechanism::Plain]),
         );
 

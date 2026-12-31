@@ -23,22 +23,21 @@ use FreeDSx\Ldap\Operation\Request\SearchRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Protocol\Bind\Sasl\OfferedSaslMechanisms;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
-use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
-use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 /**
  * Abstracts out some of the server authorization logic.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ServerAuthorization
+readonly class ServerAuthorization
 {
     public function __construct(
-        private readonly AuthSettings $settings,
-        private readonly OfferedSaslMechanisms $saslMechanisms = new OfferedSaslMechanisms(),
-        private TokenInterface $token = new AnonToken(),
+        private AuthSettings $settings,
+        private SessionIdentity $identity,
+        private OfferedSaslMechanisms $saslMechanisms = new OfferedSaslMechanisms(),
     ) {}
 
     /**
@@ -110,23 +109,7 @@ class ServerAuthorization
             return true;
         }
 
-        return $this->token instanceof AuthenticatedTokenInterface;
-    }
-
-    /**
-     * Set the current token.
-     */
-    public function setToken(TokenInterface $token): void
-    {
-        $this->token = $token;
-    }
-
-    /**
-     * Get the current token.
-     */
-    public function getToken(): TokenInterface
-    {
-        return $this->token;
+        return $this->identity->getToken() instanceof AuthenticatedTokenInterface;
     }
 
     private function isRootDseSearch(RequestInterface $request): bool

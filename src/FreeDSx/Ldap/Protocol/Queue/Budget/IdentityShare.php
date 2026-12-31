@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Protocol\Queue\Budget;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzIdType;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
 
 use function intdiv;
@@ -45,7 +45,7 @@ class IdentityShare
      * @param int $limit the bytes one identity may hold.
      */
     public function __construct(
-        private readonly ServerAuthorization $authorization,
+        private readonly SessionIdentity $identity,
         private readonly int $limit,
     ) {}
 
@@ -73,7 +73,7 @@ class IdentityShare
      */
     public function current(): BudgetShare
     {
-        $token = $this->authorization->getToken();
+        $token = $this->identity->getToken();
 
         if ($this->share !== null && $token === $this->token) {
             return $this->share;

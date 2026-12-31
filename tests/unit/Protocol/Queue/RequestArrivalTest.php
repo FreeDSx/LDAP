@@ -25,8 +25,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
@@ -38,7 +37,7 @@ use Tests\Support\FreeDSx\Ldap\Server\System\Clock\CallbackSleeper;
 
 final class RequestArrivalTest extends TestCase
 {
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private SystemResources&MockObject $resources;
 
@@ -48,7 +47,7 @@ final class RequestArrivalTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->resources = $this->createMock(SystemResources::class);
         $this->budget = new RequestBudget(
             new CallbackSleeper(
@@ -427,7 +426,7 @@ final class RequestArrivalTest extends TestCase
     ): RequestArrival {
         return new RequestArrival(
             new RequestLimits(
-                $this->authorization,
+                $this->identity,
                 maxSize: $maxSize,
                 maxElements: 50,
                 readTimeout: $readTimeout,
@@ -437,7 +436,7 @@ final class RequestArrivalTest extends TestCase
                 $this->budget,
                 $heldSize,
                 new IdentityShare(
-                    $this->authorization,
+                    $this->identity,
                     $heldSize,
                 ),
             ),

@@ -114,6 +114,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\Session\SessionEnding;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Search\Filters;
@@ -1631,6 +1632,7 @@ class ContainerTest extends TestCase
     public static function connectionServiceDataProvider(): array
     {
         return [
+            [SessionIdentity::class],
             [ServerAuthorization::class],
             [RequestLimits::class],
             [IdentityShare::class],
@@ -1698,6 +1700,7 @@ class ContainerTest extends TestCase
     public static function proxyConnectionServiceDataProvider(): array
     {
         return [
+            [SessionIdentity::class],
             [ServerAuthorization::class],
             [RequestLimits::class],
             [IdentityShare::class],

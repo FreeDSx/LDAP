@@ -56,11 +56,10 @@ use FreeDSx\Ldap\Protocol\Queue\RequestArrival;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseChunk;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filter\FilterInterface;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
@@ -100,7 +99,7 @@ final class ServerQueueTest extends TestCase
 
     private RequestMessageDecoder $messageDecoder;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private RequestLimits $limits;
 
@@ -115,8 +114,8 @@ final class ServerQueueTest extends TestCase
         $this->mockSocket = $this->createMock(Socket::class);
         $this->mockEncoder = $this->createMock(LdapEncoder::class);
         $this->messageDecoder = $this->fromContainer(RequestMessageDecoder::class);
-        $this->authorization = new ServerAuthorization(new AuthSettings());
-        $this->limits = new RequestLimits($this->authorization);
+        $this->identity = new SessionIdentity();
+        $this->limits = new RequestLimits($this->identity);
         $this->resources = $this->createMock(SystemResources::class);
         $this->budget = new RequestBudget(
             new CallbackSleeper(),
@@ -1633,7 +1632,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [(string) hex2bin('3084000000c8')],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxSize: 100,
             ),
         );
@@ -1657,7 +1656,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedDelete(5)],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxElements: 1,
             ),
         );
@@ -1678,7 +1677,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedDelete(5)],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxElements: 2,
             ),
         );
@@ -1694,7 +1693,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedSortRequest()],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxElements: 17,
             ),
         );
@@ -1715,7 +1714,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedSortRequest()],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxElements: 18,
             ),
         );
@@ -1767,7 +1766,7 @@ final class ServerQueueTest extends TestCase
         $queue = $this->queueReading(
             [self::encodedDelete(5)],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxSize: 5_242_880,
             ),
         );
@@ -1791,7 +1790,7 @@ final class ServerQueueTest extends TestCase
                 $e->getPrevious(),
             );
         }
-        $this->authorization->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
+        $this->identity->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
 
         self::assertSame(
             5,
@@ -1805,9 +1804,9 @@ final class ServerQueueTest extends TestCase
             self::encodedSearchPastTheAnonymousSize(),
             2,
         ));
-        $this->authorization->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
+        $this->identity->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
         $queue->getMessage();
-        $this->authorization->setToken(new AnonToken());
+        $this->identity->setToken(new AnonToken());
 
         $this->expectException(RequestSizeExceededException::class);
 
@@ -2184,7 +2183,7 @@ final class ServerQueueTest extends TestCase
                 $this->budget,
                 $heldSize,
                 new IdentityShare(
-                    $this->authorization,
+                    $this->identity,
                     $heldSize,
                 ),
             ),
@@ -2244,7 +2243,7 @@ final class ServerQueueTest extends TestCase
     private function withReadTimeout(int $seconds): RequestLimits
     {
         return new RequestLimits(
-            $this->authorization,
+            $this->identity,
             readTimeout: $seconds,
         );
     }
@@ -2324,7 +2323,7 @@ final class ServerQueueTest extends TestCase
         return $this->queueReading(
             [$bytes],
             new RequestLimits(
-                authorization: $this->authorization,
+                identity: $this->identity,
                 maxSize: 2_621_440,
                 maxAnonymousSize: 262_144,
             ),

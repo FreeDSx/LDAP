@@ -24,8 +24,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponse;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
@@ -39,7 +38,7 @@ final class HeldResponsesTest extends TestCase
 
     private RequestBudget $budget;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private IdentityShare $share;
 
@@ -53,9 +52,9 @@ final class HeldResponsesTest extends TestCase
             new CallbackSleeper(),
             $this->createMock(SystemResources::class),
         );
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->share = new IdentityShare(
-            $this->authorization,
+            $this->identity,
             self::SHARE,
         );
         $this->requests = new HeldRequests(
@@ -73,7 +72,7 @@ final class HeldResponsesTest extends TestCase
 
     public function test_a_response_is_counted_under_the_identity_the_connection_is_bound_as_when_it_starts(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $entry = Entry::create('cn=user,dc=foo,dc=bar');
 
         $held = $this->subject->start(self::request());
@@ -116,13 +115,13 @@ final class HeldResponsesTest extends TestCase
 
     public function test_bytes_kept_under_the_identity_bound_before_a_rebind_are_not_its_own(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=before,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=before,dc=foo,dc=bar'));
         $entry = Entry::create('cn=user,dc=foo,dc=bar');
         $kept = $this->budget->reserveAnyway(
             self::SHARE - HeldResponse::estimate($entry) + 1,
             $this->share->current(),
         );
-        $this->authorization->setToken(BindToken::fromDn('cn=after,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=after,dc=foo,dc=bar'));
         $othersOfTheIdentity = $this->budget->reserveAnyway(
             self::SHARE,
             $this->share->current(),

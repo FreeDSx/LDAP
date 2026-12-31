@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
 use FreeDSx\Ldap\Exception\ResponseAlreadySentException;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -37,7 +38,7 @@ readonly class RequestDispatcher
     public function __construct(
         private ServerQueue $queue,
         private MiddlewareHandlerInterface $requestPipeline,
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private OperationAuditor $auditor,
         private ConnectionContext $connectionContext,
         private ResponseFactory $responseFactory = new ResponseFactory(),
@@ -59,7 +60,7 @@ readonly class RequestDispatcher
             $this->auditor->recordServerFailure(
                 $message,
                 $e,
-                $this->authorization->getToken(),
+                $this->identity->getToken(),
             );
         } catch (AnswerableExceptionInterface $e) {
             # No middleware sees a failure thrown above the writer; a failed bind keeps the session (RFC 4511 4.2.1).
@@ -68,7 +69,7 @@ readonly class RequestDispatcher
             $this->auditor->recordUnprocessed(
                 $message,
                 $failure,
-                $this->authorization->getToken(),
+                $this->identity->getToken(),
             );
             $this->queue->sendMessage($this->responseFactory->getStandardResponse(
                 $message,

@@ -35,6 +35,7 @@ use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\Session\SessionEnding;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
@@ -63,6 +64,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     public function factories(): array
     {
         return [
+            SessionIdentity::class => static fn(): SessionIdentity => new SessionIdentity(),
             ServerAuthorization::class => $this->makeServerAuthorization(...),
             RequestLimits::class => $this->makeRequestLimits(...),
             IdentityShare::class => $this->makeIdentityShare(...),
@@ -93,6 +95,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new ServerAuthorization(
             $container->get(AuthSettings::class),
+            $container->get(SessionIdentity::class),
             $container->get(OfferedSaslMechanisms::class),
         );
     }
@@ -102,7 +105,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         $networkConfig = $container->get(ServerListenerOptionsInterface::class)->getNetworkConfig();
 
         return new RequestLimits(
-            authorization: $container->get(ServerAuthorization::class),
+            identity: $container->get(SessionIdentity::class),
             maxSize: $networkConfig->getMaxRequestSize(),
             maxAnonymousSize: $networkConfig->getMaxAnonymousRequestSize(),
             maxElements: $networkConfig->getMaxRequestElements(),
@@ -116,7 +119,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         $networkConfig = $container->get(ServerListenerOptionsInterface::class)->getNetworkConfig();
 
         return new IdentityShare(
-            $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             IdentityShare::limitOf(
                 $this->heldRequestLimit($container),
                 $container->get(HeldRequestSize::class)->largestHeld(
@@ -181,7 +184,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new DecodeFailureResponder(
             $container->get(ServerQueue::class),
-            $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             $container->get(EventLogger::class),
         );
     }
@@ -221,7 +224,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
             $container->get(DecodeFailureResponder::class),
             new OutOfSequenceResponder(
                 $container->get(ServerQueue::class),
-                $container->get(ServerAuthorization::class),
+                $container->get(SessionIdentity::class),
                 $container->get(EventLogger::class),
                 $container->get(OperationAuditor::class),
                 criticalControls: $container->get(CriticalControlValidator::class),
@@ -249,6 +252,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new BindMiddleware(
             $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             $container->get(Authenticator::class),
             $container->get(CriticalControlValidator::class),
         );
@@ -259,7 +263,7 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
         return new RequestDispatcher(
             queue: $container->get(ServerQueue::class),
             requestPipeline: $container->get(MiddlewareChain::class),
-            authorization: $container->get(ServerAuthorization::class),
+            identity: $container->get(SessionIdentity::class),
             auditor: $container->get(OperationAuditor::class),
             connectionContext: $container->get(ConnectionContext::class),
         );

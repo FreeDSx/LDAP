@@ -41,7 +41,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerPagingHandler;
 use FreeDSx\Ldap\Schema\Schema;
@@ -70,7 +70,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Paging\PageSlice;
 use FreeDSx\Ldap\Server\Backend\Storage\Paging\SortedWindow;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -124,7 +123,7 @@ class ServerPagingHandlerTest extends TestCase
 
     private RequestBudget $budget;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     /**
      * @var list<LdapMessageResponse>
@@ -144,7 +143,7 @@ class ServerPagingHandlerTest extends TestCase
             new CallbackSleeper(),
             $this->createMock(SystemResources::class),
         );
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->sentMessages = [];
 
         $this->mockFilterEvaluator
@@ -2107,11 +2106,11 @@ class ServerPagingHandlerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
                 new OutOfSequenceResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
             ),
         ))->write(
@@ -2215,7 +2214,7 @@ class ServerPagingHandlerTest extends TestCase
         int $shareLimit,
     ): HeldResponses {
         $share = new IdentityShare(
-            $this->authorization,
+            $this->identity,
             $shareLimit,
         );
 

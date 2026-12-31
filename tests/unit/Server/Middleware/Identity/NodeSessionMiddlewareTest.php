@@ -24,9 +24,8 @@ use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Identity\NodeSessionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -42,7 +41,7 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\NodeFixture;
 
 final class NodeSessionMiddlewareTest extends TestCase
 {
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private TokenRevocationInterface&Stub $revocation;
 
@@ -52,11 +51,11 @@ final class NodeSessionMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->revocation = $this->createStub(TokenRevocationInterface::class);
         $this->next = new RecordingMiddlewareHandler(new CallLog());
         $this->subject = new NodeSessionMiddleware(
-            $this->authorization,
+            $this->identity,
             $this->revocation,
         );
     }
@@ -214,7 +213,7 @@ final class NodeSessionMiddlewareTest extends TestCase
 
     private function boundAs(TokenInterface $token): void
     {
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
     }
 
     private function revoked(bool $revoked): void

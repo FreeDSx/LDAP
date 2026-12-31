@@ -17,8 +17,7 @@ use FreeDSx\Asn1\Encoder\EncoderOptions;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
 use FreeDSx\Ldap\Protocol\Queue\RequestLimits;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
@@ -27,15 +26,15 @@ use PHPUnit\Framework\TestCase;
 
 final class RequestLimitsTest extends TestCase
 {
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private RequestLimits $subject;
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->subject = new RequestLimits(
-            authorization: $this->authorization,
+            identity: $this->identity,
             maxSize: 1_024,
             maxAnonymousSize: 256,
             maxElements: 50,
@@ -50,23 +49,9 @@ final class RequestLimitsTest extends TestCase
         );
     }
 
-    public function testItHoldsASessionWithoutABindToTheAnonymousSizeWhenAuthenticationIsNotRequired(): void
-    {
-        $limits = new RequestLimits(
-            authorization: new ServerAuthorization(new AuthSettings(requireAuthentication: false)),
-            maxSize: 1_024,
-            maxAnonymousSize: 256,
-        );
-
-        self::assertSame(
-            256,
-            $limits->maxSize(),
-        );
-    }
-
     public function testItHoldsASessionBoundWithCredentialsToTheFullSize(): void
     {
-        $this->authorization->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
+        $this->identity->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
 
         self::assertSame(
             1_024,
@@ -76,7 +61,7 @@ final class RequestLimitsTest extends TestCase
 
     public function testItHoldsASessionBoundAsTheManagerToTheFullSize(): void
     {
-        $this->authorization->setToken(ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)));
+        $this->identity->setToken(ManagerToken::of(BindToken::fromDn(ConfigDn::Manager->value)));
 
         self::assertSame(
             1_024,
@@ -86,8 +71,8 @@ final class RequestLimitsTest extends TestCase
 
     public function testItReturnsASessionToTheAnonymousSizeWhenItsBindIsReset(): void
     {
-        $this->authorization->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
-        $this->authorization->setToken(new AnonToken());
+        $this->identity->setToken(new BindToken(AuthzId::fromDn(new Dn('cn=user,dc=foo,dc=bar'))));
+        $this->identity->setToken(new AnonToken());
 
         self::assertSame(
             256,
@@ -98,7 +83,7 @@ final class RequestLimitsTest extends TestCase
     public function testAnAnonymousSizeOfZeroLeavesTheFullSize(): void
     {
         $limits = new RequestLimits(
-            authorization: $this->authorization,
+            identity: $this->identity,
             maxSize: 1_024,
         );
 
@@ -111,7 +96,7 @@ final class RequestLimitsTest extends TestCase
     public function testAFullSizeOfZeroLeavesTheAnonymousSize(): void
     {
         $limits = new RequestLimits(
-            authorization: $this->authorization,
+            identity: $this->identity,
             maxAnonymousSize: 256,
         );
 
@@ -124,7 +109,7 @@ final class RequestLimitsTest extends TestCase
     public function testAnAnonymousSizeAboveTheFullSizeIsHeldToTheFullSize(): void
     {
         $limits = new RequestLimits(
-            authorization: $this->authorization,
+            identity: $this->identity,
             maxSize: 1_024,
             maxAnonymousSize: 4_096,
         );
@@ -149,7 +134,7 @@ final class RequestLimitsTest extends TestCase
 
     public function testItLimitsOnlyTheTagNumbersByDefault(): void
     {
-        $limits = new RequestLimits($this->authorization);
+        $limits = new RequestLimits($this->identity);
 
         self::assertEquals(
             new EncoderOptions(maxTagNumber: 30),
@@ -167,14 +152,14 @@ final class RequestLimitsTest extends TestCase
 
     public function testItSetsNoLimitOnTheNestedPartsWhenElementsAreUnlimited(): void
     {
-        self::assertNull((new RequestLimits($this->authorization))->elementsLeftAfter(20));
+        self::assertNull((new RequestLimits($this->identity))->elementsLeftAfter(20));
     }
 
     public function testItSetsNoReadTimeoutByDefault(): void
     {
         self::assertSame(
             0,
-            (new RequestLimits($this->authorization))->readTimeout(),
+            (new RequestLimits($this->identity))->readTimeout(),
         );
     }
 
@@ -183,7 +168,7 @@ final class RequestLimitsTest extends TestCase
         self::assertSame(
             30,
             (new RequestLimits(
-                $this->authorization,
+                $this->identity,
                 readTimeout: 30,
             ))->readTimeout(),
         );

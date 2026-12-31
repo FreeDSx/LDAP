@@ -13,8 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Proxy;
 
+use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
@@ -29,7 +30,7 @@ use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 final readonly class ProxyBindResetMiddleware implements MiddlewareInterface
 {
     public function __construct(
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private ProxyUpstreamSession $session,
     ) {}
 
@@ -43,7 +44,7 @@ final readonly class ProxyBindResetMiddleware implements MiddlewareInterface
         // A bind refused before it reached the pipeline leaves the session anonymous while the upstream stays bound.
         $this->resetWithoutBind();
 
-        if (!$this->authorization->isAuthenticationRequest($context->message->getRequest())) {
+        if (!$context->message->getRequest() instanceof BindRequest) {
             return $next->handle($context);
         }
 
@@ -58,7 +59,7 @@ final readonly class ProxyBindResetMiddleware implements MiddlewareInterface
     private function resetWithoutBind(): void
     {
         // The token's kind decides, as a session counts as authenticated whenever authentication is not required.
-        if ($this->authorization->getToken() instanceof AuthenticatedTokenInterface) {
+        if ($this->identity->getToken() instanceof AuthenticatedTokenInterface) {
             return;
         }
 

@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -32,7 +32,6 @@ use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
@@ -54,12 +53,12 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
 
     private RecordingMiddlewareHandler $next;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     protected function setUp(): void
     {
         $this->next = new RecordingMiddlewareHandler(new CallLog());
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
     }
 
     /**
@@ -150,7 +149,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
 
     public function test_a_refused_node_bind_leaves_the_session_anonymous(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
 
         try {
             $this->subject(
@@ -171,7 +170,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
         } catch (OperationException) {
             self::assertInstanceOf(
                 AnonToken::class,
-                $this->authorization->getToken(),
+                $this->identity->getToken(),
             );
         }
     }
@@ -318,7 +317,7 @@ final class ReplicationConfidentialityMiddlewareTest extends TestCase
                 ),
                 new NodeBindMechanismRecorder($this->createStub(WriteHandlerInterface::class)),
             ),
-            $this->authorization,
+            $this->identity,
         );
     }
 }
