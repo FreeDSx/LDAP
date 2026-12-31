@@ -331,7 +331,7 @@ final readonly class LinkedLeafWitness
         if (
             $usesTypeEquality
             && $assertedAttribute !== null
-            && $this->equalityRuleOid($assertedAttribute) !== $linkRule
+            && $this->schema->getEqualityRuleOid(Attribute::normalizeName($assertedAttribute)) !== $linkRule
         ) {
             return true;
         }
@@ -369,15 +369,6 @@ final readonly class LinkedLeafWitness
         return $this->schema->getMatchingRule($rule)?->oid === $this->linkEqualityRuleOid($name)
             ? $filter->getValue()
             : null;
-    }
-
-    private function equalityRuleOid(string $attribute): ?string
-    {
-        $equality = $this->schema->getEqualityRuleOid(Attribute::normalizeName($attribute));
-
-        return $equality === null
-            ? null
-            : ($this->schema->getMatchingRule($equality)->oid ?? $equality);
     }
 
     private function linkEqualityRuleOid(string $name): string

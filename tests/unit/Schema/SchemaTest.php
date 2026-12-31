@@ -581,6 +581,39 @@ final class SchemaTest extends TestCase
         );
     }
 
+    public function test_the_oid_of_a_rule_is_given_when_the_type_names_it(): void
+    {
+        $rules = [
+            MatchingRuleOid::OID_CASE_IGNORE_MATCH => MatchingRuleOid::NAME_CASE_IGNORE_MATCH,
+            MatchingRuleOid::OID_CASE_IGNORE_ORDERING_MATCH => MatchingRuleOid::NAME_CASE_IGNORE_ORDERING_MATCH,
+            MatchingRuleOid::OID_CASE_IGNORE_SUBSTRINGS_MATCH => MatchingRuleOid::NAME_CASE_IGNORE_SUBSTRINGS_MATCH,
+        ];
+        foreach ($rules as $oid => $name) {
+            $this->subject->addMatchingRule(new MatchingRule(
+                oid: $oid,
+                names: [$name],
+                syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+                comparator: new CaseIgnoreComparator(),
+            ));
+        }
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.2.3.18',
+            names: ['namedRules'],
+            equalityOid: MatchingRuleOid::NAME_CASE_IGNORE_MATCH,
+            orderingOid: 'CASEIGNOREORDERINGMATCH',
+            substringOid: MatchingRuleOid::NAME_CASE_IGNORE_SUBSTRINGS_MATCH,
+        ));
+
+        self::assertSame(
+            array_keys($rules),
+            [
+                $this->subject->getEqualityRuleOid('namedRules'),
+                $this->subject->getOrderingRuleOid('namedRules'),
+                $this->subject->getSubstringRuleOid('namedRules'),
+            ],
+        );
+    }
+
     public function test_syntax_oid_is_taken_from_the_supertype_when_the_type_declares_none(): void
     {
         $this->seedSupertypeChain();
