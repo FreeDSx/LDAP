@@ -39,7 +39,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchHandler;
 use FreeDSx\Ldap\Schema\Schema;
@@ -63,7 +63,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\OperationSignalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\SearchReadOptions;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Operation\OperationOutcome;
 use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Ldap\Server\Operation\SearchOperationResult;
@@ -1488,11 +1487,11 @@ final class ServerSearchHandlerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
                 new OutOfSequenceResponder(
                     $this->mockQueue,
-                    new ServerAuthorization(new AuthSettings()),
+                    new SessionIdentity(),
                 ),
             ),
         ))->write(

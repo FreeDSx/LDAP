@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\RequestRefusedException;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
@@ -34,7 +35,7 @@ final readonly class DecodeFailureResponder
 {
     public function __construct(
         private ServerQueue $queue,
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private EventLogger $eventLogger = new EventLogger(null),
         private ResponseFactory $responseFactory = new ResponseFactory(),
     ) {}
@@ -63,7 +64,7 @@ final readonly class DecodeFailureResponder
 
         // RFC 4513 §4 moves a session to anonymous on receipt of a bind, and one that fails leaves it there.
         if ($response->getResponse() instanceof BindResponse) {
-            $this->authorization->setToken(new AnonToken());
+            $this->identity->setToken(new AnonToken());
         }
 
         $this->record($e);

@@ -14,9 +14,8 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
@@ -45,11 +44,11 @@ final class ProxyRequestPipelineTest extends TestCase
                 new SignalPoller(
                     new DecodeFailureResponder(
                         $queue,
-                        new ServerAuthorization(new AuthSettings()),
+                        new SessionIdentity(),
                     ),
                     new OutOfSequenceResponder(
                         $queue,
-                        new ServerAuthorization(new AuthSettings()),
+                        new SessionIdentity(),
                     ),
                 ),
             ),

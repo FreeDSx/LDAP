@@ -26,9 +26,8 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\RequestDispatcher;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -53,13 +52,13 @@ final class RequestDispatcherTest extends TestCase
      */
     private array $sent = [];
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private RecordingLogger $recordingLogger;
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->recordingLogger = new RecordingLogger();
         $this->mockQueue = $this->createMock(ServerQueue::class);
         $this->mockQueue
@@ -199,7 +198,7 @@ final class RequestDispatcherTest extends TestCase
 
     public function test_a_failure_of_the_server_is_logged_against_who_is_bound(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=alice,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=alice,dc=bar'));
 
         $this->dispatcherWith(new ThrowingMiddlewareHandler(new StorageIoException('Gone away.')))
             ->dispatch($this->modifyDnMessage());
@@ -221,7 +220,7 @@ final class RequestDispatcherTest extends TestCase
         return new RequestDispatcher(
             $this->mockQueue,
             $pipeline,
-            $this->authorization,
+            $this->identity,
             new OperationAuditor(new EventLogger(
                 $this->recordingLogger,
                 EventLogPolicy::all(),

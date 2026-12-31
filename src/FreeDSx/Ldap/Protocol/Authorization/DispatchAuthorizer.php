@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordResetGate;
 use FreeDSx\Ldap\Server\Token\AuthenticatedTokenInterface;
 use FreeDSx\Ldap\Server\Token\TokenInterface;
@@ -30,6 +31,7 @@ final readonly class DispatchAuthorizer
 {
     public function __construct(
         private ServerAuthorization $authorizer,
+        private SessionIdentity $identity,
         private PasswordResetGate $passwordResetGate = new PasswordResetGate(),
         private ?ProxiedAuthorizationResolver $proxiedAuthorizationResolver = null,
     ) {}
@@ -45,7 +47,7 @@ final readonly class DispatchAuthorizer
             return DispatchAuthorization::authenticationRequired();
         }
 
-        $token = $this->authorizer->getToken();
+        $token = $this->identity->getToken();
 
         if ($this->mustChangePasswordFirst($request, $token)) {
             return DispatchAuthorization::passwordChangeRequired();

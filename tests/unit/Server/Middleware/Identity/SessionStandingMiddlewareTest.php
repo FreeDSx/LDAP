@@ -22,9 +22,8 @@ use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -57,7 +56,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     private const RENAMED_DN = 'cn=renamed,dc=foo,dc=bar';
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private SessionStandingInterface&MockObject $standings;
 
@@ -71,13 +70,13 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->standings = $this->createMock(SessionStandingInterface::class);
         $this->logger = new RecordingLogger();
         $this->next = new RecordingMiddlewareHandler(new CallLog());
         $this->clock = FrozenClock::fromString('2026-05-20T12:00:00Z');
         $this->subject = new SessionStandingMiddleware(
-            $this->authorization,
+            $this->identity,
             $this->standings,
             new EventLogger(
                 $this->logger,
@@ -89,7 +88,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     public function test_a_search_soon_after_a_check_is_not_checked_again(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standings
             ->expects(self::once())
             ->method('standingOf')
@@ -106,7 +105,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     public function test_a_search_once_the_recheck_period_passes_is_checked_again(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standings
             ->expects(self::exactly(2))
             ->method('standingOf')
@@ -119,7 +118,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     public function test_a_write_is_checked_however_recently_the_session_was(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standings
             ->expects(self::exactly(2))
             ->method('standingOf')
@@ -142,15 +141,15 @@ final class SessionStandingMiddlewareTest extends TestCase
             ->method('standingOf')
             ->willReturn(SessionStanding::current());
 
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->process(Operations::search(Filters::present('objectClass')));
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->process(Operations::search(Filters::present('objectClass')));
     }
 
     public function test_a_session_whose_account_stands_runs_the_request(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standing(SessionStanding::current());
 
         $this->process(Operations::whoami());
@@ -160,7 +159,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     public function test_a_session_whose_account_can_no_longer_be_used_is_ended_before_the_request_runs(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standing(SessionStanding::ended(SessionEndedReason::Disabled));
 
         try {
@@ -179,12 +178,12 @@ final class SessionStandingMiddlewareTest extends TestCase
     {
         $token = BindToken::fromDn(self::USER_DN);
         $token->pinToEntry(new EntryPin('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'));
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
         $this->standing(SessionStanding::moved(new Dn(self::RENAMED_DN)));
 
         $this->process(Operations::whoami());
 
-        $moved = $this->authorization->getToken();
+        $moved = $this->identity->getToken();
         self::assertInstanceOf(
             BindToken::class,
             $moved,
@@ -205,7 +204,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     public function test_a_bind_ties_the_identity_it_decided_to_its_entry(): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::RENAMED_DN));
+        $this->identity->setToken(BindToken::fromDn(self::RENAMED_DN));
         $decided = BindToken::fromDn(self::USER_DN);
         $this->standings
             ->expects(self::never())
@@ -233,7 +232,7 @@ final class SessionStandingMiddlewareTest extends TestCase
     #[DataProvider('unansweredProvider')]
     public function test_a_request_with_no_response_passes_without_a_check(RequestInterface $request): void
     {
-        $this->authorization->setToken(BindToken::fromDn(self::USER_DN));
+        $this->identity->setToken(BindToken::fromDn(self::USER_DN));
         $this->standings
             ->expects(self::never())
             ->method('standingOf');
@@ -255,7 +254,7 @@ final class SessionStandingMiddlewareTest extends TestCase
     #[DataProvider('uncheckedTokenProvider')]
     public function test_a_session_with_no_bound_account_of_its_own_passes_without_a_check(TokenInterface $token): void
     {
-        $this->authorization->setToken($token);
+        $this->identity->setToken($token);
         $this->standings
             ->expects(self::never())
             ->method('standingOf');
@@ -283,7 +282,7 @@ final class SessionStandingMiddlewareTest extends TestCase
 
     private function bindDeciding(BindToken $decided): void
     {
-        $authorization = $this->authorization;
+        $identity = $this->identity;
 
         $this->subject->process(
             new ServerRequestContext(new LdapMessageRequest(
@@ -294,17 +293,17 @@ final class SessionStandingMiddlewareTest extends TestCase
                 ),
             )),
             new class (
-                $authorization,
+                $identity,
                 $decided,
             ) implements MiddlewareHandlerInterface {
                 public function __construct(
-                    private readonly ServerAuthorization $authorization,
+                    private readonly SessionIdentity $identity,
                     private readonly BindToken $decided,
                 ) {}
 
                 public function handle(ServerRequestContext $context): ResponseStream
                 {
-                    $this->authorization->setToken($this->decided);
+                    $this->identity->setToken($this->decided);
 
                     return ResponseStream::resolved(OperationOutcomeResult::succeeded());
                 }

@@ -14,8 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use PHPUnit\Framework\TestCase;
@@ -24,15 +23,15 @@ final class IdentityShareTest extends TestCase
 {
     private const LIMIT = 25_000;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private IdentityShare $subject;
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->subject = new IdentityShare(
-            $this->authorization,
+            $this->identity,
             self::LIMIT,
         );
     }
@@ -47,7 +46,7 @@ final class IdentityShareTest extends TestCase
 
     public function test_an_unauthenticated_session_shares_the_anonymous_share(): void
     {
-        $this->authorization->setToken(new AnonToken('cn=someone,dc=foo,dc=bar'));
+        $this->identity->setToken(new AnonToken('cn=someone,dc=foo,dc=bar'));
 
         self::assertSame(
             '',
@@ -57,9 +56,9 @@ final class IdentityShareTest extends TestCase
 
     public function test_a_bound_identity_has_one_share_however_its_dn_is_spelled(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('CN=User, DC=Foo,DC=Bar'));
+        $this->identity->setToken(BindToken::fromDn('CN=User, DC=Foo,DC=Bar'));
         $spelled = $this->subject->current()->key;
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
 
         self::assertSame(
             ['dn:cn=user,dc=foo,dc=bar', 'dn:cn=user,dc=foo,dc=bar'],
@@ -69,7 +68,7 @@ final class IdentityShareTest extends TestCase
 
     public function test_a_bind_name_that_is_not_a_dn_has_one_share_whatever_its_case(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('User@Foo.Bar'));
+        $this->identity->setToken(BindToken::fromDn('User@Foo.Bar'));
 
         self::assertSame(
             'dn:user@foo.bar',
@@ -79,7 +78,7 @@ final class IdentityShareTest extends TestCase
 
     public function test_a_username_identity_is_keyed_by_its_username(): void
     {
-        $this->authorization->setToken(BindToken::fromUsername('FOO\user'));
+        $this->identity->setToken(BindToken::fromUsername('FOO\user'));
 
         self::assertSame(
             'u:FOO\user',
@@ -89,9 +88,9 @@ final class IdentityShareTest extends TestCase
 
     public function test_the_share_follows_a_rebind(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $first = $this->subject->current()->key;
-        $this->authorization->setToken(BindToken::fromDn('cn=other,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=other,dc=foo,dc=bar'));
 
         self::assertSame(
             ['dn:cn=user,dc=foo,dc=bar', 'dn:cn=other,dc=foo,dc=bar'],

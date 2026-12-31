@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Bind\VersionValidatorTrait;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareInterface;
@@ -29,7 +30,7 @@ use FreeDSx\Ldap\Server\Operation\OperationOutcomeResult;
 use FreeDSx\Ldap\Server\Token\AnonToken;
 
 /**
- * Routes bind requests to the authenticator and stores the resulting token on the connection's authorization state.
+ * Routes bind requests to the authenticator and stores the resulting token as the connection's identity.
  *
  * @internal
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
@@ -40,6 +41,7 @@ final readonly class BindMiddleware implements MiddlewareInterface
 
     public function __construct(
         private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private Authenticator $authenticator,
         private CriticalControlValidator $criticalControls,
     ) {}
@@ -58,7 +60,7 @@ final readonly class BindMiddleware implements MiddlewareInterface
         }
 
         // RFC 4511 §4.2.1: a bind discards any prior authentication; a failed bind leaves the session anonymous.
-        $this->authorization->setToken(new AnonToken());
+        $this->identity->setToken(new AnonToken());
         // RFC 4511 §4.2: the version belongs to the message layer, so it is settled before anything the bind asks for.
         self::validateVersion($request);
         // Checked here because the authenticator writes the response itself.
@@ -68,7 +70,7 @@ final readonly class BindMiddleware implements MiddlewareInterface
         if (!$this->authorization->isAuthenticationTypeSupported($request)) {
             throw $this->unsupportedBind($request);
         }
-        $this->authorization->setToken($this->authenticator->bind($context->message));
+        $this->identity->setToken($this->authenticator->bind($context->message));
 
         return ResponseStream::resolved(OperationOutcomeResult::succeeded());
     }

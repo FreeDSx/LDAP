@@ -26,9 +26,8 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\BudgetShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -47,7 +46,7 @@ final class HeldRequestsTest extends TestCase
 
     private RequestBudget $budget;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private IdentityShare $share;
 
@@ -62,9 +61,9 @@ final class HeldRequestsTest extends TestCase
             new CallbackSleeper(),
             $this->resources,
         );
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->share = new IdentityShare(
-            $this->authorization,
+            $this->identity,
             self::LIMIT,
         );
         $this->subject = new HeldRequests(
@@ -76,7 +75,7 @@ final class HeldRequestsTest extends TestCase
             $this->budget,
             self::LIMIT,
             new IdentityShare(
-                $this->authorization,
+                $this->identity,
                 self::SHARE_LIMIT,
             ),
         );
@@ -283,7 +282,7 @@ final class HeldRequestsTest extends TestCase
             $this->budget,
             1_000,
             new IdentityShare(
-                $this->authorization,
+                $this->identity,
                 1_000,
             ),
         );
@@ -717,7 +716,7 @@ final class HeldRequestsTest extends TestCase
             25_000,
             null,
         );
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $heldBeforeArriving = $this->budget->heldBy($anonymous);
 
         $this->subject->arrived();

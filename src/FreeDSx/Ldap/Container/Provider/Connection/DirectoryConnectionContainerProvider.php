@@ -49,6 +49,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseInterceptor;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
@@ -218,7 +219,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             ): ReplicationConfidentialityMiddleware => new ReplicationConfidentialityMiddleware(
                 $container->get(ReplicationConfidentiality::class),
                 $container->get(NodeElevation::class),
-                $container->get(ServerAuthorization::class),
+                $container->get(SessionIdentity::class),
             ),
             TokenRevocationInterface::class => $this->makeTokenRevocation(...),
             ConfigIdentityAuthenticator::class => $this->makeConfigIdentityAuthenticator(...),
@@ -529,7 +530,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeSessionStandingMiddleware(Container $container): SessionStandingMiddleware
     {
         return new SessionStandingMiddleware(
-            $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             $container->get(SessionStandingInterface::class),
             $container->get(EventLogger::class),
             $container->get(ClockInterface::class),
@@ -539,7 +540,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     private function makeNodeSessionMiddleware(Container $container): NodeSessionMiddleware
     {
         return new NodeSessionMiddleware(
-            $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             $container->get(TokenRevocationInterface::class),
         );
     }
@@ -695,6 +696,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     {
         return new DispatchAuthorizer(
             $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             new PasswordResetGate(),
             new ProxiedAuthorizationResolver($container->get(AuthzIdResolver::class)),
         );

@@ -33,15 +33,14 @@ use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
 use FreeDSx\Ldap\Protocol\RequestDispatcher;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
 use FreeDSx\Ldap\Protocol\Session\SessionEnding;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -900,7 +899,7 @@ final class ServerProtocolHandlerTest extends TestCase
             new RequestDispatcher(
                 $this->mockQueue,
                 $pipeline,
-                new ServerAuthorization(new AuthSettings()),
+                new SessionIdentity(),
                 new OperationAuditor($eventLogger),
                 new ConnectionContext(),
             ),
@@ -917,7 +916,7 @@ final class ServerProtocolHandlerTest extends TestCase
             ),
             new DecodeFailureResponder(
                 $this->mockQueue,
-                new ServerAuthorization(new AuthSettings()),
+                new SessionIdentity(),
                 $eventLogger,
             ),
             teardown: $teardown,

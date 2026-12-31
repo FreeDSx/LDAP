@@ -41,7 +41,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\CredentialPolicyGateInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
@@ -666,7 +666,7 @@ final class SaslBindTest extends TestCase
             $this->mockQueue,
             new DecodeFailureResponder(
                 $this->mockQueue,
-                $this->fromConnectionScope(ServerAuthorization::class),
+                $this->fromConnectionScope(SessionIdentity::class),
             ),
             new ResponseFactory(),
             new MechanismOptionsBuilderFactory(

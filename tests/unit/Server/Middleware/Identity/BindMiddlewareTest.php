@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Middleware\Identity\BindMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
@@ -39,7 +40,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\RecordingMiddlewareHandler;
 
 final class BindMiddlewareTest extends TestCase
 {
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     private Authenticator&MockObject $authenticator;
 
@@ -47,7 +48,7 @@ final class BindMiddlewareTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
         $this->authenticator = $this->createMock(Authenticator::class);
         $this->next = new RecordingMiddlewareHandler(new CallLog());
     }
@@ -88,7 +89,7 @@ final class BindMiddlewareTest extends TestCase
             $this->subject()->process($context, $this->next);
             self::assertInstanceOf(
                 BindToken::class,
-                $this->authorization->getToken(),
+                $this->identity->getToken(),
             );
 
             return;
@@ -106,7 +107,7 @@ final class BindMiddlewareTest extends TestCase
 
         self::assertInstanceOf(
             AnonToken::class,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
             'The prior identity is dropped even when the control refuses the bind (RFC 4511 §4.2.1).',
         );
     }
@@ -179,7 +180,7 @@ final class BindMiddlewareTest extends TestCase
 
         self::assertSame(
             $token,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
         );
         self::assertNull(
             $this->next->received,
@@ -239,14 +240,12 @@ final class BindMiddlewareTest extends TestCase
 
     public function test_an_anonymous_bind_is_authenticated_when_anonymous_access_is_on(): void
     {
-        $this->authorization = new ServerAuthorization(new AuthSettings(allowAnonymous: true));
-
         $this->authenticator
             ->expects(self::once())
             ->method('bind')
             ->willReturn(new AnonToken());
 
-        $result = $this->subject()->process(
+        $result = $this->subject(new AuthSettings(allowAnonymous: true))->process(
             new ServerRequestContext(new LdapMessageRequest(
                 1,
                 new AnonBindRequest(),
@@ -354,7 +353,7 @@ final class BindMiddlewareTest extends TestCase
 
     public function test_a_failed_rebind_resets_an_authenticated_session_to_anonymous(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=admin,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=admin,dc=foo,dc=bar'));
         $this->authenticator
             ->method('bind')
             ->willThrowException(new OperationException(
@@ -376,15 +375,19 @@ final class BindMiddlewareTest extends TestCase
 
         self::assertInstanceOf(
             AnonToken::class,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
             'A failed re-bind must drop the prior identity (RFC 4511 §4.2.1).',
         );
     }
 
-    private function subject(): BindMiddleware
+    private function subject(AuthSettings $settings = new AuthSettings()): BindMiddleware
     {
         return new BindMiddleware(
-            $this->authorization,
+            new ServerAuthorization(
+                $settings,
+                $this->identity,
+            ),
+            $this->identity,
             $this->authenticator,
             new CriticalControlValidator(),
         );

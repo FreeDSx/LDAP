@@ -43,7 +43,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\QueueWriterConfig;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSyncHandler;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -1480,11 +1480,11 @@ final class ServerSyncHandlerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->queue,
-                    $this->fromConnectionScope(ServerAuthorization::class),
+                    $this->fromConnectionScope(SessionIdentity::class),
                 ),
                 new OutOfSequenceResponder(
                     $this->queue,
-                    $this->fromConnectionScope(ServerAuthorization::class),
+                    $this->fromConnectionScope(SessionIdentity::class),
                 ),
             ),
         ))->write(

@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\Request\AddRequest;
+use FreeDSx\Ldap\Operation\Request\BindRequest;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\Request\ModifyRequest;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
@@ -26,7 +27,7 @@ use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\NodeElevation;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
@@ -50,7 +51,7 @@ readonly class ReplicationConfidentialityMiddleware implements MiddlewareInterfa
     public function __construct(
         private ReplicationConfidentiality $confidentiality,
         private NodeElevation $nodes,
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
     ) {}
 
     /**
@@ -76,11 +77,11 @@ readonly class ReplicationConfidentialityMiddleware implements MiddlewareInterfa
      */
     private function forgetIdentityOnBind(RequestInterface $request): void
     {
-        if (!$this->authorization->isAuthenticationRequest($request)) {
+        if (!$request instanceof BindRequest) {
             return;
         }
 
-        $this->authorization->setToken(new AnonToken());
+        $this->identity->setToken(new AnonToken());
     }
 
     private function needsConfidentiality(LdapMessageRequest $message): bool

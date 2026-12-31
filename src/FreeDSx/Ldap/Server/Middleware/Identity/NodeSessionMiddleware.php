@@ -20,7 +20,7 @@ use FreeDSx\Ldap\Operation\Request\AbandonRequest;
 use FreeDSx\Ldap\Operation\Request\UnbindRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Logging\SessionEndedReason;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\MiddlewareHandlerInterface;
@@ -53,7 +53,7 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
     ];
 
     public function __construct(
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private TokenRevocationInterface $revocation,
     ) {}
 
@@ -65,7 +65,7 @@ readonly class NodeSessionMiddleware implements MiddlewareInterface
         ServerRequestContext $context,
         MiddlewareHandlerInterface $next,
     ): ResponseStream {
-        $token = $this->authorization->getToken();
+        $token = $this->identity->getToken();
         $request = $context->message->getRequest();
 
         // Neither has a response that a refusal could be delivered in.

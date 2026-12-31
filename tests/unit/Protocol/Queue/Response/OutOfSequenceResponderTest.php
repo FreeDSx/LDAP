@@ -35,8 +35,7 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\Response\OutOfSequenceResponder;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
@@ -56,7 +55,7 @@ final class OutOfSequenceResponderTest extends TestCase
 
     private OutOfSequenceResponder $subject;
 
-    private ServerAuthorization $authorization;
+    private SessionIdentity $identity;
 
     /**
      * @var list<LdapMessageRequest|MessageDecodeException>
@@ -130,11 +129,11 @@ final class OutOfSequenceResponderTest extends TestCase
             $this->logger,
             EventLogPolicy::all(),
         );
-        $this->authorization = new ServerAuthorization(new AuthSettings());
+        $this->identity = new SessionIdentity();
 
         $this->subject = new OutOfSequenceResponder(
             $this->queue,
-            $this->authorization,
+            $this->identity,
             $eventLogger,
             new OperationAuditor($eventLogger),
         );
@@ -806,7 +805,7 @@ final class OutOfSequenceResponderTest extends TestCase
 
     public function test_a_cancel_refused_for_a_critical_control_is_recorded_with_the_identity_of_the_session(): void
     {
-        $this->authorization->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
+        $this->identity->setToken(BindToken::fromDn('cn=user,dc=foo,dc=bar'));
         $this->waiting = [
             new LdapMessageRequest(
                 3,

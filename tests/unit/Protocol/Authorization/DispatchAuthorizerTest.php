@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Protocol\Authorization\ProxiedAuthorizationResolver;
 use FreeDSx\Ldap\Protocol\Authorization\ProxyGrant;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\CredentialPolicy\NoCredentialPolicyGate;
 use FreeDSx\Ldap\Server\Backend\Auth\Elevation\ManagerElevation;
@@ -50,6 +51,8 @@ final class DispatchAuthorizerTest extends TestCase
 
     private ServerAuthorization&MockObject $authorizer;
 
+    private SessionIdentity $identity;
+
     private ReadBackendInterface&MockObject $backend;
 
     private AccessControlInterface&MockObject $accessControl;
@@ -59,6 +62,7 @@ final class DispatchAuthorizerTest extends TestCase
     protected function setUp(): void
     {
         $this->authorizer = $this->createMock(ServerAuthorization::class);
+        $this->identity = new SessionIdentity();
         $this->backend = $this->createMock(ReadBackendInterface::class);
         $this->accessControl = $this->createMock(AccessControlInterface::class);
         $this->accessControl
@@ -66,6 +70,7 @@ final class DispatchAuthorizerTest extends TestCase
             ->willReturn(true);
         $this->subject = new DispatchAuthorizer(
             $this->authorizer,
+            $this->identity,
             new PasswordResetGate(),
             new ProxiedAuthorizationResolver(
                 new AuthzIdResolver(
@@ -105,9 +110,7 @@ final class DispatchAuthorizerTest extends TestCase
         $this->authorizer
             ->method('isAuthenticated')
             ->willReturn(true);
-        $this->authorizer
-            ->method('getToken')
-            ->willReturn($token);
+        $this->identity->setToken($token);
 
         $authorization = $this->subject->authorize($this->message());
 
@@ -121,9 +124,7 @@ final class DispatchAuthorizerTest extends TestCase
         $this->authorizer
             ->method('isAuthenticated')
             ->willReturn(true);
-        $this->authorizer
-            ->method('getToken')
-            ->willReturn($token);
+        $this->identity->setToken($token);
 
         $authorization = $this->subject->authorize(new LdapMessageRequest(
             1,
@@ -143,9 +144,7 @@ final class DispatchAuthorizerTest extends TestCase
         $this->authorizer
             ->method('isAuthenticated')
             ->willReturn(true);
-        $this->authorizer
-            ->method('getToken')
-            ->willReturn($token);
+        $this->identity->setToken($token);
 
         $authorization = $this->subject->authorize($this->message());
 
@@ -160,9 +159,7 @@ final class DispatchAuthorizerTest extends TestCase
         $this->authorizer
             ->method('isAuthenticated')
             ->willReturn(true);
-        $this->authorizer
-            ->method('getToken')
-            ->willReturn($this->boundToken());
+        $this->identity->setToken($this->boundToken());
         $this->backend
             ->method('get')
             ->willReturn(new Entry(self::PROXIED_DN));
@@ -187,9 +184,7 @@ final class DispatchAuthorizerTest extends TestCase
         $this->authorizer
             ->method('isAuthenticated')
             ->willReturn(true);
-        $this->authorizer
-            ->method('getToken')
-            ->willReturn($this->boundToken());
+        $this->identity->setToken($this->boundToken());
         $this->backend
             ->method('get')
             ->willReturn(new Entry(self::PROXIED_DN));

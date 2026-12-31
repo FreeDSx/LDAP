@@ -26,7 +26,7 @@ use FreeDSx\Ldap\Protocol\Factory\ResponseFactory;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -52,7 +52,7 @@ final readonly class OutOfSequenceResponder
 
     public function __construct(
         private ServerQueue $queue,
-        private ServerAuthorization $authorization,
+        private SessionIdentity $identity,
         private EventLogger $eventLogger = new EventLogger(null),
         private OperationAuditor $auditor = new OperationAuditor(new EventLogger(null)),
         private ResponseFactory $responseFactory = new ResponseFactory(),
@@ -379,7 +379,7 @@ final readonly class OutOfSequenceResponder
         $this->auditor->recordFailure(
             $signal,
             $refusal,
-            $this->authorization->getToken(),
+            $this->identity->getToken(),
         );
         $this->queue->sendMessage($this->responseFactory->getStandardResponse(
             $signal,

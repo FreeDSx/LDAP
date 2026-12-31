@@ -36,7 +36,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldResponses;
 use FreeDSx\Ldap\Protocol\Queue\Budget\IdentityShare;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Protocol\Queue\ConnectionControl;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerCompareHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Write\ServerDispatchHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerPagingHandler;
@@ -53,7 +53,6 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerWhoAmIHandler;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteHandlerInterface;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationConfidentiality;
-use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountChangeReporter;
@@ -365,7 +364,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     {
         $budget = new RequestBudget();
         $share = new IdentityShare(
-            new ServerAuthorization(new AuthSettings()),
+            new SessionIdentity(),
             0,
         );
 

@@ -38,7 +38,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseStream;
 use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\Response\SignalPoller;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
-use FreeDSx\Ldap\Protocol\ServerAuthorization;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -1050,11 +1050,11 @@ final class SyncPersistStreamerTest extends TestCase
             new SignalPoller(
                 new DecodeFailureResponder(
                     $this->queue,
-                    $this->fromConnectionScope(ServerAuthorization::class),
+                    $this->fromConnectionScope(SessionIdentity::class),
                 ),
                 new OutOfSequenceResponder(
                     $this->queue,
-                    $this->fromConnectionScope(ServerAuthorization::class),
+                    $this->fromConnectionScope(SessionIdentity::class),
                 ),
             ),
         ))->write(

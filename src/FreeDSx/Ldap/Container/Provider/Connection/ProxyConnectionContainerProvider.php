@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Protocol\Queue\Response\ResponseWriter;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\ServerAuthorization;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerStartTlsHandler;
+use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
 use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -65,6 +66,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
             Authenticator::class => $this->makeAuthenticator(...),
             DispatchAuthorizer::class => static fn(Container $container): DispatchAuthorizer => new DispatchAuthorizer(
                 $container->get(ServerAuthorization::class),
+                $container->get(SessionIdentity::class),
             ),
             ProxyBindResetMiddleware::class => $this->makeBindResetMiddleware(...),
             AuthorizationResolutionMiddleware::class => static fn(Container $container): AuthorizationResolutionMiddleware => new AuthorizationResolutionMiddleware(
@@ -133,7 +135,7 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
     private function makeBindResetMiddleware(Container $container): ProxyBindResetMiddleware
     {
         return new ProxyBindResetMiddleware(
-            $container->get(ServerAuthorization::class),
+            $container->get(SessionIdentity::class),
             $container->get(ProxyUpstreamSession::class),
         );
     }
