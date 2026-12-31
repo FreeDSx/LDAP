@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use DateTimeImmutable;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -27,6 +30,14 @@ readonly class NoDirectorySettings implements DirectorySettingsInterface
     public function servedOver(ServerOptions $options): ServedSettings
     {
         return ServedSettings::ofOptions($options);
+    }
+
+    public function servedSchema(): ResolvedSchema
+    {
+        return new ResolvedSchema(
+            new Schema(),
+            new DateTimeImmutable(),
+        );
     }
 
     public function ownsAny(): bool

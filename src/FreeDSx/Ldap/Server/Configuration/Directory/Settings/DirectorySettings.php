@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -33,6 +35,7 @@ readonly class DirectorySettings implements DirectorySettingsInterface
         private ConfigSections $sections,
         private StoredAccessRules $accessRules,
         private StoredLimitRules $limitRules,
+        private ServedSchemas $schemas,
     ) {}
 
     public function servedOver(ServerOptions $options): ServedSettings
@@ -57,6 +60,11 @@ readonly class DirectorySettings implements DirectorySettingsInterface
             searchLimits: $served->searchLimits->withRules(...$this->limitRules->read()),
             access: $served->access->withRules(...$accessRules->rules),
         );
+    }
+
+    public function servedSchema(): ResolvedSchema
+    {
+        return $this->schemas->read();
     }
 
     public function ownsAny(): bool

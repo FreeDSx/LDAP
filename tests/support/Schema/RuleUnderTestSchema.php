@@ -13,11 +13,12 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Schema;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\MatchingRule;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
-use FreeDSx\Ldap\ServerOptions;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 /**
@@ -38,39 +39,42 @@ final class RuleUnderTestSchema
      */
     private const ARC = '1.3.6.1.4.1.32473.1';
 
-    public static function options(MatchingRuleComparatorInterface $comparator): ServerOptions
+    public static function resolved(MatchingRuleComparatorInterface $comparator): ResolvedSchema
     {
-        return TestServerOptions::unvalidated(
-            FixedSchemaSource::withMatchingRules(
-                [
-                    new MatchingRule(
-                        self::ARC . '.1',
-                        [self::EQUALITY],
-                        SyntaxOid::OID_DIRECTORY_STRING,
-                        $comparator,
-                    ),
-                    new MatchingRule(
-                        self::ARC . '.2',
-                        [self::ORDERING],
-                        SyntaxOid::OID_DIRECTORY_STRING,
-                        $comparator,
-                    ),
-                    new MatchingRule(
-                        self::ARC . '.3',
-                        [self::SUBSTRINGS],
-                        SyntaxOid::OID_SUBSTRING_ASSERTION,
-                        $comparator,
-                    ),
-                ],
-                new AttributeType(
-                    self::ARC . '.4',
-                    [self::ATTRIBUTE],
-                    equalityOid: self::ARC . '.1',
-                    orderingOid: self::ARC . '.2',
-                    substringOid: self::ARC . '.3',
-                    syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        $source = FixedSchemaSource::withMatchingRules(
+            [
+                new MatchingRule(
+                    self::ARC . '.1',
+                    [self::EQUALITY],
+                    SyntaxOid::OID_DIRECTORY_STRING,
+                    $comparator,
                 ),
+                new MatchingRule(
+                    self::ARC . '.2',
+                    [self::ORDERING],
+                    SyntaxOid::OID_DIRECTORY_STRING,
+                    $comparator,
+                ),
+                new MatchingRule(
+                    self::ARC . '.3',
+                    [self::SUBSTRINGS],
+                    SyntaxOid::OID_SUBSTRING_ASSERTION,
+                    $comparator,
+                ),
+            ],
+            new AttributeType(
+                self::ARC . '.4',
+                [self::ATTRIBUTE],
+                equalityOid: self::ARC . '.1',
+                orderingOid: self::ARC . '.2',
+                substringOid: self::ARC . '.3',
+                syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
             ),
+        );
+
+        return new ResolvedSchema(
+            TestServerOptions::defaults()->getSchema()->merge($source->load()),
+            new DateTimeImmutable(),
         );
     }
 }

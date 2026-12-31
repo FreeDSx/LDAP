@@ -45,6 +45,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactor
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerVlvHandler;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -80,7 +81,6 @@ use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
 use FreeDSx\Ldap\Server\Vlv\VlvRefusedException;
 use FreeDSx\Ldap\Server\Vlv\VlvStorageReader;
 use FreeDSx\Ldap\Server\Vlv\VlvWindowReader;
-use FreeDSx\Ldap\ServerOptions;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -317,7 +317,7 @@ final class ServerVlvHandlerTest extends TestCase
         $comparator->expects(self::once())
             ->method('prepare')
             ->willReturnCallback($rule->prepare(...));
-        $this->subject = $this->makeHandler(options: RuleUnderTestSchema::options($comparator));
+        $this->subject = $this->makeHandler(resolved: RuleUnderTestSchema::resolved($comparator));
         $this->listing(array_map(
             static fn(string $value): Entry => Entry::create(
                 sprintf(
@@ -1495,8 +1495,11 @@ final class ServerVlvHandlerTest extends TestCase
         SearchLimits $limits = new SearchLimits(),
         array $withheld = [],
         ReadScopeInterface $scope = new UnrestrictedReadScope(),
-        ?ServerOptions $options = null,
+        ?ResolvedSchema $resolved = null,
     ): ServerVlvHandler {
+        $schemaOverride = $resolved === null
+            ? []
+            : [ResolvedSchema::class => $resolved];
         $accessControl = $this->createMock(AccessControlInterface::class);
         $accessControl
             ->method('readScope')
@@ -1551,21 +1554,21 @@ final class ServerVlvHandlerTest extends TestCase
                     $heldResponses,
                     $this->fromContainer(
                         SortKeyComparator::class,
-                        options: $options,
+                        $schemaOverride,
                     ),
                     $limits,
                 ),
                 $clock,
                 $limits,
             ),
-            schema: $options?->getSchema() ?? $this->schema,
+            schema: $resolved->schema ?? $this->schema,
             withheldSortKeys: $this->fromContainer(
                 WithheldSortKeyFilter::class,
                 [AccessControlInterface::class => $accessControl],
             ),
             valueTargets: $this->fromContainer(
                 ValueTargetValidator::class,
-                options: $options,
+                $schemaOverride,
             ),
             effectivePolicy: $this->fromContainer(
                 EffectivePolicyAttribute::class,

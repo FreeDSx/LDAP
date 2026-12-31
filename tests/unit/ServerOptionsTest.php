@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\Nis\AttributeTypeOid as NisAttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\PasswordConfig;
@@ -481,20 +480,10 @@ final class ServerOptionsTest extends TestCase
         );
     }
 
-    public function test_the_resolved_schema_is_reused_until_the_sources_change(): void
+    public function test_the_shipped_schema_is_read_once(): void
     {
-        $first = $this->subject->getSchema();
-
         self::assertSame(
-            $first,
             $this->subject->getSchema(),
-        );
-
-        $this->subject->getSchemaConfig()
-            ->addSource(SchemaResource::Core);
-
-        self::assertNotSame(
-            $first,
             $this->subject->getSchema(),
         );
     }

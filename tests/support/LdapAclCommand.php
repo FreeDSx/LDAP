@@ -10,7 +10,6 @@ use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Server\Config\DatabaseConfig;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
@@ -185,10 +184,11 @@ class LdapAclCommand extends Command
                 ['dc=foo,dc=bar'],
             ),
             networkConfig: $network,
-            schemaConfig: (new SchemaConfig())->addSource(
-                new LdifSchemaSource(self::SECRET_CODE_SCHEMA),
-            ),
             initialSettings: TestServerOptions::withoutPolicy()
+                ->addSchema(
+                    'secret code',
+                    new LdifSchemaSource(self::SECRET_CODE_SCHEMA),
+                )
                 ->setManagerPassword(self::MANAGER_PASSWORD_HASH)
                 ->setAccess(new AccessSettings(
                     administratorGroups: ['cn=admins,dc=foo,dc=bar'],

@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider\Directory;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\ContainerReloadFactory;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -38,8 +40,11 @@ use FreeDSx\Ldap\Schema\Validation\Check\ValueSizeCheck;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
+use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\AttributeTypesCheck;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\AttributeUsageCheck;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\DistinctDefinitionsCheck;
@@ -54,8 +59,14 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ServerMatchingRules
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\UnrestrictedBackLinkCheck;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\UnrestrictedParentCheck;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\WellFormedOIDsCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaAssembly;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSetChecks;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -68,12 +79,18 @@ final class SchemaContainerProvider implements ContainerProviderInterface
     public function factories(): array
     {
         return [
-            // A reloader may change these options in place after the schema is read.
-            ResolvedSchema::class => static fn(Container $c): ResolvedSchema => new ResolvedSchema(
-                $c->get(ServerOptions::class)->getSchema(),
-                $c->get(ServerOptions::class)->getSchemaConfig()->getChangedAt(),
-            ),
+            ResolvedSchema::class => $this->makeResolvedSchema(...),
             SchemaSetChecks::class => $this->makeSchemaSetChecks(...),
+            SchemaAssembly::class => static fn(Container $c): SchemaAssembly => new SchemaAssembly(
+                $c->get(ServerOptions::class)->getSchema(),
+                $c->get(SchemaSetChecks::class),
+            ),
+            InitialSchemas::class => $this->makeInitialSchemas(...),
+            StoredSchemas::class => static fn(Container $c): StoredSchemas => new StoredSchemas(
+                $c->get(ReadEntryInterface::class),
+                $c->get(ListEntryInterface::class),
+            ),
+            ServedSchemas::class => $this->makeServedSchemas(...),
             Schema::class => static fn(Container $c): Schema => $c->get(ResolvedSchema::class)->schema,
             AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
                 $c->get(Schema::class),
@@ -87,6 +104,25 @@ final class SchemaContainerProvider implements ContainerProviderInterface
             AttributeSyntaxResolver::class => $this->makeAttributeSyntaxResolver(...),
             EqualityComparatorResolver::class => $this->makeEqualityComparatorResolver(...),
         ];
+    }
+
+    /**
+     * In-memory storage is empty when the server starts and takes the configured sets.
+     */
+    private function makeResolvedSchema(Container $container): ResolvedSchema
+    {
+        $options = $container->get(ServerOptions::class);
+
+        if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
+            return $container->get(InitialSchemas::class)->resolved();
+        }
+        $schemas = $container->get(ServedSchemas::class);
+
+        return $container->get(StartupTaskRunnerInterface::class)->run(
+            $options->getReplicationConfig()->isConsumer()
+                ? $schemas->readOrShipped(...)
+                : $schemas->read(...),
+        );
     }
 
     private function makeSchemaSetChecks(): SchemaSetChecks
@@ -111,6 +147,55 @@ final class SchemaContainerProvider implements ContainerProviderInterface
                 new OwnParentCheck(),
             ],
         );
+    }
+
+    /**
+     * A replica only ever gets its sets from the provider.
+     */
+    private function makeInitialSchemas(Container $container): InitialSchemas
+    {
+        $options = $container->get(ServerOptions::class);
+
+        return new InitialSchemas(
+            $options->getReplicationConfig()->isConsumer()
+                ? []
+                : $options->getInitialSettings()->getSchemas(),
+            $container->get(SchemaAssembly::class),
+            $container->get(ClockInterface::class),
+        );
+    }
+
+    private function makeServedSchemas(Container $container): ServedSchemas
+    {
+        return new ServedSchemas(
+            $this->makeSchemaReader($container),
+            $container->get(InitialSchemas::class),
+            $container->get(SchemaAssembly::class),
+            $container->get(ClockInterface::class),
+        );
+    }
+
+    /**
+     * Reads PDO storage under the shipped schema because its own graph cannot be built before the schema is known.
+     */
+    private function makeSchemaReader(Container $container): StoredSchemas
+    {
+        $options = $container->get(ServerOptions::class);
+
+        if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
+            return $container->get(StoredSchemas::class);
+        }
+        $shipped = new ResolvedSchema(
+            $container->get(SchemaAssembly::class)->shipped,
+            $container->get(ClockInterface::class)->now(),
+        );
+
+        return $container->get(ContainerReloadFactory::class)
+            ->rebuild(
+                $options,
+                [ResolvedSchema::class => $shipped] + $container->get(OpenedStorage::class)->instances(),
+            )
+            ->get(StoredSchemas::class);
     }
 
     private function makeUndefinedAttributeTypes(Container $container): UndefinedAttributeTypes

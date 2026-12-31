@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterf
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
+use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
@@ -59,6 +60,7 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
             FollowedConfigurationInterface::class => static fn(): FollowedConfigurationInterface
                 => new NoFollowedConfiguration(),
             DirectorySettingsInterface::class => static fn(): DirectorySettingsInterface => new NoDirectorySettings(),
+            ReloadCoordinator::class => static fn(): ReloadCoordinator => new ReloadCoordinator(),
             DirectoryPreparationInterface::class => static fn(): DirectoryPreparationInterface
                 => new NoDirectoryPreparation(),
             CriticalControlValidator::class => static fn(): CriticalControlValidator => new CriticalControlValidator(),

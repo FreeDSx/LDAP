@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
@@ -36,6 +37,8 @@ interface InitialEntryKindInterface
 
     /**
      * @return list<Entry> Each one for the first start to store.
+     *
+     * @throws UnreadableEntryException when one cannot be loaded
      */
     public function configured(): array;
 

@@ -72,7 +72,7 @@ final class TestServerOptions
     }
 
     /**
-     * The shipped and the given definitions enforced at the given mode, merged in order.
+     * The shipped and the given definitions enforced at the given mode.
      */
     public static function validated(
         SchemaValidationMode $mode,
@@ -100,15 +100,13 @@ final class TestServerOptions
     }
 
     /**
-     * Sources merge in order, so a later one may build on an earlier one.
+     * The shipped and the given definitions, neither enforced on a write.
      */
     public static function unvalidated(SchemaSourceInterface ...$sources): ServerOptions
     {
-        return new ServerOptions(
-            self::database(self::transientStorage()),
-            schemaConfig: self::unvalidatedSchema()
-                ->addSource(...$sources),
-            initialSettings: self::withoutPolicy(),
+        return self::validated(
+            SchemaValidationMode::Off,
+            ...$sources,
         );
     }
 
@@ -273,12 +271,19 @@ final class TestServerOptions
         SchemaValidationMode $mode,
         SchemaSourceInterface ...$sources,
     ): ServerOptions {
+        $settings = self::withoutPolicy();
+
+        foreach (array_values($sources) as $position => $source) {
+            $settings->addSchema(
+                'test ' . $position,
+                $source,
+            );
+        }
+
         return new ServerOptions(
             self::database($storageConfig),
-            schemaConfig: (new SchemaConfig())
-                ->addSource(...$sources)
-                ->setValidationMode($mode),
-            initialSettings: self::withoutPolicy(),
+            schemaConfig: (new SchemaConfig())->setValidationMode($mode),
+            initialSettings: $settings,
         );
     }
 

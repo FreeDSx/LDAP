@@ -1452,9 +1452,6 @@ final class PasswordPolicyBindEnforcementTest extends TestCase
         ) => 'value']);
     }
 
-    /**
-     * An entry the userPassword schema cap of one value would refuse today, as one stored before the cap could be.
-     */
     private function userHoldingTwoPasswords(): Entry
     {
         return Entry::fromArray(

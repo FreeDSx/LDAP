@@ -45,9 +45,7 @@ LDAP Server Configuration
     * [PasswordSettings:maxPasswordValues](#maxpasswordvalues)
     * [PasswordSettings:lastSuccessPrecision](#lastsuccessprecision)
 * [Schema](#schema)
-    * [SchemaConfig:addSource](#schemaconfigaddsource)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
-    * [SchemaConfig:setLoadMode](#schemaconfigsetloadmode)
 * [RootDSE Options](#rootdse-options)
     * [ServerOptions:setDseAltServer](#setdsealtserver)
     * [ServerOptions:setDseVendorName](#setdsevendorname)
@@ -1050,9 +1048,7 @@ account is locked, contact the help desk" instead of a generic failure.
 
 A [`PasswordSettings`](#initial-settings) value for how many `userPassword` values an entry may hold, counting those
 under attribute options. A failed simple bind verifies each value it reads. An entry already over the limit keeps its
-values but cannot gain more. The core schema also caps `userPassword` at one value across its options (`X-MAX-VALUES`),
-so raising this takes a schema override too. An entry already over that cap keeps its passwords, in every validation
-mode, and a change to them must leave it within the cap.
+values but cannot gain more.
 
 **Default**: `1`
 
@@ -1067,36 +1063,23 @@ Set it to `0` to write it on every bind.
 
 ## Schema
 
-The schema is configured with a `SchemaConfig`, passed to `ServerOptions` alongside the other configuration
-objects. For full documentation, see [Schema Validation](Schema.md).
+How writes are held to the schema is configured with a `SchemaConfig`, passed to `ServerOptions` alongside the other
+configuration objects. For full documentation, see [Schema Validation](Schema.md). To add definitions of your own, see
+[Adding a Schema](Schema.md#adding-a-schema).
 
 ```php
+use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\ServerOptions;
 
-$schemaConfig = new SchemaConfig();
+$schemaConfig = (new SchemaConfig())
+    ->setValidationMode(SchemaValidationMode::Lenient);
 
 $options = new ServerOptions(
     $databaseConfig,
     schemaConfig: $schemaConfig,
 );
 ```
-
-`getSchemaConfig()` returns the config in use, so the defaults can be adjusted without constructing one:
-
-```php
-$options = new ServerOptions($databaseConfig);
-
-$options->getSchemaConfig()
-    ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
-```
-
-------------------
-#### SchemaConfig:addSource
-
-Adds schemas to the shipped ones, merged in the order given. See [Custom Schema](Schema.md#custom-schema).
-
-**Default**: Only the shipped schemas.
 
 ------------------
 #### SchemaConfig:setValidationMode
@@ -1110,14 +1093,6 @@ How `add`/`modify` writes are validated:
 See [Validation Mode](Schema.md#validation-mode).
 
 **Default**: `SchemaValidationMode::Strict`
-
-------------------
-#### SchemaConfig:setLoadMode
-
-Whether a definition referencing something no source provides fails the load. See
-[SchemaLoadMode](Schema.md#schemaloadmode).
-
-**Default**: `SchemaLoadMode::Strict`
 
 ## RootDSE Options
 
@@ -1308,6 +1283,7 @@ The server owns two trees, which only the manager can read or change.
 - The [search limit rules](#stored-search-limit-rules)
 - The [registered nodes](#registered-nodes)
 - The [password policies](Password-Policy.md#in-the-directory)
+- The [schemas you add](Schema.md#adding-a-schema)
 
 `cn=config` stays with each server, and holds:
 
@@ -1352,6 +1328,7 @@ $options = new ServerOptions(
 | `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits) and their [rules](#stored-search-limit-rules) | the default of each value, no rules |
 | `setEntryLimits`     | `EntryLimitSettings`, the [entry limits](#stored-entry-limits)                           | the default of each value  |
 | `setReplication`     | `ReplicationSettings`, the [replication settings](#stored-replication-settings)          | the default of each value  |
+| `addSchema`          | A [schema of your own](Schema.md#adding-a-schema) under a name                           | none                       |
 
 A start logs `server.config.overridden` when a value set here to other than its default is not the one the directory
 serves.

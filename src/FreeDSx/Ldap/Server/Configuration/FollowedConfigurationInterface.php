@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration;
 
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
-
 /**
  * The part of the configuration that connections already open follow when it changes.
  *
@@ -35,12 +33,7 @@ interface FollowedConfigurationInterface
     public function revision(): int;
 
     /**
-     * Has the connections of this process decide by the given options and what the directory stores now.
-     */
-    public function follow(ServerListenerOptionsInterface $options): void;
-
-    /**
-     * Has them decide by what the directory stores now, keeping the options they already follow.
+     * Has the connections of this process keep their schema and decide by what the directory stores now.
      */
     public function reread(): void;
 }

@@ -21,8 +21,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
-use FreeDSx\Ldap\ServerOptions;
 
 /**
  * Swaps a changed access policy into the one that connections already open decide with.
@@ -50,7 +48,7 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         if ($this->served->adoption?->isAdopted(ConfigDn::Access->dn()) === false) {
             $this->accessControl->refuse(
                 $this->policyOf(new AccessSettings()),
-                $this->sourceOf($this->schema),
+                $this->sourceOf(),
             );
 
             return;
@@ -59,23 +57,13 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         $this->accessControl->replace(
             $this->policyOf($this->served->access),
             $this->served->access,
-            $this->sourceOf($this->schema),
+            $this->sourceOf(),
         );
     }
 
     public function revision(): int
     {
         return $this->accessControl->settingsRevision();
-    }
-
-    public function follow(ServerListenerOptionsInterface $options): void
-    {
-        if (!$options instanceof ServerOptions) {
-            return;
-        }
-
-        // A reloader that fails later may change these options in place.
-        $this->accessControl->follow($this->sourceOf($options->getSchema()));
     }
 
     public function reread(): void
@@ -91,10 +79,10 @@ readonly class AccessControlReloader implements FollowedConfigurationInterface
         );
     }
 
-    private function sourceOf(Schema $schema): StoredAccessPolicy
+    private function sourceOf(): StoredAccessPolicy
     {
         return new StoredAccessPolicy(
-            $schema,
+            $this->schema,
             $this->settings,
             $this->policies,
         );

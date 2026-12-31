@@ -197,7 +197,7 @@ final class LdapStoredPasswordTest extends ServerTestCase
         );
     }
 
-    public function test_the_schema_refuses_a_second_password_even_when_the_configuration_allows_two(): void
+    public function test_each_of_two_passwords_binds_when_the_password_settings_allow_two(): void
     {
         $this->createServerProcess(
             'tcp',
@@ -208,13 +208,13 @@ final class LdapStoredPasswordTest extends ServerTestCase
         );
         $this->authenticateAdmin();
 
-        $this->expectException(OperationException::class);
-        $this->expectExceptionCode(ResultCode::ADMIN_LIMIT_EXCEEDED);
-
         $this->replacePassword(
             'first-secret',
             'second-secret',
         );
+
+        $this->assertBindsAsUser('first-secret');
+        $this->assertBindsAsUser('second-secret');
     }
 
     private function replacePassword(string ...$passwords): void

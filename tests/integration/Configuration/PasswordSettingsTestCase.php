@@ -75,7 +75,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         );
     }
 
-    public function test_a_password_maximum_the_manager_raises_leaves_a_second_value_to_the_schema(): void
+    public function test_a_password_maximum_the_manager_raises_allows_a_second_value(): void
     {
         $guardCode = $this->passwordWriteFailure(
             self::ADMIN_DN,
@@ -90,7 +90,7 @@ abstract class PasswordSettingsTestCase extends ServerTestCase
         );
 
         self::assertSame(
-            [ResultCode::CONSTRAINT_VIOLATION, ResultCode::ADMIN_LIMIT_EXCEEDED],
+            [ResultCode::CONSTRAINT_VIOLATION, null],
             [
                 $guardCode,
                 $this->passwordWriteFailure(

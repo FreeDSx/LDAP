@@ -20,7 +20,9 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Ldif\LdifChangeRecord;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
@@ -28,15 +30,16 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
- * Writes to the directory without a client, under the settings a running server would serve.
+ * Writes to the directory without a client, under the settings and schema a running server would serve.
  *
- * Note: This only uses the container because the settings must be read from storage before the services that write can be
- * built. It is an exception that other classes should not follow.
+ * Note: This only uses the container because the settings and schema must be read from storage before the services that
+ * write can be built. It is an exception that other classes should not follow.
  *
  * @internal
  *
@@ -52,7 +55,7 @@ readonly class OfflineWrites
 
     /**
      * @throws RuntimeException when the server is a read-only replica, or its configuration is refused
-     * @throws InvalidArgumentException when a stored setting cannot be read
+     * @throws InvalidArgumentException when a stored setting or schema cannot be used
      * @throws OperationException when the import is refused
      */
     public function import(
@@ -80,7 +83,7 @@ readonly class OfflineWrites
      * @param iterable<LdifChangeRecord> $changes
      *
      * @throws RuntimeException when the configuration is refused
-     * @throws InvalidArgumentException when a stored setting cannot be read
+     * @throws InvalidArgumentException when a stored setting or schema cannot be used
      * @throws RecordRefusedException when a change is refused
      */
     public function replay(
@@ -99,7 +102,7 @@ readonly class OfflineWrites
     private function prepared(bool $ignoreStoredSettings): Container
     {
         $container = $ignoreStoredSettings
-            ? $this->containerWith([])
+            ? $this->underInitialSettings()
             : $this->underStoredSettings();
         $container->get(DirectoryPreparationInterface::class)->prepareToWrite();
 
@@ -111,6 +114,24 @@ readonly class OfflineWrites
         $settings = $this->containerWith([])->get(ServedSettingsReader::class);
 
         return $this->containerWith($settings->instancesFor($this->options));
+    }
+
+    /**
+     * Leaves out a stored schema only when it cannot be used.
+     */
+    private function underInitialSettings(): Container
+    {
+        $container = $this->containerWith([]);
+
+        try {
+            $container->get(ResolvedSchema::class);
+        } catch (UnreadableEntryException) {
+            return $this->containerWith([
+                ResolvedSchema::class => $container->get(InitialSchemas::class)->resolved(),
+            ]);
+        }
+
+        return $container;
     }
 
     /**

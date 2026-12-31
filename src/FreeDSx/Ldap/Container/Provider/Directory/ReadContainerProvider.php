@@ -16,8 +16,6 @@ namespace FreeDSx\Ldap\Container\Provider\Directory;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
-use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
-use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
@@ -128,10 +126,7 @@ final class ReadContainerProvider implements ContainerProviderInterface
             $container->get(Schema::class),
             $container->get(EqualityComparatorResolver::class),
             new CaseIgnoreComparator(),
-            new CaseExactComparator(),
             new IntegerComparator(),
-            new BitMaskComparator(requireAllBits: true),
-            new BitMaskComparator(requireAllBits: false),
         );
     }
 

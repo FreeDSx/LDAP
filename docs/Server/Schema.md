@@ -8,7 +8,6 @@ Schema Validation
 * [Validation Mode](#validation-mode)
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
 * [Custom Schema](#custom-schema)
-    * [SchemaConfig](#schemaconfig)
     * [Adding a Schema](#adding-a-schema)
     * [Custom Sources](#custom-sources)
         * [What Is Not Read](#what-is-not-read)
@@ -190,12 +189,6 @@ Each of these is refused with `constraintViolation`.
 
 ## Custom Schema
 
-------------------
-#### SchemaConfig
-
-The schema is declared as an ordered list of sources on a `SchemaConfig`, passed to `ServerOptions`
-alongside the other configuration objects. Sources are read once, when the schema is first needed.
-
 The shipped schemas are the RFC 4519/4512 core, the RFC 2307 NIS definitions, the password policy definitions,
 and the definitions of the server's own settings. They are always loaded.
 
@@ -213,43 +206,35 @@ every membership naming it. The last member leaving would otherwise strand the g
 correct.
 
 This holds for any schema, not just the shipped one. An object class that requires a linked attribute is refused
-when the server starts, naming the class and the attribute. Restating either class with MUST therefore stops the
-server rather than producing entries that violate their own object class.
+when the server starts, naming the class and the attribute.
 
 ### Adding a Schema
 
-`addSource()` appends to the shipped schemas:
+Add a schema under a name of your choice with the [initial settings](Configuration.md#initial-settings):
 
 ```php
 use FreeDSx\Ldap\Schema\LdifSchemaSource;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
-use FreeDSx\Ldap\ServerOptions;
 
-$schemaConfig = (new SchemaConfig())
-    ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
-
-$options = new ServerOptions(
-    $databaseConfig,
-    schemaConfig: $schemaConfig,
+$initialSettings->addSchema(
+    'acme',
+    new LdifSchemaSource('/path/to/acme.ldif'),
 );
 ```
 
-`ServerOptions::getSchemaConfig()` returns the config in use, so the same can be done without constructing one:
+The first start stores it as `cn=acme,cn=schema,cn=shared`, and the stored schema wins from then on. The server does
+not start with a new schema that:
 
-```php
-$options = new ServerOptions($databaseConfig);
-
-$options->getSchemaConfig()
-    ->addSource(new LdifSchemaSource('/path/to/schema.ldif'));
-```
-
-Sources merge in order, so a later one overrides an earlier one on OID or name collision. Vendor extensions an
-overriding definition omits are carried forward, so protections such as `X-CONFIDENTIAL` survive.
+- Defines a name or OID the server already defines
+- Uses a name that starts with `freeDSx`, or an OID beneath `1.3.6.1.4.1.66207`
+- Refers to an attribute, object class, syntax or matching rule that does not exist
+- Has a subtype or a [back-link](#back-links) of a password attribute, a
+  [confidential attribute](#confidential-attributes), a `freeDSx` attribute or an attribute only the server can write
+- Defines a name or OID differently from another added schema
 
 ### Custom Sources
 
 Schema that comes from somewhere else, such as a database or a generated definition set, is provided by
-implementing `SchemaSourceInterface`. It is read at resolve time rather than when it is configured:
+implementing `SchemaSourceInterface`:
 
 ```php
 use FreeDSx\Ldap\Schema\Schema;
@@ -275,8 +260,8 @@ objectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'myCustomClass' SUP top STRUCTURAL
   MUST myCustomAttr )
 ```
 
-To adopt the schema of an existing directory instead, read its subschema entry with `SubschemaLoader` and
-supply the result as a source:
+To adopt definitions of an existing directory instead, read its subschema entry with `SubschemaLoader` and supply the
+ones the server does not already define as a source:
 
 ```php
 $entry = (new LdapClient())->readOrFail('cn=Subschema', ['+']);
@@ -290,16 +275,12 @@ The subschema DN varies by vendor (eg. `cn=Subschema` or `cn=schema`). Read it f
 
 #### What Is Not Read
 
-Matching rules are skipped, since a matching rule carries the comparator that implements it and a description string
-cannot express one. A loaded schema uses the comparators of the schema it is merged into.
-
-An attribute keeps its `EQUALITY`, `ORDERING` and `SUBSTR` values even when no rule of that name is registered.
-Filters against such an attribute fall back to case-insensitive comparison rather than failing.
+Matching rules are skipped. An attribute can only use the matching rules the server has.
 
 ------------------
 #### SchemaLoadMode
 
-Decides what happens when a definition cannot be parsed, or references something that does not exist.
+Decides what happens when a definition being read cannot be parsed, or references something that does not exist.
 
 **Default**: `SchemaLoadMode::Strict`
 
@@ -318,8 +299,6 @@ $loaded = (new SubschemaLoader(SchemaLoadMode::Lenient))
     ->fromEntry($entry);
 ```
 
-Unresolved matching rule references are never checked in either mode.
-
 ### Confidential Attributes
 
 An attribute carrying the `X-CONFIDENTIAL` extension is withheld from results and search filters unless the identity
@@ -330,11 +309,7 @@ attributeTypes: ( 1.3.6.1.4.1.99999.1.2 NAME 'secretCode' EQUALITY 2.5.13.5
   SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 X-CONFIDENTIAL 'TRUE' )
 ```
 
-See [Confidential Attributes](Access-Control.md#confidential-attributes) for granting access. Note that replacing the
-standard `userPassword` definition without this extension drops its protection.
-
-Extensions are carried forward on merge. A definition replacing one that carries `X-CONFIDENTIAL` keeps that extension
-unless it sets a different value for it, so merging schema read from elsewhere cannot silently drop the protection.
+See [Confidential Attributes](Access-Control.md#confidential-attributes) for granting access.
 
 ## Linked Attributes
 

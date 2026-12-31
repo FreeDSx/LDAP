@@ -14,10 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Entry\Attribute;
-use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
-use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
-use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\OctetStringComparator;
@@ -70,10 +67,7 @@ readonly class ItemRules
         private Schema $schema,
         private EqualityComparatorResolver $equalityResolver,
         private CaseIgnoreComparator $defaultComparator,
-        private CaseExactComparator $caseExactComparator,
         private IntegerComparator $integerComparator,
-        private BitMaskComparator $bitAndComparator,
-        private BitMaskComparator $bitOrComparator,
         private OctetStringComparator $octetComparator = new OctetStringComparator(),
     ) {
         $this->equalityRules = new WeakMap();
@@ -174,36 +168,9 @@ readonly class ItemRules
 
     private function namedRule(string $rule): ?ExtensibleRule
     {
-        $schemaComparator = $this->schema->getComparator($rule);
+        $comparator = $this->schema->getComparator($rule);
 
-        if ($schemaComparator !== null) {
-            return $this->schemaRule(
-                $rule,
-                $schemaComparator,
-            );
-        }
-
-        $comparator = match ($rule) {
-            MatchingRuleOid::OID_CASE_IGNORE_MATCH => $this->defaultComparator,
-            MatchingRuleOid::OID_CASE_EXACT_MATCH => $this->caseExactComparator,
-            MatchingRuleOid::OID_BIT_AND_MATCH => $this->bitAndComparator,
-            MatchingRuleOid::OID_BIT_OR_MATCH => $this->bitOrComparator,
-            default => null,
-        };
-
-        return $comparator === null
-            ? null
-            : new ExtensibleRule(
-                $comparator,
-                isOrdering: false,
-            );
-    }
-
-    private function schemaRule(
-        string $rule,
-        MatchingRuleComparatorInterface $comparator,
-    ): ?ExtensibleRule {
-        if ($this->schema->isSubstringRule($rule)) {
+        if ($comparator === null || $this->schema->isSubstringRule($rule)) {
             return null;
         }
 

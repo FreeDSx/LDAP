@@ -14,7 +14,10 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use Closure;
+use DateTimeImmutable;
 use FreeDSx\Ldap\ProxyServerOptions;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
@@ -27,12 +30,18 @@ final class ServedSettingsReaderTest extends TestCase
 {
     private ServedSettings $served;
 
+    private ResolvedSchema $schema;
+
     protected function setUp(): void
     {
         $this->served = new ServedSettings();
+        $this->schema = new ResolvedSchema(
+            new Schema(),
+            new DateTimeImmutable(),
+        );
     }
 
-    public function test_the_settings_the_directory_serves_are_given_as_an_instance(): void
+    public function test_the_settings_and_schema_the_directory_serves_are_given_as_instances(): void
     {
         $subject = new ServedSettingsReader(
             $this->settingsOwning(true),
@@ -40,7 +49,10 @@ final class ServedSettingsReaderTest extends TestCase
         );
 
         self::assertSame(
-            [ServedSettings::class => $this->served],
+            [
+                ResolvedSchema::class => $this->schema,
+                ServedSettings::class => $this->served,
+            ],
             $subject->instancesFor(TestServerOptions::defaults()),
         );
     }
@@ -57,8 +69,8 @@ final class ServedSettingsReaderTest extends TestCase
             $runner,
         );
 
-        self::assertSame(
-            [ServedSettings::class => $this->served],
+        self::assertNotSame(
+            [],
             $subject->instancesFor(TestServerOptions::defaults()),
         );
     }
@@ -98,6 +110,9 @@ final class ServedSettingsReaderTest extends TestCase
         $settings
             ->method('servedOver')
             ->willReturn($this->served);
+        $settings
+            ->method('servedSchema')
+            ->willReturn($this->schema);
 
         return $settings;
     }

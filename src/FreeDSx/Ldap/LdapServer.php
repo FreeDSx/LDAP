@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Exception\LdifParseException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnKeyCollisionException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\DnTooLongException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutsideNamingContextException;
@@ -46,8 +47,10 @@ use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
 use FreeDSx\Ldap\Server\Backend\Write\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
+use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Socket\Exception\ConnectionException;
@@ -76,10 +79,11 @@ class LdapServer
      *
      * @throws ConnectionException
      * @throws RuntimeException when the server cannot run with its configuration.
+     * @throws InvalidArgumentException when a stored setting or a schema cannot be used
      */
     public function run(): void
     {
-        $this->container->get(ServerInitialization::class)->start();
+        $this->initialization()->start();
         $this->container->get(ProcessTitle::class)->nameMain();
         $this->container->get(ServerRunnerInterface::class)->run();
     }
@@ -171,7 +175,7 @@ class LdapServer
      * operational attributes.
      *
      * @throws RuntimeException when the configuration is refused
-     * @throws InvalidArgumentException when a stored attribute description is not one LDIF can write
+     * @throws InvalidArgumentException when a stored schema cannot be used, or LDIF cannot write an attribute description
      */
     public function dump(
         LdifOutputInterface $output,
@@ -196,11 +200,14 @@ class LdapServer
      * @throws DnTooLongException when a rebuilt DN key exceeds what the storage holds
      * @throws InvalidDnSyntaxException when a stored DN no longer parses
      * @throws OutsideNamingContextException when a stored entry lies outside every declared naming context
+     * @throws InvalidArgumentException when a stored schema cannot be used
      */
     public function reindex(): self
     {
         // Set before the storage first connects, which is when its substring index is chosen.
         $this->container->get(SubstringIndexSelection::class)->allowSwitch();
+        // A replica that cannot use a stored set would otherwise index its attributes wrongly.
+        $this->container->get(ServedSchemas::class)->read();
         $reindexer = $this->container->get(EntryIndexReindexer::class);
         $this->prepareToRead();
 
@@ -224,6 +231,26 @@ class LdapServer
         $schema = $this->container->get(PdoSchema::class);
 
         return $schema->ddl($this->container->get(SubstringIndexChooser::class)->configured());
+    }
+
+    /**
+     * @throws InvalidArgumentException when a stored setting or a schema cannot be used
+     */
+    private function initialization(): ServerInitialization
+    {
+        try {
+            return $this->container->get(ServerInitialization::class);
+        } catch (UnreadableEntryException $e) {
+            ServerInitialization::recordRefusal(
+                new EventLogger(
+                    $this->options->getLogger(),
+                    $this->options->getEventLogPolicy(),
+                ),
+                $e,
+            );
+
+            throw $e;
+        }
     }
 
     /**

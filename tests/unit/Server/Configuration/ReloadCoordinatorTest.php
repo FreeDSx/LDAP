@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException as LdapRuntimeException;
 use FreeDSx\Ldap\ProxyServerOptions;
+use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
@@ -38,6 +39,7 @@ use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -54,7 +56,9 @@ final class ReloadCoordinatorTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->subject = new ReloadCoordinator();
+        $this->subject = new ReloadCoordinator(
+            spelling: new AttributeTypeSpelling(TestServerOptions::defaults()->getSchema()),
+        );
         $this->reloadedFactory = $this->createMock(ServerProtocolFactoryInterface::class);
     }
 
@@ -520,6 +524,7 @@ final class ReloadCoordinatorTest extends TestCase
             new ConfigSections([new LimitsSection()]),
             new StoredAccessRules($storage),
             new StoredLimitRules($storage),
+            SchemaSetFixture::servedFrom($storage),
         ));
     }
 }

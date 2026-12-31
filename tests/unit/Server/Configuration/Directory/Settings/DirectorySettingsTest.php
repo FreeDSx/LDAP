@@ -34,6 +34,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -53,6 +54,7 @@ final class DirectorySettingsTest extends TestCase
             new ConfigSections([new LimitsSection()]),
             new StoredAccessRules($this->storage),
             new StoredLimitRules($this->storage),
+            SchemaSetFixture::servedFrom($this->storage),
         );
     }
 
@@ -104,6 +106,7 @@ final class DirectorySettingsTest extends TestCase
                     new ConfigSections(),
                     new StoredAccessRules($this->storage),
                     new StoredLimitRules($this->storage),
+                    SchemaSetFixture::servedFrom($this->storage),
                 ))->ownsAny(),
             ],
         );
@@ -212,6 +215,19 @@ final class DirectorySettingsTest extends TestCase
         $this->expectExceptionMessage(LimitRuleFixture::dn('from a later version'));
 
         $this->subject->servedOver(TestServerOptions::defaults());
+    }
+
+    public function test_an_unreadable_schema_set_is_refused(): void
+    {
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry(
+            'acme',
+            ['( broken'],
+        )));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(SchemaSetFixture::dn('acme'));
+
+        $this->subject->servedSchema();
     }
 
     /**

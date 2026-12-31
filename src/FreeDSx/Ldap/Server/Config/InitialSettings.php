@@ -13,14 +13,22 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
 use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
+use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use SensitiveParameter;
+
+use function array_keys;
+use function array_map;
+use function strval;
 
 /**
  * The values the server's own entries are first stored with, after which the directory owns them.
@@ -32,6 +40,11 @@ use SensitiveParameter;
 final class InitialSettings
 {
     private ?PasswordPolicy $passwordPolicy;
+
+    /**
+     * @var array<string, SchemaSourceInterface>
+     */
+    private array $schemas = [];
 
     /**
      * @param ?string $managerPassword Given hashed; a manager without one cannot bind with a password.
@@ -146,6 +159,39 @@ final class InitialSettings
     public function setAccess(AccessSettings $access): self
     {
         $this->access = $access;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, SchemaSourceInterface>
+     */
+    public function getSchemas(): array
+    {
+        return $this->schemas;
+    }
+
+    /**
+     * Adds schema definitions of your own, stored together under the name.
+     *
+     * @throws InvalidArgumentException when the name is empty or already used
+     */
+    public function addSchema(
+        string $name,
+        SchemaSourceInterface $source,
+    ): self {
+        if ($name === '') {
+            throw new InvalidArgumentException('A schema must have a name.');
+        }
+        EntryName::assertDistinct(
+            ConfigDn::Schemas,
+            $name,
+            ...array_map(
+                strval(...),
+                array_keys($this->schemas),
+            ),
+        );
+        $this->schemas[$name] = $source;
 
         return $this;
     }

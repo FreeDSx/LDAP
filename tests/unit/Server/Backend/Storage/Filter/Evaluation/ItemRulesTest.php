@@ -14,12 +14,9 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation;
 
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
-use FreeDSx\Ldap\Schema\Matching\Comparator\BitMaskComparator;
-use FreeDSx\Ldap\Schema\Matching\Comparator\CaseExactComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
-use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\ServerOptions;
@@ -35,30 +32,15 @@ final class ItemRulesTest extends TestCase
 
     private ItemRules $subject;
 
-    private ItemRules $withoutRules;
-
     protected function setUp(): void
     {
         $schema = $this->fromContainer(ServerOptions::class)->getSchema();
-        $emptySchema = new Schema();
 
         $this->subject = new ItemRules(
             $schema,
             new EqualityComparatorResolver($schema),
             new CaseIgnoreComparator(),
-            new CaseExactComparator(),
             new IntegerComparator(),
-            new BitMaskComparator(requireAllBits: true),
-            new BitMaskComparator(requireAllBits: false),
-        );
-        $this->withoutRules = new ItemRules(
-            $emptySchema,
-            new EqualityComparatorResolver($emptySchema),
-            new CaseIgnoreComparator(),
-            new CaseExactComparator(),
-            new IntegerComparator(),
-            new BitMaskComparator(requireAllBits: true),
-            new BitMaskComparator(requireAllBits: false),
         );
     }
 
@@ -142,26 +124,26 @@ final class ItemRulesTest extends TestCase
         self::assertFalse($ordering->prepare('10')->matches('10'));
     }
 
-    #[DataProvider('builtinRuleProvider')]
-    public function test_a_rule_the_schema_lacks_falls_back_to_its_builtin_meaning(
+    #[DataProvider('namedRuleProvider')]
+    public function test_a_named_rule_matches_by_its_own_meaning(
         string $rule,
         string $value,
         string $assertion,
         bool $expected,
     ): void {
-        $builtin = $this->withoutRules->extensibleRule(
+        $named = $this->subject->extensibleRule(
             $rule,
             'cn',
         );
 
-        self::assertNotNull($builtin);
+        self::assertNotNull($named);
         self::assertSame(
             $expected,
-            $builtin->prepare($assertion)->matches($value),
+            $named->prepare($assertion)->matches($value),
         );
     }
 
-    public static function builtinRuleProvider(): Generator
+    public static function namedRuleProvider(): Generator
     {
         yield 'caseIgnoreMatch on a differently cased value' => [
             MatchingRuleOid::OID_CASE_IGNORE_MATCH,

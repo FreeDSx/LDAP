@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
 use FreeDSx\Ldap\Exception\RuntimeException;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Exception\LdifParseException;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Ldif\Output\StringLdifOutput;
 use FreeDSx\Ldap\Ldif\Url\FileUrlResolver;
+use FreeDSx\Ldap\Schema\LdifSchemaSource;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
@@ -44,6 +46,9 @@ use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
+use FreeDSx\Ldap\Server\Logging\EventContext;
+use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
@@ -53,6 +58,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
+use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\TempFileUrlTrait;
 
@@ -202,6 +208,41 @@ class LdapServerTest extends TestCase
         self::assertSame(
             ['start', 'run'],
             $calls,
+        );
+    }
+
+    public function test_a_schema_the_server_cannot_use_refuses_the_start_and_is_recorded(): void
+    {
+        $logger = new RecordingLogger();
+        $options = TestServerOptions::defaults()->setLogger($logger);
+        $options->getInitialSettings()->addSchema(
+            'acme',
+            new LdifSchemaSource(__DIR__ . '/no-such-file.ldif'),
+        );
+        $this->mockServerRunner
+            ->expects(self::never())
+            ->method('run');
+        $refusal = null;
+
+        try {
+            (new LdapServer(
+                $options,
+                Container::forServer(
+                    $options,
+                    [ServerRunnerInterface::class => $this->mockServerRunner],
+                ),
+            ))->run();
+        } catch (InvalidArgumentException $e) {
+            $refusal = $e;
+        }
+
+        self::assertNotNull($refusal);
+        self::assertSame(
+            [StartRefusedReason::Configuration->value],
+            $logger->valuesOf(
+                ServerEvent::StartRefused,
+                EventContext::REASON,
+            ),
         );
     }
 

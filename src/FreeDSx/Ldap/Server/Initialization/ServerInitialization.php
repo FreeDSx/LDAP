@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
+use Throwable;
 
 /**
  * Prepares the server to start with its configuration, or to adopt a reloaded one.
@@ -41,6 +43,7 @@ readonly class ServerInitialization
      * Refuses a configuration the server cannot run with, prepares the directory, then records what it should warn about.
      *
      * @throws RuntimeException
+     * @throws InvalidArgumentException when a stored setting cannot be read
      */
     public function start(): void
     {
@@ -52,16 +55,29 @@ readonly class ServerInitialization
             $this->directory->prepareToServe();
             $this->memory->recordBaseline();
             $this->memoryHeadroom->assertMet();
-        } catch (RuntimeException $e) {
-            $this->events->record(
-                ServerEvent::StartRefused,
-                [EventContext::REASON => StartRefusedReason::Configuration->value],
-                cause: $e,
+        } catch (RuntimeException|InvalidArgumentException $e) {
+            self::recordRefusal(
+                $this->events,
+                $e,
             );
 
             throw $e;
         }
         $this->record($this->checks->startupAdvisories());
+    }
+
+    /**
+     * Records that the configuration kept the server from starting.
+     */
+    public static function recordRefusal(
+        EventLogger $events,
+        Throwable $cause,
+    ): void {
+        $events->record(
+            ServerEvent::StartRefused,
+            [EventContext::REASON => StartRefusedReason::Configuration->value],
+            cause: $cause,
+        );
     }
 
     /**

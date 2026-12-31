@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema;
 
+use FreeDSx\Ldap\Exception\LdifParseException;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Schema\Parser\SubschemaEntryParser;
 
@@ -44,6 +46,10 @@ final readonly class LdifSchemaSource implements SchemaSourceInterface
             new SubschemaEntryParser(),
         );
 
-        return $loader->fromLdifFile($this->file);
+        try {
+            return $loader->fromLdifFile($this->file);
+        } catch (LdifParseException|RuntimeException $e) {
+            throw new SchemaParseException($e->getMessage());
+        }
     }
 }

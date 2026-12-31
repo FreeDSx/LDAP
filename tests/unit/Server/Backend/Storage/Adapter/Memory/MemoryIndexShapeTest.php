@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\AttributeUsage;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
@@ -171,7 +172,9 @@ final class MemoryIndexShapeTest extends TestCase
             '1.3.6.1.4.1.99999.13.5',
             ['teamOf'],
             equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
             noUserModification: true,
+            usage: AttributeUsage::DsaOperation,
             extensions: [AttributeType::EXTENSION_LINKED_BY => [$linkedBy]],
         );
     }

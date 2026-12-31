@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
@@ -33,11 +34,11 @@ readonly class ServedSettingsReader
     ) {}
 
     /**
-     * The settings as an instance to seed the container with, or nothing for a server with no directory.
+     * The settings and schema to seed the container with, or nothing for a server with no directory.
      *
      * @return array<class-string, object>
      *
-     * @throws InvalidArgumentException when a stored setting holds a value its section does not accept
+     * @throws InvalidArgumentException when a stored setting or definition is not one the server can use
      */
     public function instancesFor(ServerListenerOptionsInterface $options): array
     {
@@ -48,10 +49,9 @@ readonly class ServedSettingsReader
         $settings = $this->settings;
 
         // The runner provides the runtime context a storage read needs, such as a coroutine under Swoole.
-        return [
-            ServedSettings::class => $this->startupTasks->run(
-                static fn(): ServedSettings => $settings->servedOver($options),
-            ),
-        ];
+        return $this->startupTasks->run(static fn(): array => [
+            ResolvedSchema::class => $settings->servedSchema(),
+            ServedSettings::class => $settings->servedOver($options),
+        ]);
     }
 }

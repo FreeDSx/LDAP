@@ -16,12 +16,15 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Schema;
 use Closure;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\DefinitionIdentifiers;
 use FreeDSx\Ldap\Schema\Definition\LdapSyntax;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Schema\SchemaLoadMode;
+use FreeDSx\Ldap\Schema\Validation\SchemaReferenceValidator;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
@@ -115,12 +118,59 @@ readonly class SchemaAssembly
             if ($stored === null || $stored->toDescriptionString() === $shipped->toDescriptionString()) {
                 continue;
             }
-            $replaced[] = $shipped instanceof LdapSyntax
-                ? $shipped->oid
-                : $shipped->primaryName();
+            $replaced[] = self::nameOf($shipped);
         }
 
         return $replaced;
+    }
+
+    /**
+     * @param list<SchemaSet> $sets
+     *
+     * @return list<string> The names of the shipped definitions still used that refer to one no longer there.
+     */
+    public function brokenBy(array $sets): array
+    {
+        $complete = $this->complete($sets);
+        $broken = [];
+
+        foreach ($this->shippedDefinitions() as $shipped) {
+            if (self::sameIn($complete, $shipped) !== $shipped || self::isResolvable($shipped, $complete)) {
+                continue;
+            }
+            $broken[] = self::nameOf($shipped);
+        }
+
+        return $broken;
+    }
+
+    private static function isResolvable(
+        AttributeType|ObjectClass|LdapSyntax $definition,
+        Schema $complete,
+    ): bool {
+        $alone = new Schema();
+        self::addDefinition(
+            $alone,
+            $definition,
+        );
+
+        try {
+            (new SchemaReferenceValidator($complete))->validate(
+                $alone,
+                SchemaLoadMode::Strict,
+            );
+        } catch (SchemaParseException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static function nameOf(AttributeType|ObjectClass|LdapSyntax $definition): string
+    {
+        return $definition instanceof LdapSyntax
+            ? $definition->oid
+            : $definition->primaryName();
     }
 
     /**

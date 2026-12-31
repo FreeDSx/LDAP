@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -38,11 +37,6 @@ final class RunnerConfigurationTest extends TestCase
     private ServerProtocolFactoryInterface $startupFactory;
 
     private ServerProtocolFactoryInterface $reloadedFactory;
-
-    /**
-     * @var list<ServerListenerOptionsInterface>
-     */
-    private array $followed = [];
 
     /**
      * What the directory stores of the followed configuration, which a rebuild may find changed.
@@ -171,12 +165,8 @@ final class RunnerConfigurationTest extends TestCase
 
         self::assertTrue($this->subject->follow([]));
         self::assertSame(
-            [$this->reloadedOptions],
-            $this->followed,
-        );
-        self::assertSame(
-            $this->startupFactory,
-            $this->subject->protocolFactory(),
+            [1, $this->startupFactory],
+            [$this->revision, $this->subject->protocolFactory()],
         );
     }
 
@@ -188,19 +178,17 @@ final class RunnerConfigurationTest extends TestCase
 
         self::assertFalse($this->subject->follow([]));
         self::assertSame(
-            [],
-            $this->followed,
+            0,
+            $this->revision,
         );
     }
 
-    public function test_without_a_config_reloader_open_connections_follow_the_directory_under_the_same_options(): void
+    public function test_without_a_config_reloader_open_connections_follow_the_directory(): void
     {
-        $options = TestServerOptions::defaults();
-
-        self::assertTrue($this->makeSubject($options)->follow([]));
+        self::assertTrue($this->makeSubject(TestServerOptions::defaults())->follow([]));
         self::assertSame(
-            [$options],
-            $this->followed,
+            1,
+            $this->revision,
         );
     }
 
@@ -223,11 +211,6 @@ final class RunnerConfigurationTest extends TestCase
         $followed
             ->method('revision')
             ->willReturnCallback(fn(): int => $this->revision);
-        $followed
-            ->method('follow')
-            ->willReturnCallback(function (ServerListenerOptionsInterface $options): void {
-                $this->followed[] = $options;
-            });
         $followed
             ->method('reread')
             ->willReturnCallback(function (): void {

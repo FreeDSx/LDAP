@@ -24,8 +24,14 @@ use DateTimeImmutable;
  */
 readonly class ResolvedSchema
 {
+    /**
+     * @param list<string> $replaced The shipped definitions that stored ones are used in place of.
+     * @param list<string> $broken The other shipped definitions that refer to one no longer there.
+     */
     public function __construct(
         public Schema $schema,
         public DateTimeImmutable $changedAt,
+        public array $replaced = [],
+        public array $broken = [],
     ) {}
 }

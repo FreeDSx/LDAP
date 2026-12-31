@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
@@ -40,6 +41,7 @@ final class ReloadCoordinator
 {
     public function __construct(
         private readonly DirectorySettingsInterface $directorySettings = new NoDirectorySettings(),
+        private readonly AttributeTypeSpelling $spelling = new AttributeTypeSpelling(new Schema()),
     ) {}
 
     /**
@@ -115,7 +117,7 @@ final class ReloadCoordinator
         }
 
         try {
-            return self::reloadKeepingFixedSettings(
+            return $this->reloadKeepingFixedSettings(
                 $current,
                 $reloader,
             );
@@ -174,14 +176,14 @@ final class ReloadCoordinator
      *
      * @throws Throwable
      */
-    private static function reloadKeepingFixedSettings(
+    private function reloadKeepingFixedSettings(
         ServerOptions $current,
         ConfigReloaderInterface $reloader,
     ): ServerOptions {
         // Taken first, since a reloader may change the running options in place.
         $database = $current->getDatabaseConfig();
         $declared = $database->getNamingContexts();
-        $namingContexts = self::namingContextsOf($current);
+        $namingContexts = $this->namingContextsOf($current);
         $replication = $current->getReplicationConfig();
         $network = clone $current->getNetworkConfig();
 
@@ -189,7 +191,7 @@ final class ReloadCoordinator
             $reloaded = $reloader->reload($current);
 
             foreach ([$reloaded, $current] as $options) {
-                self::assertSameNamingContexts(
+                $this->assertSameNamingContexts(
                     $namingContexts,
                     $options,
                 );
@@ -256,11 +258,11 @@ final class ReloadCoordinator
      * @param list<string> $namingContexts
      * @throws RuntimeException
      */
-    private static function assertSameNamingContexts(
+    private function assertSameNamingContexts(
         array $namingContexts,
         ServerOptions $options,
     ): void {
-        if ($namingContexts === self::namingContextsOf($options)) {
+        if ($namingContexts === $this->namingContextsOf($options)) {
             return;
         }
 
@@ -272,11 +274,10 @@ final class ReloadCoordinator
      *
      * @return list<string>
      */
-    private static function namingContextsOf(ServerOptions $options): array
+    private function namingContextsOf(ServerOptions $options): array
     {
-        $spelling = new AttributeTypeSpelling($options->getSchema());
         $suffixes = array_map(
-            static fn(Dn $suffix): string => $spelling->dn($suffix)->normalizedString(),
+            fn(Dn $suffix): string => $this->spelling->dn($suffix)->normalizedString(),
             $options->getDatabaseConfig()->getNamingContexts(),
         );
         sort($suffixes);

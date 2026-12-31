@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\AttributeUsage;
 use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
@@ -91,7 +92,9 @@ final class MemoryStoreReaderTest extends TestCase
                     '1.3.6.1.4.1.99999.13.' . ($backlink === 'teamOf' ? '5' : '8'),
                     [$backlink],
                     equalityOid: MatchingRuleOid::OID_DISTINGUISHED_NAME_MATCH,
+                    syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                     noUserModification: true,
+                    usage: AttributeUsage::DsaOperation,
                     extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
                 ),
             ),
