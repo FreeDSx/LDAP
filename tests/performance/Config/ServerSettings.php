@@ -42,7 +42,7 @@ final readonly class ServerSettings
         public ServerMode $mode = ServerMode::Spawn,
         public string $host = self::DEFAULT_HOST,
         public int $port = self::DEFAULT_PORT,
-        public int $swooleWorkers = 0,
+        public int $workers = 0,
         public bool $monitor = true,
         public JournalMode $journal = JournalMode::Off,
         public int $maxSearchLookthrough = self::DEFAULT_MAX_SEARCH_LOOKTHROUGH,
@@ -58,8 +58,8 @@ final readonly class ServerSettings
             $port,
         );
         self::assertNonNegative(
-            'swoole-workers',
-            $swooleWorkers,
+            'workers',
+            $workers,
         );
         self::assertNonNegative(
             'max-search-lookthrough',

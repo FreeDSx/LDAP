@@ -43,6 +43,8 @@ interface MetricsStoreInterface
     public function remove(string $key): void;
 
     /**
+     * The values of every process that shares the store.
+     *
      * @return array<string, int>
      */
     public function rows(): array;

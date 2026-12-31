@@ -107,12 +107,10 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
     }
 
     /**
-     * Records under the process id from here on, and discards what an earlier process under it left behind.
+     * Discards the gauges of a process that has ended, and marks its syncs and tasks as stopped.
      */
-    private function claimProcess(int $processId): void
+    public function endProcess(int $processId): void
     {
-        $this->workerId = $processId;
-
         foreach (array_keys($this->store->rows()) as $key) {
             if (!MetricKey::isGaugeOf($key, $processId)) {
                 continue;
@@ -123,6 +121,15 @@ class StoredMetricsRecorder implements MetricsRecorderInterface, MetricsSnapshot
 
         $this->stopReplicasOf($processId);
         $this->stopTasksOf($processId);
+    }
+
+    /**
+     * Records under the process id from here on, and discards what an earlier process under it left behind.
+     */
+    private function claimProcess(int $processId): void
+    {
+        $this->workerId = $processId;
+        $this->endProcess($processId);
     }
 
     private function operationObserved(OperationObservation $observation): void

@@ -75,10 +75,10 @@ final class LoadTestCommand extends Command
                 'Server runner: ' . self::enumChoices(RunnerMode::cases()) . ' (memory REQUIRES swoole or fiber)',
             )
             ->addOption(
-                'swoole-workers',
+                'workers',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Swoole worker processes: 0 runs one per CPU up to 16, 1 pins it to a single process',
+                'Swoole or fiber worker processes: 0 runs one per CPU up to 16, 1 pins it to a single process',
                 '0',
             )
             ->addOption(
@@ -607,7 +607,10 @@ final class LoadTestCommand extends Command
             ),
             host: $this->requireString($input, 'host'),
             port: $this->requireInt($input, 'port'),
-            swooleWorkers: $this->requireInt($input, 'swoole-workers'),
+            workers: $this->requireInt(
+                $input,
+                'workers',
+            ),
             monitor: (bool) $input->getOption('monitor'),
             journal: $this->optionalEnum(
                 $input,

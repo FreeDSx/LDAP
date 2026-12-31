@@ -1904,7 +1904,9 @@ class ContainerTest extends TestCase
         $this->requireSwoole();
 
         $container = $this->containerFor(
-            (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+            (TestServerOptions::defaults())
+                ->setMonitorEnabled(true)
+                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
         );
 
         self::assertInstanceOf(

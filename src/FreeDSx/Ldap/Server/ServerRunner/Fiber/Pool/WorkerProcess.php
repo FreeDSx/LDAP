@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
 use FreeDSx\Socket\SocketServerInterface;
 
@@ -27,11 +28,15 @@ use FreeDSx\Socket\SocketServerInterface;
  */
 readonly class WorkerProcess implements PooledProcessInterface
 {
+    /**
+     * @param ?ProcessMetrics $metrics What cn=monitor reads of the processes, or null when it is disabled.
+     */
     public function __construct(
         private ProcessCounters $counters,
         private WorkerServerConfiguration $configuration,
         private ServerRunner $server,
         private WorkerBalance $balance,
+        private ?ProcessMetrics $metrics,
     ) {}
 
     public function name(int $id): string
@@ -48,6 +53,7 @@ readonly class WorkerProcess implements PooledProcessInterface
         bool $replacesLost,
     ): void {
         $this->counters->claim($id);
+        $this->metrics?->beginWorker($id);
 
         if ($this->configuration->adoptOnStart($id)) {
             $this->server->serve(new SharedListener(

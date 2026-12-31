@@ -31,12 +31,12 @@ jobs:
           # In-memory storage scans every entry a filtered search covers and stays small; one worker is a smoke check.
           - { id: memory-swoole,      php: '8.5', backend: memory, runner: swoole, profile: 'memory:swoole',      workers: 1, entries: 100,  args: '--password-hash=ssha' }
           - { id: sqlite-pcntl,       php: '8.5', backend: sqlite, runner: pcntl,  profile: 'sqlite:pcntl',       workers: 1, entries: 1000, args: '' }
-          # Worker count left to auto-detect, so the pool is exercised on whatever cores the runner has.
-          # Argon2 verification blocks a Swoole worker's loop; the pool keeps {SSHA} until hashing moves off it.
+          # Worker count left to auto-detect, so a pool is exercised on whatever cores the runner has.
+          # Argon2 verification blocks a pool worker's loop; the pools keep {SSHA} until hashing moves off it.
           - { id: sqlite-swoole-pool, php: '8.5', backend: sqlite, runner: swoole, profile: 'sqlite:swoole-pool', workers: 0, entries: 1000, args: '--password-hash=ssha' }
-          # Runs on PHP 8.6 for its poller, and with {SSHA} because one process does all of the hashing.
+          # Runs on PHP 8.6 for its poller, and with {SSHA} because argon2 verification blocks its one process.
           - { id: memory-fiber,       php: '8.6', backend: memory, runner: fiber,  profile: 'memory:fiber',       workers: 1, entries: 100,  args: '--password-hash=ssha' }
-          - { id: sqlite-fiber,       php: '8.6', backend: sqlite, runner: fiber,  profile: 'sqlite:fiber',       workers: 1, entries: 1000, args: '--password-hash=ssha' }
+          - { id: sqlite-fiber,       php: '8.6', backend: sqlite, runner: fiber,  profile: 'sqlite:fiber',       workers: 0, entries: 1000, args: '--password-hash=ssha' }
     steps:
       - name: Checkout
         uses: actions/checkout@v3
@@ -92,7 +92,7 @@ jobs:
               --backend=${{ matrix.backend }} \
               --runner=${{ matrix.runner }} \
               --ci-profile=${{ matrix.profile }} \
-              --swoole-workers=${{ matrix.workers }} \
+              --workers=${{ matrix.workers }} \
               --seed-entries=${{ matrix.entries }} \
               --features=production \
               --duration=15 --warmup=3 --clients=16 --rng-seed=1 \
@@ -118,9 +118,9 @@ jobs:
       matrix:
         include:
           - { runner: pcntl,  php: '8.5', profile: 'mysql:pcntl',       workers: 1, args: '' }
-          # Worker count left to auto-detect; argon2 verification blocks a Swoole worker's loop, so it keeps {SSHA}.
+          # Worker count left to auto-detect; argon2 verification blocks a pool worker's loop, so the pools keep {SSHA}.
           - { runner: swoole, php: '8.5', profile: 'mysql:swoole-pool', workers: 0, args: '--password-hash=ssha' }
-          - { runner: fiber,  php: '8.6', profile: 'mysql:fiber',       workers: 1, args: '--password-hash=ssha' }
+          - { runner: fiber,  php: '8.6', profile: 'mysql:fiber',       workers: 0, args: '--password-hash=ssha' }
     services:
       mysql:
         image: mysql:8.0
@@ -193,7 +193,7 @@ jobs:
               --backend=mysql \
               --runner=${{ matrix.runner }} \
               --ci-profile=${{ matrix.profile }} \
-              --swoole-workers=${{ matrix.workers }} \
+              --workers=${{ matrix.workers }} \
               --seed-entries=1000 \
               --features=production \
               --duration=15 --warmup=3 --clients=16 --rng-seed=1 \

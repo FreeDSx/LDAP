@@ -18,6 +18,7 @@ use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
@@ -58,6 +59,8 @@ final class ServerRunnerTest extends TestCase
 
     private ServerSignalsInterface&MockObject $signals;
 
+    private StoredMetricsRecorder $metrics;
+
     private ServerRunner $subject;
 
     protected function setUp(): void
@@ -74,6 +77,7 @@ final class ServerRunnerTest extends TestCase
         $this->logger = new RecordingLogger();
         $this->sockets = $this->createMock(SocketServerFactory::class);
         $this->signals = $this->createMock(ServerSignalsInterface::class);
+        $this->metrics = new StoredMetricsRecorder();
         $this->subject = $this->runnerWith(new SpawnedBackgroundTasks(
             periodicTasks: [new PeriodicTask(
                 'hourly',
@@ -219,6 +223,24 @@ final class ServerRunnerTest extends TestCase
         $this->subject->run();
     }
 
+    public function test_a_server_with_one_process_counts_as_one_worker(): void
+    {
+        $server = $this->createMock(SocketServer::class);
+        $server
+            ->method('accept')
+            ->willThrowException(new RuntimeException('The listener broke.'));
+        $this->sockets
+            ->method('makeAndBind')
+            ->willReturn($server);
+
+        $this->subject->run();
+
+        self::assertSame(
+            1,
+            $this->metrics->snapshot()->lifecycle->workers,
+        );
+    }
+
     private function runnerWith(BackgroundTasksInterface $backgroundTasks): ServerRunner
     {
         $configuration = $this->configuration();
@@ -237,6 +259,7 @@ final class ServerRunnerTest extends TestCase
             $backgroundTasks,
             $this->signals,
             new ReloadRequester($this->tasks),
+            $this->metrics,
         );
     }
 

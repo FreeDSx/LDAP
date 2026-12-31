@@ -20,12 +20,15 @@ use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
+use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
+use FreeDSx\Ldap\Server\System\Files\SharedFile;
+use FreeDSx\Ldap\Server\System\Files\SharedTexts;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
@@ -44,14 +47,14 @@ class FiberRuntime implements RuntimeInterface
     private ?OwnerReloadRequester $ownerReloads = null;
 
     /**
-     * @param bool $isPooled Whether another process owns the server and forks those that serve its clients.
+     * @param int $workers How many processes serve the clients, with another that owns the server when several do.
      */
     public function __construct(
         private readonly EventLoop $loop,
         private readonly EventLoopTaskSpawner $tasks,
         private readonly ReloadRequester $reloadRequester,
         private readonly PhpRuntime $php,
-        private readonly bool $isPooled = false,
+        private readonly int $workers = 1,
     ) {}
 
     public function sleeper(): SleeperInterface
@@ -77,14 +80,19 @@ class FiberRuntime implements RuntimeInterface
      */
     public function reloadRequester(): ReloadRequesterInterface
     {
-        return $this->isPooled
+        return $this->workers > 1
             ? $this->ownerReloads ??= new OwnerReloadRequester(posix_getpid())
             : $this->reloadRequester;
     }
 
     public function metricsStore(): MetricsStoreInterface
     {
-        return new ArrayMetricsStore();
+        if ($this->workers <= 1) {
+            return new ArrayMetricsStore();
+        }
+
+        // Besides the workers there is a process for background tasks and the one that owns the server.
+        return new SharedFileMetricsStore(new SharedTexts(SharedFile::openForEach($this->workers + 2)));
     }
 
     public function requirements(ServerListenerOptionsInterface $options): array

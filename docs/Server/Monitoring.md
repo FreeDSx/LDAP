@@ -89,7 +89,7 @@ Open it to others with a [stored rule](Access-Control.md#monitoring-and-the-sche
 
 **Swoole and Fiber**:
 
-* `cn=monitor` is fully live.
+* `cn=monitor` is live. With several workers, what the others count can be a moment old.
 * `operationsInProgressByType` is reported.
 * If a pool's background task process dies, `replicaState` shows `stopped` until the next sync and
   `replicaConsecutiveFailures` resets.
@@ -153,9 +153,9 @@ The recorder and `cn=monitor` are independent, so the two options compose:
 | on | none | `cn=monitor` only. |
 | on | your recorder | Both the in-band entry and out-of-band push. |
 
-Prometheus is pull-based, but under PCNTL each process records its own events and a forked worker cannot host a scrape
-endpoint, so push each process's events to a Pushgateway or StatsD. Under the single-process Swoole runner a pull-based
-`/metrics` endpoint works. No Prometheus or StatsD adapters are bundled; implement the interface against your client.
+Prometheus is pull-based, but each process of the server records only its own events. With PCNTL or several workers, push
+each process's events to a Pushgateway or StatsD. With a single worker a pull-based `/metrics` endpoint works. No
+Prometheus or StatsD adapters are bundled; implement the interface against your client.
 
 A PCNTL connection process ends without running object destructors. A recorder or logger you supply that buffers events
 should send each one as it happens or flush from a shutdown function.
