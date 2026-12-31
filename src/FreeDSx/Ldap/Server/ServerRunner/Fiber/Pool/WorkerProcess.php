@@ -32,6 +32,11 @@ readonly class WorkerProcess implements PooledProcessInterface
         private ServerRunner $server,
     ) {}
 
+    public function name(int $id): string
+    {
+        return 'worker ' . $id;
+    }
+
     /**
      * Ends at once when it cannot load the configuration the other workers serve, and is tried again after a delay.
      */

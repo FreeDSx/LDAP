@@ -20,6 +20,7 @@ use FreeDSx\Ldap\ProxyOptions;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -47,6 +48,7 @@ class LdapProxyServerTest extends TestCase
                 $this->options,
                 [
                     ServerInitialization::class => $this->initialization,
+                    ProcessTitle::class => $this->createStub(ProcessTitle::class),
                     ServerRunnerInterface::class => $this->mockServerRunner,
                 ],
             ),

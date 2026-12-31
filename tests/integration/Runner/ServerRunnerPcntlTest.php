@@ -46,6 +46,20 @@ final class ServerRunnerPcntlTest extends ServerRunnerLimitsTestCase
     use RawClientQueueTrait;
     use StraySignalTestsTrait;
 
+    public function testTheProcessesAreNamedAfterWhatTheyDo(): void
+    {
+        $expected = [
+            'freedsx: client',
+            'freedsx: main [ldap-server.php]',
+        ];
+        $this->authenticateUser();
+
+        self::assertSame(
+            $expected,
+            $this->waitForProcessNames($expected),
+        );
+    }
+
     public function testASessionThatCannotFollowAReloadIsEndedAsUnavailable(): void
     {
         $this->requirePosix();

@@ -26,6 +26,7 @@ use function array_values;
 use function escapeshellarg;
 use function exec;
 use function implode;
+use function sort;
 use function sprintf;
 
 /**
@@ -92,6 +93,20 @@ abstract class ServerRunnerTestCase extends ServerTestCase
     }
 
     /**
+     * The names of the server's processes once they are as expected, or the last ones seen.
+     *
+     * @param list<string> $expected
+     * @return list<string>
+     */
+    protected function waitForProcessNames(array $expected): array
+    {
+        return self::pollFor(
+            $this->processNames(...),
+            static fn(array $names): bool => $names === $expected,
+        );
+    }
+
+    /**
      * Stops every process that serves clients, which a shell resumes after a while if the test never does.
      */
     protected function pauseServer(): void
@@ -126,6 +141,30 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         }
 
         return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function processNames(): array
+    {
+        $names = [];
+        exec(
+            sprintf(
+                'ps -ww -o args= -p %s',
+                implode(
+                    ',',
+                    [
+                        $this->serverPid(),
+                        ...$this->serverChildPids(),
+                    ],
+                ),
+            ),
+            $names,
+        );
+        sort($names);
+
+        return $names;
     }
 
     private function servingPids(): string

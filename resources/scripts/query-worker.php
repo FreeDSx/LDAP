@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process\QueryWorker;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process\ServerConnection;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Ldap\Server\System\Process\Signals\IgnoredSignals;
 
 // The autoloader of the application would also load files that a worker has no use for.
@@ -24,6 +25,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+(new ProcessTitle())->name('query worker');
 // The server still needs this process to finish its requests after a Ctrl+C sent to both.
 (new IgnoredSignals())->install();
 (new QueryWorker(ServerConnection::open()))->run();

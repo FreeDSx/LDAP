@@ -77,6 +77,7 @@ class TaskProcesses
         $reporter = $this->reporters->openChildReporter();
 
         $this->childForker->start(
+            'task ' . $name,
             fn(): never => $this->runTask(
                 $name,
                 $run,

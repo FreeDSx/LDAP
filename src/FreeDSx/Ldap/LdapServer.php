@@ -49,6 +49,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Socket\Exception\ConnectionException;
 use Generator;
 
@@ -79,6 +80,7 @@ class LdapServer
     public function run(): void
     {
         $this->container->get(ServerInitialization::class)->start();
+        $this->container->get(ProcessTitle::class)->nameMain();
         $this->container->get(ServerRunnerInterface::class)->run();
     }
 

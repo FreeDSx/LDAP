@@ -81,6 +81,7 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\SpawnedBackgroundTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\TaskLifecycle;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporterFactoryInterface;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
@@ -160,7 +161,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return [
             SocketServerFactory::class => $this->makeSocketServerFactory(...),
-            ChildForker::class => static fn(): ChildForker => new ChildForker(),
+            ProcessTitle::class => fn(Container $c): ProcessTitle => new ProcessTitle(
+                $c->get(PhpRuntime::class),
+                namesMain: $this->runnerMode($c) !== RunnerMode::Swoole,
+            ),
+            ChildForker::class => static fn(Container $c): ChildForker => new ChildForker(
+                $c->get(ProcessTitle::class),
+            ),
             TaskLifecycle::class => $this->makeTaskLifecycle(...),
             // A background task that ran a minute before it ended counts as healthy rather than crash-looping.
             RestartPolicy::class => fn(): RestartPolicy => $this->makeRestartPolicy(earlyEndMilliseconds: 60_000),

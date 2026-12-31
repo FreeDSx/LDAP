@@ -40,6 +40,11 @@ class ProcessSlot
         private readonly RestartTracker $restarts,
     ) {}
 
+    public function name(): string
+    {
+        return $this->process->name($this->id);
+    }
+
     /**
      * Runs its process, within the fork made for it.
      */

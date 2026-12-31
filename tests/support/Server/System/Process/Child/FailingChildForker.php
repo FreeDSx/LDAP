@@ -25,7 +25,10 @@ final class FailingChildForker extends ChildForker
     /**
      * @param int $failingFork the fork to fail, counted from 1.
      */
-    public function __construct(private readonly int $failingFork) {}
+    public function __construct(private readonly int $failingFork)
+    {
+        parent::__construct();
+    }
 
     protected function fork(): int
     {
