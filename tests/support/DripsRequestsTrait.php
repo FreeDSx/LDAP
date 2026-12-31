@@ -129,7 +129,8 @@ trait DripsRequestsTrait
         if ($ready !== 1) {
             return false;
         }
-        $data = fread(
+        // Reading a TLS connection the server reset raises a warning.
+        $data = @fread(
             $client,
             8192,
         );
