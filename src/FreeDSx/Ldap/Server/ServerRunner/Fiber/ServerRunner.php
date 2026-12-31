@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
@@ -37,6 +38,7 @@ class ServerRunner implements ServerRunnerInterface
 
     /**
      * @param ?BackgroundTasksInterface $backgroundTasks Null for a worker since a pool runs them in a process of their own.
+     * @param ?StoredMetricsRecorder $monitorMetrics The recorder cn=monitor reads, or null when it is disabled.
      */
     public function __construct(
         private readonly EventLoopTaskSpawner $tasks,
@@ -46,10 +48,12 @@ class ServerRunner implements ServerRunnerInterface
         private readonly ?BackgroundTasksInterface $backgroundTasks,
         private readonly ServerSignalsInterface $signals,
         private readonly ReloadRequester $reloads,
+        private readonly ?StoredMetricsRecorder $monitorMetrics = null,
     ) {}
 
     public function run(): void
     {
+        $this->monitorMetrics?->beginWorker(0);
         $this->serve($this->socketServerFactory->makeAndBind());
     }
 

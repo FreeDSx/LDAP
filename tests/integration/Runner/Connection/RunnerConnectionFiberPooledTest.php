@@ -20,9 +20,4 @@ use Tests\Integration\FreeDSx\Ldap\Runner\Concern\FiberPoolRunnerTrait;
 final class RunnerConnectionFiberPooledTest extends RunnerConnectionTestCase
 {
     use FiberPoolRunnerTrait;
-
-    public function testAConnectionClosedForARequestTakingTooLongIsCountedInTheMonitor(): void
-    {
-        self::markTestSkipped('Each worker still counts only its own connections in the monitor.');
-    }
 }

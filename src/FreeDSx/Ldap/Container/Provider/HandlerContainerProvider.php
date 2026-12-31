@@ -103,6 +103,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateMerger;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ForwardedStateRecorder;
 use FreeDSx\Ldap\Server\Middleware\Pipeline\ServerRequestContext;
 use FreeDSx\Ldap\Server\SearchLimits;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\Session\SessionStandingVerifier;
 use FreeDSx\Ldap\Server\Vlv\ValueTargetValidator;
 use FreeDSx\Ldap\Server\Vlv\VlvListWalker;
@@ -255,6 +256,7 @@ final class HandlerContainerProvider implements ContainerProviderInterface
                     snapshots: $container->get(MetricsSnapshotProvider::class),
                     responder: $this->makeGeneratedEntryResponder($container),
                     capacity: $container->get(ConnectionCapacity::class),
+                    ceiling: $container->get(ConnectionCeiling::class),
                 ),
             HandlerId::Paging->value => fn(
                 HandlerContext $context,

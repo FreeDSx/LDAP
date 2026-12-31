@@ -17,13 +17,20 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
+use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
+use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
+use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PooledProcessInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\Counter;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Files\SharedFile;
+use FreeDSx\Ldap\Server\System\Files\SharedTexts;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
@@ -46,6 +53,12 @@ final class ProcessPoolTest extends TestCase
 
     private ProcessCounters $counters;
 
+    private SharedFileMetricsStore $storeOfPool;
+
+    private SharedFileMetricsStore $storeOfWorker;
+
+    private SharedFileMetricsStore $storeOfReader;
+
     private FrozenClock $clock;
 
     private RecordingLogger $eventLog;
@@ -58,6 +71,10 @@ final class ProcessPoolTest extends TestCase
         $this->requirePosix();
 
         $this->counters = new ProcessCounters(SharedFile::openForEach(3));
+        $files = SharedFile::openForEach(3);
+        $this->storeOfPool = new SharedFileMetricsStore(new SharedTexts($files));
+        $this->storeOfWorker = new SharedFileMetricsStore(new SharedTexts($files));
+        $this->storeOfReader = new SharedFileMetricsStore(new SharedTexts($files));
         $this->clock = FrozenClock::fromString('2026-01-01T00:00:00Z');
         $this->eventLog = new RecordingLogger();
         $this->listener = $this->createStub(SocketServerInterface::class);
@@ -91,6 +108,37 @@ final class ProcessPoolTest extends TestCase
                 ),
                 $this->counters->total(Counter::HeldConnections),
                 $forker->starts,
+            ],
+        );
+    }
+
+    public function test_the_metrics_of_a_killed_process_show_it_has_ended_before_another_replaces_it(): void
+    {
+        $forker = new UnforkedChildForker(exit: null);
+        $subject = $this->poolWith(
+            $forker,
+            $this->eventLog,
+        );
+        $subject->startDue($this->listener);
+        $worker = new StoredMetricsRecorder($this->storeOfWorker);
+        (new ProcessMetrics(
+            $worker,
+            $this->storeOfWorker,
+        ))->beginWorker(1);
+        $worker->record(ConnectionObservation::Opened);
+        $worker->record(new ReplicaMetrics(ReplicaState::Persisting));
+        $this->storeOfWorker->publish();
+
+        $forker->children[1]->kill();
+        $subject->reap();
+        $snapshot = (new StoredMetricsRecorder($this->storeOfReader))->snapshot();
+
+        self::assertSame(
+            [0, 1, ReplicaState::Stopped],
+            [
+                $snapshot->connections->active,
+                $snapshot->connections->total,
+                $snapshot->replica?->state,
             ],
         );
     }
@@ -187,6 +235,10 @@ final class ProcessPoolTest extends TestCase
             [$this->slot(0), $this->slot(1)],
             $forker,
             $this->counters,
+            new ProcessMetrics(
+                new StoredMetricsRecorder($this->storeOfPool),
+                $this->storeOfPool,
+            ),
             $this->clock,
             new EventLogger(
                 $logger,

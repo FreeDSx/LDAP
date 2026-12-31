@@ -52,7 +52,7 @@ final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
     {
         $this->createServerProcess(
             'tcp',
-            ['--log', '--max-connections=2'],
+            ['--log', '--monitor', '--max-connections=2'],
         );
         $holders = $this->openRawClients(2);
         $this->waitForServerOutputCount(
@@ -65,13 +65,28 @@ final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
             SIGKILL,
             "reason='killed' signal=9",
         );
-        $isServedAfterwards = $this->bindsUser($this->buildClient('tcp'));
+        $isServedAfterwards = $this->bindsUser($this->ldapClient());
         $areReplaced = $this->pollUntil(fn(): bool => count($this->serverChildPids()) === self::WORKERS);
         $this->closeRawClients($holders);
+        $this->authenticateAdmin();
+        $onlyThisClient = [
+            'serverWorkers' => ['2'],
+            'connectionsActive' => ['1'],
+        ];
+        $monitored = self::pollFor(
+            fn(): array => $this->ldapClient()
+                ->readOrFail(
+                    'cn=monitor',
+                    ['serverWorkers', 'connectionsActive'],
+                )
+                ->toArray(),
+            static fn(array $values): bool => $values === $onlyThisClient,
+            timeoutSeconds: 5.0,
+        );
 
         self::assertSame(
-            [false, true, true],
-            [$isServedWhileFull, $isServedAfterwards, $areReplaced],
+            [false, true, true, $onlyThisClient],
+            [$isServedWhileFull, $isServedAfterwards, $areReplaced, $monitored],
         );
     }
 

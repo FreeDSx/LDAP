@@ -8,11 +8,11 @@
 #   composer compare-ldap -- [--source=freedsx|openldap|opendj|389ds] [--target=freedsx|openldap|opendj|389ds]
 #       [--seed-entries=2000] [--seed-groups=0] [--seed-group-size=0] [--cpus=auto] [--storage=sqlite] [--runner=pcntl] [--mix=default]
 #       [--search-value=<prefix>] [--duration=15] [--warmup=3] [--clients=8] [--driver-processes=1] [--keep-up]
-#       [--persistent] [--swoole-workers=0] [--server-cpuset=auto] [--driver-cpuset=auto] [--jit=function]
-#       [--password-hash=strong] [--features=baseline] [--target-runner=<runner>] [--target-swoole-workers=0]
+#       [--persistent] [--workers=0] [--server-cpuset=auto] [--driver-cpuset=auto] [--jit=function]
+#       [--password-hash=strong] [--features=baseline] [--target-runner=<runner>] [--target-workers=0]
 #
 # --storage/--runner/--jit apply only to a freedsx side.
-# --target-runner and --target-swoole-workers set the second side when both are freedsx, to compare two runners.
+# --target-runner and --target-workers set the second side when both are freedsx, to compare two runners.
 # --features=production runs every side as a production directory would: LDAPS with the test certificate, an audit log of
 # every write, a password policy recording each bind's outcome without locking anyone out, and failed binds in the mix.
 # OpenLDAP stamps an entry's last bind at most once a second where the others stamp every bind, which it cannot refine.
@@ -77,7 +77,7 @@ for arg in "$@"; do
         --source=*)           SOURCE="${arg#*=}" ;;
         --target=*)           TARGET="${arg#*=}" ;;
         --target-runner=*)    TARGET_RUNNER="${arg#*=}" ;;
-        --target-swoole-workers=*) TARGET_WORKERS="${arg#*=}" ;;
+        --target-workers=*)   TARGET_WORKERS="${arg#*=}" ;;
         --seed-entries=*)     SEED="${arg#*=}" ;;
         --seed-groups=*)      SEED_GROUPS="${arg#*=}" ;;
         --seed-group-size=*)  SEED_GROUP_SIZE="${arg#*=}" ;;
@@ -90,7 +90,7 @@ for arg in "$@"; do
         --warmup=*)           WARMUP="${arg#*=}" ;;
         --clients=*)          CLIENTS="${arg#*=}" ;;
         --driver-processes=*) DRIVER_PROCS="${arg#*=}" ;;
-        --swoole-workers=*)   WORKERS="${arg#*=}" ;;
+        --workers=*)          WORKERS="${arg#*=}" ;;
         --server-cpuset=*)    SERVER_CPUSET="${arg#*=}" ;;
         --driver-cpuset=*)    DRIVER_CPUSET="${arg#*=}" ;;
         --jit=*)              JIT="${arg#*=}" ;;
@@ -181,8 +181,8 @@ resolve_svc() {
             if [[ "$p" == "TGT" && "$SOURCE" == "freedsx" ]]; then
                 suffix=-target runner="$TARGET_RUNNER" workers="$TARGET_WORKERS"
             fi
-            if [[ "$runner" == "swoole" && "$workers" != "0" ]]; then
-                runner="swoole:$workers"
+            if [[ "$runner" != "pcntl" && "$workers" != "0" ]]; then
+                runner="$runner:$workers"
             fi
             # The admin is a member of cn=admins and held to the rules, unlike the privileged manager.
             declare -g "${p}_SVC=freedsx-server$suffix" "${p}_CONT=freedsx-profile-server$suffix" "${p}_PORT=10389" \
@@ -307,7 +307,7 @@ if [[ "$SOURCE" == "$TARGET" && -z "$TARGET_RUNNER" ]]; then
 fi
 
 if [[ "$SOURCE" != "$TARGET" && ( -n "$TARGET_RUNNER" || "$TARGET_WORKERS" != "0" ) ]]; then
-    echo "--target-runner and --target-swoole-workers need freedsx on both sides" >&2
+    echo "--target-runner and --target-workers need freedsx on both sides" >&2
     exit 2
 fi
 
@@ -577,8 +577,8 @@ fi
 echo "==> up $SRC_LABEL ($SRC_SVC) + $TGT_LABEL ($TGT_SVC) (cpuset=$SERVER_CPUSET each, driver on $DRIVER_CPUSET, seed=$SEED, passwords=$PASSWORD_HASH, features=$FEATURES)"
 # Sharing cores with the driver can reverse which server looks faster, so each side is pinned to its own.
 PROFILE_CPUS="$CPUS" FREEDSX_STORAGE="$STORAGE" FREEDSX_RUNNER="$RUNNER" SEED_ENTRIES=0 \
-SERVER_CPUSET="$SERVER_CPUSET" SWOOLE_WORKERS="$WORKERS" FREEDSX_JIT="$JIT" FREEDSX_BENCH_ARGS="$FREEDSX_BENCH_ARGS" \
-FREEDSX_TARGET_RUNNER="$TARGET_RUNNER" SWOOLE_TARGET_WORKERS="$TARGET_WORKERS" \
+SERVER_CPUSET="$SERVER_CPUSET" FREEDSX_WORKERS="$WORKERS" FREEDSX_JIT="$JIT" FREEDSX_BENCH_ARGS="$FREEDSX_BENCH_ARGS" \
+FREEDSX_TARGET_RUNNER="$TARGET_RUNNER" FREEDSX_TARGET_WORKERS="$TARGET_WORKERS" \
 OPENLDAP_FEATURES="$FEATURES" \
     docker compose "${COMPOSE[@]}" up -d --wait "$SRC_SVC" "$TGT_SVC"
 

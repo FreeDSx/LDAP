@@ -13,15 +13,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
-use Tests\Integration\FreeDSx\Ldap\Runner\Concern\FiberRunnerTrait;
+use function extension_loaded;
 
 /**
  * Shares one read-only replica under the Fiber runner between a class's tests.
  */
 trait ReplicaFiberServerTrait
 {
-    use FiberRunnerTrait;
-
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
@@ -40,5 +38,16 @@ trait ReplicaFiberServerTrait
     {
         parent::tearDownAfterClass();
         static::tearDownSharedServer();
+    }
+
+    /**
+     * A pool where the platform has one, whose syncs run in a process of their own.
+     */
+    protected static function runnerArgs(): array
+    {
+        return [
+            '--runner=fiber',
+            extension_loaded('pcntl') ? '--workers=2' : '--workers=1',
+        ];
     }
 }

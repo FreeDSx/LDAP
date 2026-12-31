@@ -45,9 +45,7 @@ final class CiThresholds
         'memory:swoole',
         'memory:fiber',
         'sqlite:swoole',
-        'sqlite:fiber',
         'mysql:swoole',
-        'mysql:fiber',
     ];
 
     /**

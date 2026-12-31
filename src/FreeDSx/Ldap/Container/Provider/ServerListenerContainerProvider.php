@@ -69,7 +69,9 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsFlushInterface;
 use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Metrics\Rollup\StoredMetricsDeltas;
+use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
+use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTasks;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\Pcntl\LongLivedTaskRunner;
@@ -109,7 +111,9 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerConfigurationInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\MetricsPublisher;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
@@ -228,9 +232,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ServerRunnerInterface::class => $this->makeServerRunner(...),
             ServerInitialization::class => $this->makeServerInitialization(...),
-            MetricsStoreInterface::class => static fn(Container $c): MetricsStoreInterface => $c
-                ->get(RuntimeInterface::class)
-                ->metricsStore(),
+            MetricsStoreInterface::class => $this->makeMetricsStore(...),
             StoredMetricsRecorder::class => static fn(Container $c): StoredMetricsRecorder => new StoredMetricsRecorder(
                 $c->get(MetricsStoreInterface::class),
             ),
@@ -332,7 +334,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container->get(EventLoopTaskSpawner::class),
                 $container->get(ReloadRequester::class),
                 $container->get(PhpRuntime::class),
-                $container->get(WorkerLimit::class)->workers() > 1,
+                $container->get(WorkerLimit::class)->workers(),
             ),
         };
     }
@@ -430,9 +432,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             socketServerFactory: $container->get(SocketServerFactory::class),
             metricsRecorder: $container->get(MetricsRecorderInterface::class),
             backgroundTasks: $backgroundTasks,
-            monitorMetrics: $container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()
-                ? $container->get(StoredMetricsRecorder::class)
-                : null,
+            monitorMetrics: $this->monitorMetrics($container),
         );
 
         return $workers > 1
@@ -499,6 +499,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             backgroundTasks: $backgroundTasks,
             signals: $signals,
             reloads: $container->get(ReloadRequester::class),
+            monitorMetrics: $this->monitorMetrics($container),
         );
     }
 
@@ -530,6 +531,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ),
                 $container->get(ChildForker::class),
                 $counters,
+                $this->processMetrics($container),
                 $container->get(ClockInterface::class),
                 $this->makeEventLogger($options),
             ),
@@ -579,6 +581,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                     $container->get(ClockInterface::class),
                     $workers,
                 ),
+                $this->processMetrics($container),
             ),
         );
         if ($backgroundTasks->hasTasks()) {
@@ -586,6 +589,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $container->get(EventLoopTaskSpawner::class),
                 $backgroundTasks,
                 $signals,
+                $this->processMetrics($container),
             );
         }
 
@@ -880,6 +884,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             SystemResources::class => $container->get(SystemResources::class),
             // Kept since the running processes were given their memory at startup.
             ServerMemory::class => $container->get(ServerMemory::class),
+            // Kept since a reload never changes how many processes serve the clients.
+            ConnectionCeiling::class => $container->get(ConnectionCeiling::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
             ReloadRequesterInterface::class => $container->get(RuntimeInterface::class)->reloadRequester(),
         ];
@@ -971,6 +977,32 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             );
     }
 
+    private function makeMetricsStore(Container $container): MetricsStoreInterface
+    {
+        return $container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()
+            ? $container->get(RuntimeInterface::class)->metricsStore()
+            : new ArrayMetricsStore();
+    }
+
+    private function monitorMetrics(Container $container): ?StoredMetricsRecorder
+    {
+        return $container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()
+            ? $container->get(StoredMetricsRecorder::class)
+            : null;
+    }
+
+    private function processMetrics(Container $container): ?ProcessMetrics
+    {
+        $store = $container->get(MetricsStoreInterface::class);
+
+        return $store instanceof SharedFileMetricsStore
+            ? new ProcessMetrics(
+                $container->get(StoredMetricsRecorder::class),
+                $store,
+            )
+            : null;
+    }
+
     /**
      * The process metrics recorder: the stored recorder when cn=monitor is enabled (chained with a user recorder if
      * set), otherwise just the user recorder (a no-op by default).
@@ -984,7 +1016,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             return $userRecorder;
         }
 
-        $recorder = $container->get(StoredMetricsRecorder::class);
+        $recorder = $this->makeMonitorRecorder($container);
 
         if ($userRecorder instanceof NullMetricsRecorder) {
             return $recorder;
@@ -994,6 +1026,21 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $recorder,
             $userRecorder,
         );
+    }
+
+    private function makeMonitorRecorder(Container $container): MetricsRecorderInterface
+    {
+        $recorder = $container->get(StoredMetricsRecorder::class);
+        $store = $container->get(MetricsStoreInterface::class);
+
+        return $store instanceof SharedFileMetricsStore
+            ? new MetricsPublisher(
+                $recorder,
+                $store,
+                $container->get(EventLoopTaskSpawner::class),
+                $container->get(SleeperInterface::class),
+            )
+            : $recorder;
     }
 
     /**

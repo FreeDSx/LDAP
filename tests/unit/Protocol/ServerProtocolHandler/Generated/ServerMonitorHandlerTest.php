@@ -44,6 +44,7 @@ use FreeDSx\Ldap\Exception\MetricsSnapshotException;
 use FreeDSx\Ldap\Server\Metrics\MetricsSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
+use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
 use FreeDSx\Ldap\Server\System\Resources\ServerMemory;
@@ -73,6 +74,7 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(),
         );
     }
 
@@ -113,6 +115,7 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $snapshots,
             responder: $this->responder(),
             capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(),
         ));
 
         self::assertNull($entry->get('connectionsTotal'));
@@ -131,6 +134,7 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $snapshots,
             responder: $this->responder(),
             capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(),
         ));
 
         self::assertSame(
@@ -303,6 +307,7 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(),
         );
 
         self::assertSame(
@@ -326,10 +331,27 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(2_147_483_648),
+            ceiling: new ConnectionCeiling(),
         );
 
         self::assertSame(
             ['115'],
+            $this->handleAndCaptureEntry($subject)->get('connectionsMax')?->getValues(),
+        );
+    }
+
+    public function test_it_reports_the_most_connections_the_processes_can_serve(): void
+    {
+        $subject = new ServerMonitorHandler(
+            options: TestServerOptions::defaults(),
+            snapshots: $this->metrics,
+            responder: $this->responder(),
+            capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(watchableStreams: 1024),
+        );
+
+        self::assertSame(
+            ['960'],
             $this->handleAndCaptureEntry($subject)->get('connectionsMax')?->getValues(),
         );
     }
@@ -590,6 +612,7 @@ final class ServerMonitorHandlerTest extends TestCase
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(),
+            ceiling: new ConnectionCeiling(),
         );
 
         $entry = $this->handleAndCaptureEntry($subject);

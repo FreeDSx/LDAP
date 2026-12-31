@@ -23,9 +23,9 @@ namespace FreeDSx\Ldap\Server\Metrics\Store;
 class ArrayMetricsStore implements MetricsStoreInterface
 {
     /**
-     * @var array<string, int>
+     * @param array<string, int> $values
      */
-    private array $values = [];
+    public function __construct(private array $values = []) {}
 
     public function add(
         string $key,

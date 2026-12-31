@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ProcessLostReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
@@ -49,11 +50,13 @@ class ProcessPool
 
     /**
      * @param list<ProcessSlot> $slots
+     * @param ?ProcessMetrics $metrics What cn=monitor reads of the processes, or null when it is disabled.
      */
     public function __construct(
         private readonly array $slots,
         private readonly ChildForker $forker,
         private readonly ProcessCounters $counters,
+        private readonly ?ProcessMetrics $metrics,
         private readonly ClockInterface $clock,
         private readonly EventLogger $events,
     ) {}
@@ -216,12 +219,13 @@ class ProcessPool
             $this->now(),
             wasLost: $exit->exitCode !== 0,
         );
-        // Its connections ended with it, and would otherwise count until another process takes its place.
-        $this->counters->clearConnections($slot->id);
         $this->reportEnd(
             $slot,
             $exit,
         );
+        // Its connections ended with it, and would otherwise count until another process takes its place.
+        $this->counters->clearConnections($slot->id);
+        $this->metrics?->ended($slot->id);
     }
 
     private function reportDelay(ProcessSlot $slot): void

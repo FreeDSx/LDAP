@@ -69,7 +69,7 @@ final class ServerManager
         $command[] = '--transport=tcp';
         $command[] = '--storage=' . $server->backend->value;
         $command[] = '--runner=' . $server->runner->value;
-        $command[] = '--workers=' . $server->swooleWorkers;
+        $command[] = '--workers=' . $server->workers;
         $command[] = '--port=' . $server->port;
         $command[] = '--seed-entries=' . $seed->entries;
         $command[] = '--seed-attributes=' . $seed->attributes;

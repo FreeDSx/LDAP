@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
@@ -28,10 +29,14 @@ use FreeDSx\Socket\SocketServerInterface;
  */
 readonly class TaskProcess implements PooledProcessInterface
 {
+    /**
+     * @param ?ProcessMetrics $metrics What cn=monitor reads of the processes, or null when it is disabled.
+     */
     public function __construct(
         private EventLoopTaskSpawner $tasks,
         private BackgroundTasksInterface $backgroundTasks,
         private ServerSignalsInterface $signals,
+        private ?ProcessMetrics $metrics,
     ) {}
 
     public function name(int $id): string
@@ -45,6 +50,7 @@ readonly class TaskProcess implements PooledProcessInterface
         bool $replacesLost,
     ): void {
         $listener->close(shutdown: false);
+        $this->metrics?->beginTaskProcess($id);
 
         if ($replacesLost) {
             $this->backgroundTasks->recordLostProcess();
