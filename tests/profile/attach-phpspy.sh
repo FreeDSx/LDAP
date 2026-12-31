@@ -16,9 +16,10 @@ RATE_HZ="${2:-249}"
 OUT="${3:-/tmp/phpspy}"
 THREADS="${4:-64}"
 
-PGREP_ARGS='-f ^php[[:space:]].*ldap-backend-storage\.php'
+# Query workers are left out, and the Swoole runner keeps the command line it was started with.
+PATTERN='^(freedsx: (main|worker|client|task|background)|php[[:space:]].*ldap-backend-storage\.php)'
 
-PIDS=$(pgrep $PGREP_ARGS || true)
+PIDS=$(pgrep -f "$PATTERN" || true)
 if [[ -z "$PIDS" ]]; then
     echo "no ldap-backend-storage.php php process found — start the server first." >&2
 
@@ -37,7 +38,7 @@ phpspy \
     -H "$RATE_HZ" \
     -T "$THREADS" \
     -n 128 \
-    --pgrep="$PGREP_ARGS" \
+    --pgrep="-f '$PATTERN'" \
     > "${OUT}.stacks" 2> "${OUT}.err" &
 
 SPID=$!

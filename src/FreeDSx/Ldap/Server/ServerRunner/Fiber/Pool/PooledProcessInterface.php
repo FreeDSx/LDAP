@@ -25,6 +25,11 @@ use FreeDSx\Socket\SocketServerInterface;
 interface PooledProcessInterface
 {
     /**
+     * What the process is called in a list of processes.
+     */
+    public function name(int $id): string;
+
+    /**
      * Returns once the process should end, and starts with its signals held until it listens for them.
      *
      * @param SocketServerInterface $listener Shared with the other processes of the pool.

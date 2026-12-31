@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\System\Process\Child;
 
 use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use Throwable;
 
 use function array_diff;
@@ -58,9 +59,12 @@ class ChildForker
         SIGUSR2,
     ];
 
+    public function __construct(private readonly ProcessTitle $title = new ProcessTitle()) {}
+
     /**
      * Runs the child's work in a new process, then tracks the child and runs the parent's work with it.
      *
+     * @param string $name what the child is called in a list of processes.
      * @param Closure(): void $inChild must call unblockSignals() once its own handlers are installed.
      * @param Closure(ChildProcess): void $track records the child, which is killed and reaped when recording it fails.
      * @param Closure(ChildProcess): void $inParent runs once the child is tracked, before the signals are released.
@@ -68,6 +72,7 @@ class ChildForker
      * @throws ForkFailedException
      */
     public function start(
+        string $name,
         Closure $inChild,
         Closure $track,
         Closure $inParent,
@@ -77,7 +82,10 @@ class ChildForker
 
         $pid = $this->fork();
         if ($pid === 0) {
-            self::runChild($inChild);
+            $this->runChild(
+                $name,
+                $inChild,
+            );
         }
 
         try {
@@ -220,9 +228,12 @@ class ChildForker
     /**
      * @param Closure(): void $inChild
      */
-    private static function runChild(Closure $inChild): never
-    {
+    private function runChild(
+        string $name,
+        Closure $inChild,
+    ): never {
         try {
+            $this->title->name($name);
             $inChild();
         } finally {
             // A child never returns into the parent's code, even when its work throws.

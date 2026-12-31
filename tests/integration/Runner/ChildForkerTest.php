@@ -69,6 +69,7 @@ final class ChildForkerTest extends TestCase
     {
         try {
             $this->subject->start(
+                'child',
                 static function (): void {
                     sleep(30);
                 },
@@ -92,6 +93,7 @@ final class ChildForkerTest extends TestCase
     {
         try {
             $this->subject->start(
+                'child',
                 static function (): void {
                     sleep(30);
                 },
@@ -115,6 +117,7 @@ final class ChildForkerTest extends TestCase
     {
         $heldAfterFork = $this->subject->withSignalsHeld(function (): bool {
             $this->subject->start(
+                'child',
                 static function (): void {
                     sleep(30);
                 },
@@ -139,6 +142,7 @@ final class ChildForkerTest extends TestCase
     public function test_a_fork_releases_the_signals_it_held(): void
     {
         $this->subject->start(
+            'child',
             static function (): void {
                 sleep(30);
             },

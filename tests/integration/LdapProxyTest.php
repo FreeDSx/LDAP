@@ -31,7 +31,6 @@ use FreeDSx\Ldap\Search\Filters;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\PcntlRunnerTrait;
 use Tests\Support\FreeDSx\Ldap\Protocol\SearchFixture;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 final class LdapProxyTest extends ServerTestCase
 {
@@ -371,7 +370,7 @@ final class LdapProxyTest extends ServerTestCase
                 ->base('dc=foo,dc=bar'),
         )->toArray());
 
-        self::killUpstreamConnections();
+        $this->killUpstreamConnections();
 
         try {
             $this->ldapClient()->whoami();
@@ -387,7 +386,7 @@ final class LdapProxyTest extends ServerTestCase
     public function testTheClientCanRebuildASessionTheUpstreamEnded(): void
     {
         $this->authenticateUser();
-        self::killUpstreamConnections();
+        $this->killUpstreamConnections();
 
         try {
             $this->ldapClient()->whoami();
@@ -440,20 +439,17 @@ final class LdapProxyTest extends ServerTestCase
     /**
      * Ends the forked upstream sessions while leaving its listener accepting, so only the proxied hop is lost.
      */
-    private static function killUpstreamConnections(): void
+    private function killUpstreamConnections(): void
     {
-        $pattern = sprintf(
-            'ldap-server.php.*--port=%d',
-            TestWorker::port(TestWorker::OFFSET_UPSTREAM),
-        );
         exec(
-            sprintf('pgrep -f %s', escapeshellarg($pattern)),
+            sprintf(
+                'pgrep -P "$(pgrep -P %d -f ldap-server)" -f "freedsx: client"',
+                $this->serverPid(),
+            ),
             $pids,
         );
-        sort($pids);
 
-        // The listener is the oldest of them, and every process forked from it is holding a proxied connection.
-        foreach (array_slice($pids, 1) as $pid) {
+        foreach ($pids as $pid) {
             posix_kill((int) $pid, SIGKILL);
         }
 

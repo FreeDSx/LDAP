@@ -19,8 +19,6 @@ use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\WaitingTask;
 use FreeDSx\Socket\SocketServerInterface;
 
-use function cli_set_process_title;
-
 /**
  * Runs the background tasks of a pool apart from the workers that serve clients.
  *
@@ -30,13 +28,16 @@ use function cli_set_process_title;
  */
 readonly class TaskProcess implements PooledProcessInterface
 {
-    private const TITLE = 'freedsx: background tasks';
-
     public function __construct(
         private EventLoopTaskSpawner $tasks,
         private BackgroundTasksInterface $backgroundTasks,
         private ServerSignalsInterface $signals,
     ) {}
+
+    public function name(int $id): string
+    {
+        return 'background tasks';
+    }
 
     public function run(
         int $id,
@@ -44,7 +45,6 @@ readonly class TaskProcess implements PooledProcessInterface
         bool $replacesLost,
     ): void {
         $listener->close(shutdown: false);
-        @cli_set_process_title(self::TITLE);
 
         if ($replacesLost) {
             $this->backgroundTasks->recordLostProcess();

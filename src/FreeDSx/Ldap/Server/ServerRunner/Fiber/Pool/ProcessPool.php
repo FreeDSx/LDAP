@@ -156,6 +156,7 @@ class ProcessPool
     ): void {
         try {
             $this->forker->start(
+                $slot->name(),
                 fn() => $this->runForked(
                     $slot,
                     $listener,

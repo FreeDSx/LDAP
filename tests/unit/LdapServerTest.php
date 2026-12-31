@@ -46,6 +46,7 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
+use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Ldap\ServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -123,6 +124,7 @@ class LdapServerTest extends TestCase
             [
                 ServerRunnerInterface::class => $this->mockServerRunner,
                 ServerInitialization::class => $this->createStub(ServerInitialization::class),
+                ProcessTitle::class => $this->createStub(ProcessTitle::class),
             ],
         );
         $this->subject = new LdapServer(
@@ -191,6 +193,7 @@ class LdapServerTest extends TestCase
                 $options,
                 [
                     ServerInitialization::class => $initialization,
+                    ProcessTitle::class => $this->createStub(ProcessTitle::class),
                     ServerRunnerInterface::class => $runner,
                 ],
             ),

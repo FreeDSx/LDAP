@@ -238,6 +238,7 @@ class PcntlServerRunner implements ServerRunnerInterface
             // Signals stay blocked across the fork until the child installs its own handlers.
             try {
                 $this->childForker->start(
+                    'client',
                     fn(): never => $this->runConnectionChild(
                         $socket,
                         $reporter,

@@ -41,6 +41,7 @@ final class UnforkedChildForker extends ChildForker
     ) {}
 
     public function start(
+        string $name,
         Closure $inChild,
         Closure $track,
         Closure $inParent,

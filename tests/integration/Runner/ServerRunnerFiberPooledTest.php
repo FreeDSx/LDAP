@@ -34,6 +34,20 @@ final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
     use FiberPoolRunnerTrait;
     use StraySignalTestsTrait;
 
+    public function testTheProcessesAreNamedAfterWhatTheyDo(): void
+    {
+        $expected = [
+            'freedsx: main [ldap-server.php]',
+            'freedsx: worker 0',
+            'freedsx: worker 1',
+        ];
+
+        self::assertSame(
+            $expected,
+            $this->waitForProcessNames($expected),
+        );
+    }
+
     public function testTheConnectionsOfKilledWorkersNoLongerCountOnceOthersReplaceThem(): void
     {
         $this->createServerProcess(

@@ -86,9 +86,9 @@ final class QueryWorkerProcesses
             );
         }
 
-        // The brackets keep the pattern from matching the shell that runs the lookup.
+        // Finds a worker by its script until it has a name, and never the shell that runs the lookup.
         return sprintf(
-            'pgrep -P %d -f "[w]orker\.php"',
+            'pgrep -P %d -f "query[- ]worker"',
             $parentPid,
         );
     }

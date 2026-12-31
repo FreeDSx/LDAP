@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Php;
 
+use function basename;
 use function defined;
 use function extension_loaded;
 use function function_exists;
+use function is_string;
 
 use const PHP_BINARY;
 use const PHP_OS_FAMILY;
@@ -70,5 +72,17 @@ class PhpRuntime
     public function binary(): string
     {
         return PHP_BINARY;
+    }
+
+    /**
+     * The file name of the script PHP was started with.
+     */
+    public function script(): string
+    {
+        $script = $_SERVER['SCRIPT_NAME'] ?? '';
+
+        return is_string($script)
+            ? basename($script)
+            : '';
     }
 }
