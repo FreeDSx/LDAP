@@ -67,6 +67,18 @@ jobs:
           coverage: none
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
+      - name: Get Composer Cache Directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      # Restores the newest cache, which the build saves whenever the resolved lock changes.
+      - name: Restore Composer cache
+        uses: actions/cache/restore@v3
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-
+          restore-keys: ${{ runner.os }}-composer-
+
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
 
@@ -151,6 +163,18 @@ jobs:
           extensions: ${{ matrix.php != '8.6' && 'swoole, pdo_mysql, pcntl, opcache' || 'pdo_mysql, pcntl, opcache' }}
           coverage: none
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
+
+      - name: Get Composer Cache Directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      # Restores the newest cache, which the build saves whenever the resolved lock changes.
+      - name: Restore Composer cache
+        uses: actions/cache/restore@v3
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-
+          restore-keys: ${{ runner.os }}-composer-
 
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
