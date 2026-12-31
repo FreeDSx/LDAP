@@ -45,6 +45,8 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
      */
     private const SYNC_POLL_INTERVAL = 0.05;
 
+    private const DEFAULT_FORWARD_INTERVAL = 5.0;
+
     public function define(Command $command): void
     {
         $command
@@ -95,6 +97,13 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
                 null,
                 InputOption::VALUE_NONE,
                 'Refuse a sync, a forward or a node secret over a connection that is not TLS or a unix socket',
+            )
+            ->addOption(
+                'forward-interval',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'The seconds between ppolicy-state forwarding polls, which a replica adopts',
+                (string) self::DEFAULT_FORWARD_INTERVAL,
             );
     }
 
@@ -104,11 +113,13 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
     public static function serveAsProvider(
         ServerOptions $options,
         bool $requireConfidentiality = false,
+        float $forwardInterval = self::DEFAULT_FORWARD_INTERVAL,
     ): void {
         $options->setReplicationConfig(ReplicationConfig::forProvider(new NodeId(self::PROVIDER_ID)));
         $options->getInitialSettings()->setReplication(new ReplicationSettings(
             requireConfidentiality: $requireConfidentiality,
             pollInterval: self::SYNC_POLL_INTERVAL,
+            forwardInterval: $forwardInterval,
         ));
     }
 
@@ -120,6 +131,10 @@ final class SyncOptionGroup implements ServerOptionGroupInterface
             self::serveAsProvider(
                 $options,
                 requireConfidentiality: $input->getOption('require-sync-confidentiality') === true,
+                forwardInterval: (float) $this->getStringOption(
+                    $input,
+                    'forward-interval',
+                ),
             );
         }
         TestServerOptions::addRules(

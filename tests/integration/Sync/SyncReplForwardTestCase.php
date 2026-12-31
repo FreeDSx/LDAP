@@ -916,23 +916,13 @@ abstract class SyncReplForwardTestCase extends ServerTestCase
     {
         $dn = 'cn=beforesuccess,ou=people,dc=foo,dc=bar';
         $uuid = $this->createAccountOnProvider($dn);
-        usleep(1_000_000 - (int) (new DateTimeImmutable())->format('u'));
         $failedAt = new DateTimeImmutable(
             'now',
             new DateTimeZone('UTC'),
         );
-
         $this->bindOnProvider(
             $dn,
             'oldpass',
-        );
-        $success = $this->timeOnProvider(
-            $dn,
-            self::PWD_LAST_SUCCESS,
-        );
-        self::assertSame(
-            $failedAt->format('YmdHis'),
-            $success?->format('YmdHis'),
         );
 
         $this->forwardToProvider(

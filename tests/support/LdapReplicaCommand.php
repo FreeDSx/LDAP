@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use FreeDSx\Ldap\ClientOptions;
-use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\LdapServer;
@@ -24,7 +23,6 @@ use FreeDSx\Ldap\Server\Config\ReplicationConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
@@ -71,8 +69,6 @@ final class LdapReplicaCommand extends Command
      * Tests assert on forwarded bind state, so they should not wait a production drain for it.
      */
     private const FORWARD_INTERVAL = 0.05;
-
-    private const FORWARD_INTERVAL_SETTING = 'freeDSxReplicationForwardInterval';
 
     private const DOWN_PROVIDER_BACKOFF = 0.5;
 
@@ -298,13 +294,7 @@ final class LdapReplicaCommand extends Command
             register_shutdown_function(static fn() => $provider->stop());
         }
         if (!$providerDown && $this->getStringOption($input, 'scripted-provider') === '') {
-            $this->registerReplica(
-                $providerPort,
-                (float) $this->getStringOption(
-                    $input,
-                    'forward-interval',
-                ),
-            );
+            $this->registerReplica($providerPort);
         }
 
         $options->setReplicationConfig(ReplicationConfig::forReplica(
@@ -485,6 +475,10 @@ final class LdapReplicaCommand extends Command
         $args[] = '--manager';
         $args[] = '--lockout-policy';
         $args[] = '--deny-replica-forward=dc=other,dc=test';
+        $args[] = '--forward-interval=' . $this->getStringOption(
+            $input,
+            'forward-interval',
+        );
 
         // The provider's password section reaches the replica, which serves it in place of its own options.
         if ($input->getOption('report-account-lock') === true) {
@@ -563,14 +557,10 @@ final class LdapReplicaCommand extends Command
     }
 
     /**
-     * Registers this replica as a read-only node and gives the provider the forward interval the replica will adopt.
-     *
      * @throws OperationException
      */
-    private function registerReplica(
-        int $providerPort,
-        float $forwardInterval,
-    ): void {
+    private function registerReplica(int $providerPort): void
+    {
         $manager = new LdapClient((new ClientOptions())
             ->setServers(['127.0.0.1'])
             ->setPort($providerPort));
@@ -590,16 +580,6 @@ final class LdapReplicaCommand extends Command
 
         try {
             $this->createRegistration($manager);
-            $manager->sendAndReceive(Operations::modify(
-                ConfigDn::Replication->value,
-                Change::replace(
-                    self::FORWARD_INTERVAL_SETTING,
-                    (string) max(
-                        1,
-                        (int) round($forwardInterval * 1000),
-                    ),
-                ),
-            ));
         } finally {
             $manager->unbind();
         }
