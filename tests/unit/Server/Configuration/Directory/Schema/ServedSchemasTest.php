@@ -115,6 +115,21 @@ final class ServedSchemasTest extends TestCase
         );
     }
 
+    public function test_a_replica_keeps_the_last_schema_it_could_use_once_a_set_is_unusable(): void
+    {
+        $this->storeBadge();
+        $usable = $this->subject->readOrLastUsable();
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry(
+            'broken',
+            ['( broken'],
+        )));
+
+        self::assertSame(
+            $usable,
+            $this->subject->readOrLastUsable(),
+        );
+    }
+
     private static function initializedContainer(): Entry
     {
         return EntryFixture::withUuid(Entry::fromArray(

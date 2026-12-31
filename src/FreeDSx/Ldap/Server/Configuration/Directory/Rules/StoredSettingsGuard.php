@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemaGuard;
 
 /**
  * Whether the stored settings allow an entry to be added, moved or deleted.
@@ -33,9 +34,20 @@ readonly class StoredSettingsGuard
         private SharedEntryRules $sharedEntries,
         private SharedPolicyGuard $policies,
         private AdministratorEntryGuard $administrators,
+        private StoredSchemaGuard $schemas,
     ) {}
 
     /**
+     * Takes what an add of the entry must lock before it reads anything.
+     */
+    public function lockToAdd(Dn $dn): void
+    {
+        $this->schemas->lockToAdd($dn);
+    }
+
+    /**
+     * Expects the caller to hold the locks the add needs.
+     *
      * @throws OperationException
      */
     public function assertMayAdd(
@@ -43,6 +55,7 @@ readonly class StoredSettingsGuard
         WriteContext $context,
     ): void {
         $this->sharedEntries->assertValid($entry);
+        $this->schemas->assertAddable($entry);
         $this->administrators->assertMayAdd(
             $entry->getDn(),
             $context,
@@ -74,6 +87,7 @@ readonly class StoredSettingsGuard
         WriteContext $context,
     ): void {
         $this->policies->assertDeletable($dn);
+        $this->schemas->assertDeletable($dn);
         $this->administrators->assertMayDelete(
             $dn,
             $context,

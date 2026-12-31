@@ -29,7 +29,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 
 use function ksort;
-use function strtolower;
 
 /**
  * Places replicated entries by entryUUID, moving aside any entry in the way rather than overwriting it.
@@ -38,24 +37,15 @@ use function strtolower;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ReplicaMoves
+readonly class ReplicaMoves
 {
-    /**
-     * @var array<string, string> the DN each entry was moved aside from, keyed by lowercased entryUUID
-     */
-    private array $parked = [];
-
-    /**
-     * @var array<string, true> the parked entries already carried over one sync point, keyed by lowercased entryUUID
-     */
-    private array $carried = [];
-
     public function __construct(
-        private readonly ReadEntryInterface $reader,
-        private readonly ListEntryInterface $lister,
-        private readonly WriteEntryInterface $writer,
-        private readonly NamingContextRegistry $namingContexts,
-        private readonly AttributeTypeSpelling $spelling,
+        private ReadEntryInterface $reader,
+        private ListEntryInterface $lister,
+        private WriteEntryInterface $writer,
+        private NamingContextRegistry $namingContexts,
+        private AttributeTypeSpelling $spelling,
+        private MovedAsideEntries $movedAside = new MovedAsideEntries(),
     ) {}
 
     /**
@@ -92,7 +82,7 @@ class ReplicaMoves
             $entry,
             links: $links,
         );
-        $this->forget($uuid);
+        $this->movedAside->forget($uuid);
     }
 
     /**
@@ -118,7 +108,7 @@ class ReplicaMoves
             $heldAt,
             $target,
         );
-        $this->forget($uuid);
+        $this->movedAside->forget($uuid);
     }
 
     /**
@@ -130,20 +120,18 @@ class ReplicaMoves
     {
         $unplaced = [];
 
-        foreach ($this->parked as $uuid => $dn) {
+        foreach ($this->movedAside->all() as $uuid => $dn) {
             if (!$this->isParked($uuid)) {
-                $this->forget($uuid);
+                $this->movedAside->forget($uuid);
 
                 continue;
             }
-            if (!isset($this->carried[$uuid])) {
-                $this->carried[$uuid] = true;
-
+            if ($this->movedAside->carryOver($uuid)) {
                 continue;
             }
 
             $unplaced[] = $dn;
-            $this->forget($uuid);
+            $this->movedAside->forget($uuid);
         }
 
         if ($unplaced !== []) {
@@ -350,7 +338,10 @@ class ReplicaMoves
             $uuid,
             $heldAt,
         );
-        $this->parked[strtolower($uuid)] = $heldAt->toString();
+        $this->movedAside->add(
+            $uuid,
+            $heldAt,
+        );
 
         if ($slot->toString() === $heldAt->toString()) {
             return $slot;
@@ -381,16 +372,6 @@ class ReplicaMoves
         );
 
         return $slot->toString() === $heldAt->toString();
-    }
-
-    private function forget(string $uuid): void
-    {
-        $key = strtolower($uuid);
-
-        unset(
-            $this->parked[$key],
-            $this->carried[$key],
-        );
     }
 
     private function slotOf(

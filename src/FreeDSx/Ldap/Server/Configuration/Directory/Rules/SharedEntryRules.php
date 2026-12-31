@@ -20,9 +20,10 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Policy\PolicyRegistrations;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaRegistrations;
 
 /**
- * What the manager may write to the entries of cn=shared that come and go: nodes, password policies and rules.
+ * What the manager may write to the entries of cn=shared that come and go: nodes, password policies, rules and schemas.
  *
  * @internal
  *
@@ -35,10 +36,11 @@ readonly class SharedEntryRules
         private PolicyRegistrations $policies = new PolicyRegistrations(),
         private AccessRuleRegistrations $accessRules = new AccessRuleRegistrations(),
         private LimitRuleRegistrations $limitRules = new LimitRuleRegistrations(),
+        private SchemaRegistrations $schemas = new SchemaRegistrations(),
     ) {}
 
     /**
-     * Whether the request writes a node, a password policy or a rule.
+     * Whether the request writes a node, a password policy, a rule or a schema.
      *
      * @throws OperationException when it would write one in a way that is never allowed
      */
@@ -47,7 +49,8 @@ readonly class SharedEntryRules
         return $this->nodes->permits($request)
             || $this->policies->permits($request)
             || $this->accessRules->permits($request)
-            || $this->limitRules->permits($request);
+            || $this->limitRules->permits($request)
+            || $this->schemas->permits($request);
     }
 
     /**

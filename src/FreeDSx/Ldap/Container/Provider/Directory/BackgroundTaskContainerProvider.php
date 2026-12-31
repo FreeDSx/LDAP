@@ -14,8 +14,11 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider\Directory;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\ContainerReloadFactory;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\DeferredLinksInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
@@ -30,6 +33,7 @@ use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -62,6 +66,7 @@ use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\NodePasswordRotator;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Rotation\RotationRequest;
 use FreeDSx\Ldap\Sync\Consumer\LdapReplica;
 use FreeDSx\Ldap\Sync\Consumer\LinkedValueFilter;
+use FreeDSx\Ldap\Sync\Consumer\MovedAsideEntries;
 use FreeDSx\Ldap\Sync\Consumer\PasswordStateSettlingCheckpoint;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncCompletionApplier;
@@ -72,6 +77,7 @@ use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigReloadTrigger;
+use FreeDSx\Ldap\Sync\Consumer\StoredSchemaApplier;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 
 /**
@@ -257,31 +263,6 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
         $options = $container->get(ServerOptions::class);
         self::boundReadsByIdleTimeout($config);
 
-        $applier = new VerbatimStorageApplier(
-            $container->get(ListEntryInterface::class),
-            $container->get(WriteEntryInterface::class),
-            $container->get(ReadEntryInterface::class),
-            $container->get(TransactionalWriteInterface::class),
-            new ReplicaMoves(
-                $container->get(ReadEntryInterface::class),
-                $container->get(ListEntryInterface::class),
-                $container->get(WriteEntryInterface::class),
-                $container->get(NamingContextRegistry::class),
-                $container->get(AttributeTypeSpelling::class),
-            ),
-            $container->get(DeferredLinksInterface::class),
-            new LinkedValueFilter(
-                $container->get(LinkedAttributes::class),
-                $container->get(ServerOwnedLinkTargets::class),
-                $options->getLogger(),
-            ),
-            $container->get(NamingContextRegistry::class),
-            new EventLogger(
-                $options->getLogger(),
-                $options->getEventLogPolicy(),
-            ),
-        );
-
         $events = $this->makeReplicaEventLogger(
             $options,
             $config,
@@ -301,7 +282,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
                 new ReconcilingChangeApplier(
                     new DataSyncCompletionApplier(
-                        $applier,
+                        $this->makeStoredSchemaApplier($container),
                         $container->get(DataSyncReadiness::class),
                     ),
                     $container->get(ReplicaPasswordStateStoreInterface::class),
@@ -329,6 +310,58 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
                 ? null
                 : new PcntlShutdownSignals(),
             events: $events,
+        );
+    }
+
+    /**
+     * Builds the storage services of the data sync again for each schema it reads.
+     */
+    private function makeStoredSchemaApplier(Container $container): StoredSchemaApplier
+    {
+        $movedAside = new MovedAsideEntries();
+
+        return new StoredSchemaApplier(
+            $container->get(ServedSchemas::class),
+            fn(ResolvedSchema $schema): VerbatimStorageApplier => $this->makeStorageApplier(
+                $container->get(ContainerReloadFactory::class)->rebuild(
+                    $container->get(ServerOptions::class),
+                    [ResolvedSchema::class => $schema] + $container->get(OpenedStorage::class)->instances(),
+                ),
+                $movedAside,
+            ),
+        );
+    }
+
+    private function makeStorageApplier(
+        Container $container,
+        MovedAsideEntries $movedAside,
+    ): VerbatimStorageApplier {
+        $options = $container->get(ServerOptions::class);
+
+        return new VerbatimStorageApplier(
+            $container->get(ListEntryInterface::class),
+            $container->get(WriteEntryInterface::class),
+            $container->get(ReadEntryInterface::class),
+            $container->get(TransactionalWriteInterface::class),
+            new ReplicaMoves(
+                $container->get(ReadEntryInterface::class),
+                $container->get(ListEntryInterface::class),
+                $container->get(WriteEntryInterface::class),
+                $container->get(NamingContextRegistry::class),
+                $container->get(AttributeTypeSpelling::class),
+                $movedAside,
+            ),
+            $container->get(DeferredLinksInterface::class),
+            new LinkedValueFilter(
+                $container->get(LinkedAttributes::class),
+                $container->get(ServerOwnedLinkTargets::class),
+                $options->getLogger(),
+            ),
+            $container->get(NamingContextRegistry::class),
+            new EventLogger(
+                $options->getLogger(),
+                $options->getEventLogPolicy(),
+            ),
         );
     }
 

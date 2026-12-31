@@ -76,14 +76,14 @@ class ServedSchemas
     }
 
     /**
-     * The schema of a replica, falling back to the shipped one while it cannot use a set of its provider.
+     * The schema of a replica, or the last one it could use while it cannot use a set of its provider.
      */
-    public function readOrShipped(): ResolvedSchema
+    public function readOrLastUsable(): ResolvedSchema
     {
         try {
             return $this->read();
         } catch (UnreadableEntryException) {
-            return new ResolvedSchema(
+            return $this->served ?? new ResolvedSchema(
                 $this->assembly->shipped,
                 $this->clock->now(),
             );

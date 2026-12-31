@@ -120,7 +120,7 @@ final class SchemaContainerProvider implements ContainerProviderInterface
 
         return $container->get(StartupTaskRunnerInterface::class)->run(
             $options->getReplicationConfig()->isConsumer()
-                ? $schemas->readOrShipped(...)
+                ? $schemas->readOrLastUsable(...)
                 : $schemas->read(...),
         );
     }

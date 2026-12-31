@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Schema;
 
+use FreeDSx\Ldap\Entry\Attribute;
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
@@ -25,6 +27,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 
 use function array_filter;
 use function sprintf;
+use function strcasecmp;
 
 /**
  * A schema set as the entry the directory stores it in.
@@ -36,6 +39,34 @@ use function sprintf;
 readonly class SchemaEntry
 {
     public const OBJECT_CLASS = 'freeDSxSchema';
+
+    private const DEFINITIONS = [
+        AttributeTypeOid::NAME_ATTRIBUTE_TYPES,
+        AttributeTypeOid::NAME_OBJECT_CLASSES,
+        AttributeTypeOid::NAME_LDAP_SYNTAXES,
+    ];
+
+    /**
+     * Whether an entry at the DN is a schema set.
+     */
+    public static function isSchema(Dn $dn): bool
+    {
+        return $dn->isChildOf(ConfigDn::Schemas->dn());
+    }
+
+    /**
+     * Whether the attribute holds the definitions of a schema set.
+     */
+    public static function holdsDefinitions(Attribute $attribute): bool
+    {
+        foreach (self::DEFINITIONS as $name) {
+            if (strcasecmp($attribute->getName(), $name) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static function build(SchemaSet $set): Entry
     {
@@ -69,6 +100,7 @@ readonly class SchemaEntry
                 self::OBJECT_CLASS,
             ));
         }
+        self::assertUntagged($entry);
 
         try {
             return new SchemaSet(
@@ -83,6 +115,25 @@ readonly class SchemaEntry
                 $e->getMessage(),
                 previous: $e,
             );
+        }
+    }
+
+    /**
+     * A definition under an option would be stored without ever being used.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function assertUntagged(Entry $entry): void
+    {
+        foreach ($entry->getAttributes() as $attribute) {
+            if (!$attribute->hasOptions() || !self::holdsDefinitions($attribute)) {
+                continue;
+            }
+
+            throw new InvalidArgumentException(sprintf(
+                'The attribute "%s" of a schema cannot carry options.',
+                $attribute->getName(),
+            ));
         }
     }
 }

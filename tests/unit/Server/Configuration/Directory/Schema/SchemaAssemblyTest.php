@@ -105,6 +105,34 @@ final class SchemaAssemblyTest extends TestCase
         $this->subject->withNew([SchemaSetFixture::set('acme')]);
     }
 
+    public function test_a_set_may_be_added_beside_a_stored_one_that_replaces_a_shipped_definition(): void
+    {
+        $schema = $this->subject->withAdded(
+            SchemaSetFixture::set(
+                'shades',
+                ["( 1.3.6.1.4.1.99999.20.3 NAME 'acmeShade' SUP acmeColor )"],
+            ),
+            [SchemaSetFixture::set('acme')],
+        );
+
+        self::assertSame(
+            '2.5.13.2',
+            $schema->getAttributeType('acmeColor')?->equalityOid,
+        );
+        self::assertNotNull($schema->getAttributeType('acmeShade'));
+    }
+
+    public function test_an_added_set_may_not_replace_a_shipped_definition(): void
+    {
+        $this->expectException(UnreadableEntryException::class);
+        $this->expectExceptionMessage(SchemaSetFixture::dn('acme'));
+
+        $this->subject->withAdded(
+            SchemaSetFixture::set('acme'),
+            [],
+        );
+    }
+
     public function test_a_set_may_name_the_definitions_of_another(): void
     {
         $schema = $this->subject->withNew([

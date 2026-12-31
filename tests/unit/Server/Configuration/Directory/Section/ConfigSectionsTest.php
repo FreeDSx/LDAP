@@ -43,7 +43,7 @@ final class ConfigSectionsTest extends TestCase
     }
 
     #[DataProvider('dnProvider')]
-    public function test_only_a_section_or_a_rule_beneath_one_holds_settings(
+    public function test_only_a_section_a_rule_beneath_one_or_a_schema_holds_settings(
         string $dn,
         bool $holdsSettings,
     ): void {
@@ -68,6 +68,10 @@ final class ConfigSectionsTest extends TestCase
         ];
         yield 'a search limit rule' => [
             'cn=a rule,' . ConfigDn::Limits->value,
+            true,
+        ];
+        yield 'a schema' => [
+            'cn=acme,' . ConfigDn::Schemas->value,
             true,
         ];
         yield 'a node' => [
