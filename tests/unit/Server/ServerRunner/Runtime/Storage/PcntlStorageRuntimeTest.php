@@ -41,12 +41,12 @@ final class PcntlStorageRuntimeTest extends TestCase
         );
     }
 
-    public function test_it_writes_in_place_even_when_configured_to_serialize_swoole_writes(): void
+    public function test_it_writes_in_place_even_when_the_database_makes_one_write_at_a_time(): void
     {
         self::assertInstanceOf(
             ImmediateWriterQueue::class,
             $this->subject->writerQueue(
-                PdoConfig::forSqlite('/var/lib/ldap.sqlite')->setSerializeSwooleWrites(true),
+                PdoConfig::forSqlite('/var/lib/ldap.sqlite'),
                 new WriteScope(),
                 static function (): void {},
             ),

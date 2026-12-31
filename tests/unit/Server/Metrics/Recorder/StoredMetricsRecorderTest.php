@@ -33,16 +33,12 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\TaskMetrics;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
-use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Metrics\UntrackedObservation;
 
 final class StoredMetricsRecorderTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     private StoredMetricsRecorder $subject;
 
     protected function setUp(): void
@@ -391,10 +387,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_the_gauges_are_the_sum_of_every_worker(string $storeKind): void
+    public function test_the_gauges_are_the_sum_of_every_worker(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $one = $this->workerOn(
             $store,
@@ -423,10 +418,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_discards_the_gauges_its_predecessor_left_behind(string $storeKind): void
+    public function test_a_restarted_worker_discards_the_gauges_its_predecessor_left_behind(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $killed = $this->workerOn(
             $store,
@@ -456,10 +450,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_leaves_the_cumulative_counters_alone(string $storeKind): void
+    public function test_a_restarted_worker_leaves_the_cumulative_counters_alone(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $killed = $this->workerOn(
             $store,
@@ -482,10 +475,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_one_reload_of_a_pool_is_counted_once_rather_than_once_per_worker(string $storeKind): void
+    public function test_one_reload_of_a_pool_is_counted_once_rather_than_once_per_worker(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         foreach ([0, 1, 2, 3] as $workerId) {
             $this->workerOn(
@@ -503,10 +495,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_it_counts_the_workers_that_reported_for_duty(string $storeKind): void
+    public function test_it_counts_the_workers_that_reported_for_duty(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         foreach ([0, 1, 2] as $workerId) {
             $this->workerOn(
@@ -521,10 +512,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_the_task_process_is_not_counted_as_a_worker(string $storeKind): void
+    public function test_the_task_process_is_not_counted_as_a_worker(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
         $this->workerOn(
             $store,
             0,
@@ -540,10 +530,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_task_process_shows_the_tasks_its_predecessor_ran_as_stopped(string $storeKind): void
+    public function test_a_restarted_task_process_shows_the_tasks_its_predecessor_ran_as_stopped(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
         $this->taskProcessOn(
             $store,
             2,
@@ -562,10 +551,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_does_not_add_to_the_worker_count_twice(string $storeKind): void
+    public function test_a_restarted_worker_does_not_add_to_the_worker_count_twice(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         foreach ([0, 1, 0] as $workerId) {
             $this->workerOn(
@@ -580,10 +568,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_keeps_the_replica_times_its_predecessor_recorded(string $storeKind): void
+    public function test_a_restarted_worker_keeps_the_replica_times_its_predecessor_recorded(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $this->workerOn(
             $store,
@@ -612,10 +599,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_shows_the_replica_its_predecessor_ran_as_stopped(string $storeKind): void
+    public function test_a_restarted_worker_shows_the_replica_its_predecessor_ran_as_stopped(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $this->workerOn(
             $store,
@@ -637,10 +623,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_shows_both_syncs_its_predecessor_ran_as_stopped(string $storeKind): void
+    public function test_a_restarted_worker_shows_both_syncs_its_predecessor_ran_as_stopped(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
         $predecessor = $this->workerOn(
             $store,
             0,
@@ -668,10 +653,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_another_worker_starting_leaves_the_replica_state_alone(string $storeKind): void
+    public function test_another_worker_starting_leaves_the_replica_state_alone(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
 
         $replicaWorker = $this->workerOn(
             $store,
@@ -752,11 +736,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_a_restarted_worker_shows_the_tasks_its_predecessor_ran_as_stopped_and_keeps_their_counts(
-        string $storeKind,
-    ): void {
-        $store = $this->storeOf($storeKind);
+    public function test_a_restarted_worker_shows_the_tasks_its_predecessor_ran_as_stopped_and_keeps_their_counts(): void
+    {
+        $store = new ArrayMetricsStore();
         $predecessor = $this->workerOn(
             $store,
             0,
@@ -789,10 +771,9 @@ final class StoredMetricsRecorderTest extends TestCase
         );
     }
 
-    #[DataProvider('stores')]
-    public function test_another_worker_starting_leaves_the_task_state_alone(string $storeKind): void
+    public function test_another_worker_starting_leaves_the_task_state_alone(): void
     {
-        $store = $this->storeOf($storeKind);
+        $store = new ArrayMetricsStore();
         $taskWorker = $this->workerOn(
             $store,
             1,
@@ -822,26 +803,6 @@ final class StoredMetricsRecorderTest extends TestCase
         foreach (ReplicaState::cases() as $state) {
             yield $state->value => [$state];
         }
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function stores(): iterable
-    {
-        yield 'process memory' => ['array'];
-        yield 'shared table' => ['swoole'];
-    }
-
-    private function storeOf(string $kind): MetricsStoreInterface
-    {
-        if ($kind !== 'swoole') {
-            return new ArrayMetricsStore();
-        }
-
-        $this->requireSwoole();
-
-        return new SwooleTableMetricsStore(1024);
     }
 
     private function workerOn(

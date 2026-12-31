@@ -29,14 +29,12 @@ final readonly class FailingAcceptSocketServerFactory extends SocketServerFactor
         NetworkConfig $network,
         SocketRuntimeInterface $runtime,
         EventLogger $eventLogger,
-        bool $reusePort,
         private int $failingAccepts,
     ) {
         parent::__construct(
             $network,
             $runtime,
             $eventLogger,
-            $reusePort,
         );
     }
 

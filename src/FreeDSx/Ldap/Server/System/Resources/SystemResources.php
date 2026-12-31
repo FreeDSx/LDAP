@@ -64,7 +64,6 @@ class SystemResources
         private readonly CpuCount $cpus = new CpuCount(),
         ?OpenFileLimit $openFileLimit = null,
         ?MemoryLimit $memoryLimit = null,
-        private readonly string $osFamily = PHP_OS_FAMILY,
         ?bool $isCodeShared = null,
         private readonly PhpIni $ini = new PhpIni(),
     ) {
@@ -203,15 +202,6 @@ class SystemResources
 
         return $limit === null
             || $limit - memory_get_usage() >= $bytes;
-    }
-
-    /**
-     * Whether the platform spreads new connections across the processes listening on one port.
-     */
-    public function spreadsSharedPortConnections(): bool
-    {
-        // Only Linux load-balances plain SO_REUSEPORT, the form Swoole sets; elsewhere one listener takes every connection.
-        return $this->osFamily === 'Linux';
     }
 
     /**

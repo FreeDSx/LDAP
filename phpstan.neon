@@ -10,8 +10,6 @@ parameters:
         - %currentWorkingDirectory%/resources/scripts
         - %currentWorkingDirectory%/src
         - %currentWorkingDirectory%/tests
-    scanDirectories:
-        - %currentWorkingDirectory%/vendor/swoole/ide-helper/src
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:

@@ -24,15 +24,10 @@ final class CiThresholds
      * @var list<string>
      */
     public const KNOWN_PROFILES = [
-        'memory:swoole',
         'memory:fiber',
         'sqlite:pcntl',
-        'sqlite:swoole',
-        'sqlite:swoole-pool',
         'sqlite:fiber',
         'mysql:pcntl',
-        'mysql:swoole',
-        'mysql:swoole-pool',
         'mysql:fiber',
     ];
 
@@ -42,10 +37,7 @@ final class CiThresholds
      * @var list<string>
      */
     private const SINGLE_PROCESS_PROFILES = [
-        'memory:swoole',
         'memory:fiber',
-        'sqlite:swoole',
-        'mysql:swoole',
     ];
 
     /**

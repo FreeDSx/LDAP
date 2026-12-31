@@ -16,7 +16,6 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\TaskProcess;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\RunnerArgsTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 
@@ -88,7 +87,7 @@ abstract class ServerRunnerTestCase extends ServerTestCase
         return $this->pidsFrom(sprintf(
             'pgrep -P %d -f %s',
             $this->serverPid(),
-            escapeshellarg(TaskProcess::TITLE),
+            escapeshellarg('freedsx: background tasks'),
         ));
     }
 

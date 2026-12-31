@@ -71,28 +71,6 @@ final class WorkerLimitTest extends TestCase
         );
     }
 
-    public function test_a_unix_socket_limits_the_workers_to_one(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4));
-        $this->options->getNetworkConfig()->setTransport('unix');
-
-        self::assertSame(
-            [1, SingleWorkerReason::UnixSocket],
-            $this->workersAndReason(true),
-        );
-    }
-
-    public function test_the_backend_is_named_when_it_and_a_unix_socket_both_limit_the_workers(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4));
-        $this->options->getNetworkConfig()->setTransport('unix');
-
-        self::assertSame(
-            [1, SingleWorkerReason::StorageNotShareable],
-            $this->workersAndReason(false),
-        );
-    }
-
     #[DataProvider('fiberWorkersProvider')]
     public function test_fiber_workers_share_one_listener_where_php_can_fork_them(
         bool $canFork,
@@ -106,7 +84,6 @@ final class WorkerLimitTest extends TestCase
             [$workers, $reason],
             $this->workersAndReason(true),
         );
-        self::assertFalse($this->limit(true)->bindsEachWorker());
     }
 
     /**

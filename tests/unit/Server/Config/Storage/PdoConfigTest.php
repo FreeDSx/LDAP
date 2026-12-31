@@ -111,22 +111,6 @@ final class PdoConfigTest extends TestCase
         );
     }
 
-    public function test_sqlite_serializes_writes_by_default(): void
-    {
-        self::assertTrue(PdoConfig::forSqlite(':memory:')->getSerializeSwooleWrites());
-    }
-
-    public function test_mysql_does_not_serialize_writes_by_default(): void
-    {
-        $config = PdoConfig::forMysql(
-            'mysql:host=localhost;dbname=ldap',
-            'user',
-            'secret',
-        );
-
-        self::assertFalse($config->getSerializeSwooleWrites());
-    }
-
     public function test_it_initializes_the_schema_by_default(): void
     {
         self::assertTrue(PdoConfig::forSqlite(':memory:')->getInitializeSchema());
@@ -148,7 +132,6 @@ final class PdoConfigTest extends TestCase
     public function test_the_setters_override_the_driver_defaults(): void
     {
         $config = PdoConfig::forSqlite(':memory:')
-            ->setSerializeSwooleWrites(false)
             ->setInitializeSchema(false)
             ->setSubstringIndexMode(SubstringIndexMode::None)
             ->setSqliteHeapLimit(1_048_576)
@@ -156,7 +139,6 @@ final class PdoConfigTest extends TestCase
             ->setSqliteMmapSize(0)
             ->setSqliteDurableCommits(false);
 
-        self::assertFalse($config->getSerializeSwooleWrites());
         self::assertFalse($config->getInitializeSchema());
         self::assertSame(
             SubstringIndexMode::None,

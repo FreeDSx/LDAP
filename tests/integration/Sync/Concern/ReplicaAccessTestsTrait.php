@@ -385,16 +385,6 @@ trait ReplicaAccessTestsTrait
 
     public function test_a_replicas_credential_policy_refuses_an_account_over_sasl_external(): void
     {
-        $isSwoole = in_array(
-            '--runner=swoole',
-            static::runnerArgs(),
-            true,
-        );
-
-        if ($isSwoole) {
-            self::markTestSkipped('The Swoole runner refuses SASL EXTERNAL.');
-        }
-
         $this->createServerProcess(
             'tcp',
             [

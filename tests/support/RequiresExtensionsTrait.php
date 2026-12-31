@@ -22,11 +22,6 @@ use function sprintf;
  */
 trait RequiresExtensionsTrait
 {
-    protected function requireSwoole(): void
-    {
-        $this->requireExtension('swoole');
-    }
-
     protected function requirePcntl(): void
     {
         $this->requireExtension('pcntl');

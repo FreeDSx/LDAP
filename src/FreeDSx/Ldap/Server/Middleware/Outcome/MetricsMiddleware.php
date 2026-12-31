@@ -44,7 +44,7 @@ final readonly class MetricsMiddleware implements MiddlewareInterface
 {
     /**
      * @param MetricsRollupCoordinator|null $rollup Streams each op to the parent so cn=monitor stays fresh on
-     *                                              long-lived connections (null under Swoole and when monitor is off).
+     *                                              long-lived connections (null when clients share a process or monitor is off).
      */
     public function __construct(
         private MetricsRecorderInterface $recorder,

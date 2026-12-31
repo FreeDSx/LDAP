@@ -43,40 +43,12 @@ final class RunnerConfigTest extends TestCase
     public function test_it_takes_the_mode_and_workers_from_the_constructor(): void
     {
         $subject = new RunnerConfig(
-            RunnerMode::Swoole,
+            RunnerMode::Fiber,
             4,
         );
 
         self::assertSame(
-            RunnerMode::Swoole,
-            $subject->getMode(),
-        );
-        self::assertSame(
-            4,
-            $subject->getWorkers(),
-        );
-    }
-
-    public function test_it_builds_a_coroutine_runner_that_auto_detects_its_workers_by_default(): void
-    {
-        $subject = RunnerConfig::forSwoole();
-
-        self::assertSame(
-            RunnerMode::Swoole,
-            $subject->getMode(),
-        );
-        self::assertSame(
-            RunnerConfig::AUTO_DETECT_WORKERS,
-            $subject->getWorkers(),
-        );
-    }
-
-    public function test_it_builds_a_coroutine_runner_with_a_fixed_worker_count(): void
-    {
-        $subject = RunnerConfig::forSwoole(4);
-
-        self::assertSame(
-            RunnerMode::Swoole,
+            RunnerMode::Fiber,
             $subject->getMode(),
         );
         self::assertSame(
@@ -116,10 +88,9 @@ final class RunnerConfigTest extends TestCase
     public function test_clients_share_a_process_unless_each_has_its_own(): void
     {
         self::assertSame(
-            [false, true, true],
+            [false, true],
             [
                 RunnerConfig::forPcntl()->sharesProcess(),
-                RunnerConfig::forSwoole()->sharesProcess(),
                 RunnerConfig::forFiber()->sharesProcess(),
             ],
         );
@@ -130,7 +101,7 @@ final class RunnerConfigTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new RunnerConfig(
-            RunnerMode::Swoole,
+            RunnerMode::Fiber,
             -1,
         );
     }

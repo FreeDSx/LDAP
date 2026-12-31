@@ -571,7 +571,6 @@ trait WriteOperationTestsTrait
 
     public function testARelaxedAddRefusesAnEntryUuidAnotherEntryHolds(): void
     {
-        // The lookup runs inside the add's transaction, which on Swoole is the writer's connection.
         $this->stopServer();
         $this->createServerProcess(
             'tcp',

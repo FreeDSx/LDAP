@@ -102,8 +102,7 @@ The manager can change the policy with a modify. Its storage scheme can only be 
 With no password configured, the manager cannot simple bind. To let it bind only by certificate, map a client
 certificate to `dn:cn=manager,cn=config` with an `ExternalCredentialMapperInterface` for SASL EXTERNAL. The default
 mapper never maps a certificate to an entry in cn=config or cn=shared. Start the server once to store the manager, then
-add the [fingerprint](Configuration.md#requirecertificatefingerprint) offline the way a password is recovered below. The
-Swoole runner does not support SASL EXTERNAL.
+add the [fingerprint](Configuration.md#requirecertificatefingerprint) offline the way a password is recovered below.
 
 To recover a lost password, replay a modify of the manager's `userPassword` offline:
 

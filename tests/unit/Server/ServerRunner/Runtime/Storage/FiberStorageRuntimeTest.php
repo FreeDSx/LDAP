@@ -83,12 +83,12 @@ final class FiberStorageRuntimeTest extends TestCase
     public static function writerQueuesProvider(): array
     {
         return [
-            'SQLite, whatever Swoole is told to do' => [
-                PdoConfig::forSqlite('/var/lib/ldap.sqlite')->setSerializeSwooleWrites(false),
+            'SQLite' => [
+                PdoConfig::forSqlite('/var/lib/ldap.sqlite'),
                 EventLoopWriterQueue::class,
             ],
-            'MySQL, whatever Swoole is told to do' => [
-                self::mysql()->setSerializeSwooleWrites(true),
+            'MySQL' => [
+                self::mysql(),
                 ImmediateWriterQueue::class,
             ],
         ];

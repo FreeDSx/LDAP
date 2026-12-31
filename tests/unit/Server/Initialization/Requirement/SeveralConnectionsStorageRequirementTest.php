@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\ServerOptions;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -35,26 +34,12 @@ final class SeveralConnectionsStorageRequirementTest extends TestCase
         $this->subject = new SeveralConnectionsStorageRequirement($this->options);
     }
 
-    /**
-     * @return array<string, array{RunnerConfig, string}>
-     */
-    public static function runnerProvider(): array
+    public function test_an_in_memory_sqlite_database_is_refused_naming_the_runner(): void
     {
-        return [
-            'swoole' => [RunnerConfig::forSwoole(1), 'The Swoole runner opens several database connections'],
-            'fiber' => [RunnerConfig::forFiber(), 'The Fiber runner opens several database connections'],
-        ];
-    }
-
-    #[DataProvider('runnerProvider')]
-    public function test_an_in_memory_sqlite_database_is_refused_naming_the_runner(
-        RunnerConfig $runner,
-        string $expectedMessage,
-    ): void {
-        $this->options->setRunnerConfig($runner);
+        $this->options->setRunnerConfig(RunnerConfig::forFiber());
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage($expectedMessage);
+        $this->expectExceptionMessage('The Fiber runner opens several database connections');
 
         $this->subject->assertMet();
     }

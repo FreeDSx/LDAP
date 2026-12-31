@@ -14,8 +14,6 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer;
 
 use Fiber;
-use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
-use Swoole\Coroutine;
 
 use function spl_object_id;
 
@@ -34,8 +32,6 @@ final class WriteScope
     private ?int $owner = null;
 
     private int $depth = 0;
-
-    public function __construct(private readonly PhpRuntime $php = new PhpRuntime()) {}
 
     public function enter(): void
     {
@@ -64,13 +60,9 @@ final class WriteScope
     private function currentTask(): int
     {
         $fiber = Fiber::getCurrent();
-        if ($fiber !== null) {
-            return spl_object_id($fiber);
-        }
 
-        // Loaded or not, there is no coroutine under any other runner.
-        return $this->php->hasExtension('swoole')
-            ? Coroutine::getCid()
-            : self::NO_TASK;
+        return $fiber === null
+            ? self::NO_TASK
+            : spl_object_id($fiber);
     }
 }

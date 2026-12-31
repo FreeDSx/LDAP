@@ -9,7 +9,6 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\EventLoopSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\LongLivedTask;
@@ -20,7 +19,6 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -29,13 +27,12 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\AccessControl\SlowlyHidingPolicyFactory;
 use Tests\Support\FreeDSx\Ldap\Server\FailingAcceptSocketServerFactory;
-use Tests\Support\FreeDSx\Ldap\Server\FailingBindSocketServerFactory;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\BackgroundTask\FaultFileTask;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\FailingChildForker;
 use Tests\Support\FreeDSx\Ldap\Storage\HeldWriterQueue;
 
 /**
- * Forks, accepts, binds, tasks, writes and searches that fail or stall on cue, swapped into the server's container.
+ * Forks, accepts, tasks, writes and searches that fail or stall on cue, swapped into the server's container.
  */
 final class FaultOptionGroup implements OptionGroupInterface
 {
@@ -57,13 +54,6 @@ final class FaultOptionGroup implements OptionGroupInterface
                 InputOption::VALUE_REQUIRED,
                 'Fail this many accepts in each accepting process before accepting for real; 0 for none',
                 '0',
-            )
-            ->addOption(
-                'fail-bind-when',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Fail every listening socket bind while this file exists, as a worker that cannot start would',
-                '',
             )
             ->addOption(
                 'crash-task-when',
@@ -132,18 +122,6 @@ final class FaultOptionGroup implements OptionGroupInterface
                 $options,
                 $loop,
                 $failAccept,
-            );
-        }
-
-        $failBindWhen = $this->getStringOption(
-            $input,
-            'fail-bind-when',
-        );
-        if ($failBindWhen !== '') {
-            $instances[SocketServerFactory::class] = $this->failingBindFactory(
-                $options,
-                $loop,
-                $failBindWhen,
             );
         }
 
@@ -226,25 +204,7 @@ final class FaultOptionGroup implements OptionGroupInterface
                 $loop,
             ),
             eventLogger: $this->eventLogger($options),
-            reusePort: $this->reusesPort($options),
             failingAccepts: $failAccept,
-        );
-    }
-
-    private function failingBindFactory(
-        ServerOptions $options,
-        EventLoop $loop,
-        string $faultFile,
-    ): FailingBindSocketServerFactory {
-        return new FailingBindSocketServerFactory(
-            network: $options->getNetworkConfig(),
-            runtime: $this->runtime(
-                $options,
-                $loop,
-            ),
-            eventLogger: $this->eventLogger($options),
-            reusePort: $this->reusesPort($options),
-            faultFile: $faultFile,
         );
     }
 
@@ -254,7 +214,6 @@ final class FaultOptionGroup implements OptionGroupInterface
     ): SocketRuntimeInterface {
         return match ($options->getRunnerConfig()->getMode()) {
             RunnerMode::Pcntl => new PcntlSocketRuntime(),
-            RunnerMode::Swoole => new SwooleSocketRuntime(),
             RunnerMode::Fiber => new FiberSocketRuntime($loop),
         };
     }
@@ -266,7 +225,6 @@ final class FaultOptionGroup implements OptionGroupInterface
     ): SleeperInterface {
         return match ($options->getRunnerConfig()->getMode()) {
             RunnerMode::Pcntl => new BlockingSleeper(),
-            RunnerMode::Swoole => new CoroutineSleeper(),
             RunnerMode::Fiber => new EventLoopSleeper(
                 $loop,
                 $tasks,
@@ -280,13 +238,5 @@ final class FaultOptionGroup implements OptionGroupInterface
             $options->getLogger(),
             $options->getEventLogPolicy(),
         );
-    }
-
-    private function reusesPort(ServerOptions $options): bool
-    {
-        $runnerConfig = $options->getRunnerConfig();
-
-        return $runnerConfig->getMode() === RunnerMode::Swoole
-            && $runnerConfig->getWorkers() !== 1;
     }
 }

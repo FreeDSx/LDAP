@@ -76,7 +76,7 @@ final readonly class ServerSettings
 
         if ($backend === Backend::Memory && $runner === RunnerMode::Pcntl) {
             throw new InvalidArgumentException(
-                'InMemoryStorage requires the Swoole or fiber runner: pcntl fork children each hold their own copy '
+                'InMemoryStorage requires the fiber runner: pcntl fork children each hold their own copy '
                 . 'of the seed entries, so writes never propagate between connections.',
             );
         }

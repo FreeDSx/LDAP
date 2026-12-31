@@ -57,7 +57,7 @@ use function strlen;
 use function strtolower;
 
 /**
- * Array-backed storage for a runner that serves every connection from one process, such as Swoole.
+ * Array-backed storage for a runner that serves every connection from one process.
  *
  * @internal built from InMemoryStorageConfig via DatabaseConfig
  *

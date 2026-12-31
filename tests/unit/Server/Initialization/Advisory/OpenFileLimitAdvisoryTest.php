@@ -29,10 +29,10 @@ final class OpenFileLimitAdvisoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forFiber(1));
     }
 
-    public function test_it_warns_when_swoole_reaches_the_open_file_limit_before_the_connection_limit(): void
+    public function test_it_warns_when_the_open_file_limit_is_reached_before_the_connection_limit(): void
     {
         self::assertEquals(
             [
@@ -49,7 +49,7 @@ final class OpenFileLimitAdvisoryTest extends TestCase
         );
     }
 
-    public function test_it_does_not_warn_when_swoole_has_open_files_for_every_connection(): void
+    public function test_it_does_not_warn_when_there_are_open_files_for_every_connection(): void
     {
         self::assertSame(
             [],

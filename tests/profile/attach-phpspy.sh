@@ -16,8 +16,8 @@ RATE_HZ="${2:-249}"
 OUT="${3:-/tmp/phpspy}"
 THREADS="${4:-64}"
 
-# Query workers are left out, and the Swoole runner keeps the command line it was started with.
-PATTERN='^(freedsx: (main|worker|client|task|background)|php[[:space:]].*ldap-backend-storage\.php)'
+# Query workers are left out.
+PATTERN='^freedsx: (main|worker|client|task|background)'
 
 PIDS=$(pgrep -f "$PATTERN" || true)
 if [[ -z "$PIDS" ]]; then
@@ -31,7 +31,7 @@ echo "phpspy tracing $PID_COUNT process(es) [$PIDS] for ${DURATION_S}s at ${RATE
 
 # -H <hz>     : sample rate (>200 helps catch fast paths).
 # -T <n>      : sampler thread pool — needs to comfortably exceed the number of
-#               PHP worker processes/coroutines.
+#               PHP worker processes.
 # -n 128      : max stack depth (deep call chains in the protocol layer).
 # --pgrep     : keep auto-attaching to children forked mid-run (pcntl runner).
 phpspy \
