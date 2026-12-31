@@ -90,7 +90,10 @@ final class ServedConfigurationTest extends TestCase
             $this->options,
             $this->createMock(ServerProtocolFactoryInterface::class),
             new EventLogger($this->logger),
-            new ConnectionCeiling(1_024),
+            new ConnectionCeiling(
+                1_024,
+                processes: 4,
+            ),
         );
 
         self::assertSame(

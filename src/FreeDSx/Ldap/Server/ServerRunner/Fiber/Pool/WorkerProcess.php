@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
 use FreeDSx\Socket\SocketServerInterface;
 
 /**
@@ -30,6 +31,7 @@ readonly class WorkerProcess implements PooledProcessInterface
         private ProcessCounters $counters,
         private WorkerServerConfiguration $configuration,
         private ServerRunner $server,
+        private WorkerBalance $balance,
     ) {}
 
     public function name(int $id): string
@@ -48,7 +50,10 @@ readonly class WorkerProcess implements PooledProcessInterface
         $this->counters->claim($id);
 
         if ($this->configuration->adoptOnStart($id)) {
-            $this->server->serve(new SharedListener($listener));
+            $this->server->serve(new SharedListener(
+                $listener,
+                $this->balance,
+            ));
         }
     }
 }

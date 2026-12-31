@@ -47,10 +47,10 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
         }
 
         $network = $this->options->getNetworkConfig();
-        $maxConnections = $this->ceiling->applyTo($network->getMaxConnections());
+        $maxConnections = $network->getMaxConnections();
         $heldRequestSize = $this->budget->limitFor($network->getMaxHeldRequestSize());
         $isReached = $this->resources->memoryLimit()->isReachedBefore(
-            $maxConnections,
+            $this->ceiling->shareOf($maxConnections),
             $heldRequestSize,
             $this->resources->baseline(),
         );
@@ -64,7 +64,7 @@ readonly class MemoryLimitAdvisory implements AdvisoryInterface
                 ConcurrencyLimitReason::MemoryLimit,
                 [
                     'memory_limit' => $this->resources->memoryLimit()->getBytes(),
-                    'max_connections' => $maxConnections,
+                    'max_connections' => $this->ceiling->applyTo($maxConnections),
                     'max_held_request_size' => $heldRequestSize,
                 ],
             ),

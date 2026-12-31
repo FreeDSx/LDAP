@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 
 use function intdiv;
 use function max;
+use function min;
 
 /**
  * The most query workers a server runs, and the part of its memory that they may use.
@@ -37,6 +38,11 @@ readonly class WorkerLimits
     private const MAX_WRITERS = 4;
 
     /**
+     * Lets other reads of a process go on during a long one.
+     */
+    private const MIN_READERS_OF_PROCESS = 2;
+
+    /**
      * One part in this many of the server's memory is kept for the workers.
      */
     private const MEMORY_PARTS = 4;
@@ -48,11 +54,13 @@ readonly class WorkerLimits
 
     /**
      * @param bool $takeEveryRead Whether short reads run in a worker too.
+     * @param int $processes How many server processes run this many workers each.
      */
     public function __construct(
         private int $readers = 0,
         private int $writers = 0,
         private bool $takeEveryRead = true,
+        private int $processes = 1,
     ) {}
 
     public static function of(
@@ -79,6 +87,38 @@ readonly class WorkerLimits
                 self::MAX_WRITERS,
             ),
         };
+    }
+
+    /**
+     * The limits of one of several server processes, with enough for each even when that adds up to more.
+     */
+    public function dividedAmong(int $processes): self
+    {
+        return new self(
+            max(
+                min(
+                    $this->readers,
+                    self::MIN_READERS_OF_PROCESS,
+                ),
+                intdiv(
+                    $this->readers,
+                    $processes,
+                ),
+            ),
+            max(
+                min(
+                    $this->writers,
+                    1,
+                ),
+                intdiv(
+                    $this->writers,
+                    $processes,
+                ),
+            ),
+            $this->takeEveryRead,
+            // One more process runs the background tasks.
+            $processes > 1 ? $processes + 1 : 1,
+        );
     }
 
     public function areNeeded(): bool
@@ -120,7 +160,7 @@ readonly class WorkerLimits
                 self::MIN_MEMORY,
                 intdiv(
                     $serverMemory,
-                    self::MEMORY_PARTS * $this->total(),
+                    self::MEMORY_PARTS * $this->total() * $this->processes,
                 ),
             );
     }

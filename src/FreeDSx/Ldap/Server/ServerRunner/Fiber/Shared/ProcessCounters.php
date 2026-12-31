@@ -19,10 +19,12 @@ use function array_chunk;
 use function array_column;
 use function array_filter;
 use function array_key_last;
+use function array_slice;
 use function array_sum;
 use function count;
 use function is_int;
 use function max;
+use function min;
 use function pack;
 use function str_repeat;
 use function unpack;
@@ -105,6 +107,26 @@ class ProcessCounters
         return max(
             0,
             ...$this->column($counter),
+        );
+    }
+
+    /**
+     * How far the counter of this process is above the lowest among the first processes of the pool.
+     */
+    public function lead(
+        Counter $counter,
+        int $processes,
+    ): int {
+        $numbers = $this->column($counter);
+        $own = $numbers[$this->process] ?? 0;
+
+        return $own - min(
+            $own,
+            ...array_slice(
+                $numbers,
+                0,
+                $processes,
+            ),
         );
     }
 

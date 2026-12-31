@@ -212,8 +212,7 @@ A provider's sync and password policy forwards have their own requirement; see
 ## Runner Configuration
 
 The process model lives on `FreeDSx\Ldap\Server\Config\RunnerConfig`, passed as the third constructor argument to
-`ServerOptions` or set with `setRunnerConfig()`. It selects the runner and, for Swoole, how many worker processes
-accept connections.
+`ServerOptions` or set with `setRunnerConfig()`. It selects the runner and how many worker processes accept connections.
 
 ```php
 use FreeDSx\Ldap\ServerOptions;
@@ -227,8 +226,8 @@ $options = new ServerOptions(
 );
 ```
 
-`RunnerConfig::forPcntl()` selects the forking runner, which is also the default. `RunnerConfig::forFiber()` serves every
-connection from one process without an extension.
+`RunnerConfig::forPcntl()` selects the forking runner, which is also the default. `RunnerConfig::forFiber()` takes the same
+count as `forSwoole()` and does not need the Swoole extension.
 
 #### setMode
 
@@ -250,7 +249,7 @@ See [When the server can use more than one worker](#when-the-server-can-use-more
 > Only Linux spreads new connections across several Swoole workers; elsewhere, such as on macOS, one worker receives
 > them all.
 
-**Default**: `1`
+**Default**: `0` with `forSwoole()` and `forFiber()`, otherwise `1`
 
 #### setMemoryLimit
 
@@ -263,8 +262,8 @@ RunnerConfig::forSwoole()->setMemoryLimit(2_147_483_648);
 
 * **Swoole:** the processes share it evenly, and auto-detection runs only as many workers as fit. It limits PHP's own
   memory, and connections hold more outside of it.
-* **Fiber:** the same for its one process, with a quarter kept for the [query workers](#setmaxqueryworkers) unless the
-  directory is in memory.
+* **Fiber:** the same, with a quarter kept for the [query workers](#setmaxqueryworkers) unless the directory is in
+  memory.
 * **PCNTL:** the server accepts only as many connections as fit, even when
   [setMaxConnections](#setmaxconnections) is higher. At the defaults, 2 GiB fits about 115, or about 170 with opcache
   turned on (`opcache.enable_cli=1`).
@@ -303,19 +302,22 @@ With MySQL every query runs in one of them. With SQLite only searches that can t
 
 Writes run on up to 4 more with MySQL, and on one more with SQLite. A reload does not change these numbers.
 
+Several [workers](#setworkers) divide these numbers. Each still gets one for writes and at least two for reads, or one if
+you set `1`. With many workers this adds up to more than the number you set.
+
 **Default**: `8`
 
 ### Choosing a runner
 
 |                                     | PCNTL                                              | Swoole                                                               | Fiber                                              |
 |-------------------------------------|----------------------------------------------------|----------------------------------------------------------------------|----------------------------------------------------|
-| Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                | One process serving every connection               |
-| A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       | Delays every other client until it finishes        |
+| Process model                       | A process forked for each connection               | A fixed set of workers, each serving many connections                | The same, or one process on Windows                |
+| A request that is CPU-heavy         | Delays only its own client                         | Delays every other client on the same worker until it finishes       | The same as Swoole                                 |
 | Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache             | About 0.65 MiB, or 0.4 MiB when [tuned](Sizing.md#the-memory-allocator-on-linux) | About 0.07 MiB                         |
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                        | About 0.5 ms                                                         | About the same as Swoole                           |
 | Connections                         | Up to [setMaxConnections](#setmaxconnections)      | Up to [setMaxConnections](#setmaxconnections)                        | The same on PHP 8.6, fewer [before it](#connections-on-the-fiber-runner) |
 | In-memory directory                 | Refused at startup                                 | Supported                                                            | Supported                                          |
-| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | On Windows, the sockets extension; elsewhere, the pcntl extension for [signals](#signals) |
+| Requires                            | The pcntl and posix extensions; not Windows        | The Swoole extension                                                 | On Windows, the sockets extension; elsewhere, the pcntl and posix extensions for several workers and [signals](#signals) |
 
 A CPU-heavy request is one that runs without waiting on the network or disk, such as a bind that verifies an argon2id
 or bcrypt password (10 to 20 ms of CPU for argon2id, the default scheme) or a search returning hundreds of entries. On
@@ -324,8 +326,8 @@ runs.
 
 Prefer PCNTL when binds are frequent and passwords are hashed with argon2id or bcrypt, or when a steady response time
 for small reads matters most. Prefer Swoole for many concurrent or mostly idle connections, clients that connect often,
-binds against cheaper password schemes, or an in-memory directory. Prefer Fiber for the same when one process is enough
-or the Swoole extension is not available.
+binds against cheaper password schemes, or an in-memory directory. Prefer Fiber for the same when the Swoole extension is
+not available.
 
 The figures were measured on Linux over plain LDAP with SQLite storage and a simple bind. See [Sizing](Sizing.md) for
 more on memory.
@@ -335,12 +337,12 @@ more on memory.
 
 ### Connections on the Fiber runner
 
-Before PHP 8.6, a process can wait on at most 1,024 open files at once. The Fiber runner then accepts about 960 clients,
-even when [setMaxConnections](#setmaxconnections) is higher. Set it no higher than that to start without the
-[warning](#concurrency-limits). It accepts fewer once many requests have been in progress at the same time. A proxy
-accepts about half as many, since each client also has a connection to the server behind it.
+Before PHP 8.6, a process can wait on at most 1,024 open files at once. Each worker of the Fiber runner then accepts about
+960 clients, even when [setMaxConnections](#setmaxconnections) is higher. Set it no higher than that for each worker to
+start without the [warning](#concurrency-limits). A worker accepts fewer once many requests have been in progress at the
+same time. A proxy accepts about half as many, since each client also has a connection to the server behind it.
 
-On Windows before PHP 8.6, it accepts about 250 clients.
+On Windows before PHP 8.6, the runner accepts about 250 clients.
 
 ### When the server can use more than one worker
 
@@ -396,7 +398,7 @@ once. The `reason` says which of these applies.
 
 ### Signals
 
-| Signal | Single process | Worker pool |
+| Signal | Single process | Swoole worker pool |
 | --- | --- | --- |
 | `SIGHUP` | Reloads configuration in place | Ignored by the pool master; send it to **any worker** or the process group to reload every worker in place |
 | `SIGUSR1` | Not used | Swoole restarts each worker in turn, which drops paged searches and sync streams; prefer `SIGHUP` |
@@ -408,7 +410,7 @@ a change to a [setting stored in the directory](#directory-stored-configuration)
 
 On Windows, press Ctrl+Break in the console of the server to reload it and Ctrl+C to drain and exit.
 
-Reloading a pool in place means sending `SIGHUP` to a worker or to the process group rather than to the master alone,
+Reloading a Swoole pool in place means sending `SIGHUP` to a worker or to the process group rather than to the master alone,
 because the pool master cannot forward signals. Every worker follows a reload any one of them receives:
 
 ```bash

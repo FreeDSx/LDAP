@@ -86,6 +86,17 @@ final class OpenFileLimitAdvisoryTest extends TestCase
         );
     }
 
+    public function test_it_does_not_warn_when_there_are_open_files_for_the_share_of_each_process(): void
+    {
+        self::assertSame(
+            [],
+            $this->advisoryFor(
+                new OpenFileLimit(1_024),
+                new ConnectionCeiling(processes: 4),
+            )->warnings(),
+        );
+    }
+
     private function advisoryFor(
         OpenFileLimit $openFileLimit,
         ConnectionCeiling $ceiling = new ConnectionCeiling(),

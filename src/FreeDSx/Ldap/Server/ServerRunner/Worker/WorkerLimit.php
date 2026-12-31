@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
@@ -42,6 +43,7 @@ readonly class WorkerLimit
         private SystemResources $resources,
         private PhpRuntime $php,
         private bool $backendSupportsMultipleWorkers,
+        private WorkerLimits $queryWorkers = new WorkerLimits(),
     ) {}
 
     /**
@@ -108,7 +110,7 @@ readonly class WorkerLimit
 
     private function fittingMemory(): int
     {
-        $memoryLimit = $this->options->getRunnerConfig()->getMemoryLimit();
+        $memoryLimit = $this->queryWorkers->memoryLeft($this->options->getRunnerConfig()->getMemoryLimit());
         if ($memoryLimit === null) {
             return self::MAX_AUTO_DETECTED;
         }

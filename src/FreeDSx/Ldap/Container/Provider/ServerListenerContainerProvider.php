@@ -112,6 +112,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedConnectionSlots;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ForkedProcessSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\NoServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\PcntlServerSignals;
@@ -218,6 +219,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(SystemResources::class),
                 $c->get(PhpRuntime::class),
                 $c->get(ProcessTraits::class)->supportsMultipleWorkers,
+                $c->get(WorkerLimits::class),
             ),
             ServerMemory::class => $this->makeServerMemory(...),
             ConnectionCapacity::class => static fn(Container $c): ConnectionCapacity => new ConnectionCapacity(
@@ -282,21 +284,30 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeConnectionCeiling(Container $container): ConnectionCeiling
     {
         $watchable = $container->get(SocketRuntimeInterface::class)->watchableStreams();
-        $workers = $container->get(WorkerLimits::class)->total();
+        $queryWorkers = $this->queryWorkersOfProcess($container)->total();
 
         // Windows counts only what is waited on now, and a client waits on one of its sockets at a time.
         if ($container->get(PhpRuntime::class)->isWindows()) {
             return new ConnectionCeiling(
                 $watchable,
-                $workers + ConnectionCeiling::SPARE_SOCKETS,
+                $queryWorkers + ConnectionCeiling::SPARE_SOCKETS,
             );
         }
+        $limit = $container->get(WorkerLimit::class);
 
         return new ConnectionCeiling(
             $watchable,
-            $workers + ConnectionCeiling::SPARE_DESCRIPTORS,
+            $queryWorkers + ConnectionCeiling::SPARE_DESCRIPTORS,
             $container->get(ProcessTraits::class)->socketsPerClient,
+            // Workers with a listener each do not get the same number of clients.
+            $limit->bindsEachWorker() ? 1 : $limit->workers(),
         );
+    }
+
+    private function queryWorkersOfProcess(Container $container): WorkerLimits
+    {
+        return $container->get(WorkerLimits::class)
+            ->dividedAmong($container->get(WorkerLimit::class)->workers());
     }
 
     private function makeSocketServerFactory(Container $container): SocketServerFactory
@@ -341,7 +352,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
             RunnerMode::Swoole => new SwooleStorageRuntime(),
             RunnerMode::Fiber => new FiberStorageRuntime(
-                $container->get(WorkerLimits::class),
+                $this->queryWorkersOfProcess($container),
                 $container->get(EventLoopTaskSpawner::class),
                 $container->get(ClockInterface::class),
                 $container->get(WorkerPdoFactory::class),
@@ -561,6 +572,12 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                     $workerConfiguration,
                     new SharedConnectionSlots($counters),
                     $signals,
+                ),
+                new WorkerBalance(
+                    $counters,
+                    $container->get(SleeperInterface::class),
+                    $container->get(ClockInterface::class),
+                    $workers,
                 ),
             ),
         );

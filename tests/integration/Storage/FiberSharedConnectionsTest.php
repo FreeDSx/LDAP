@@ -259,7 +259,7 @@ final class FiberSharedConnectionsTest extends TestCase
                     requireConfidentiality: false,
                     pollInterval: 0.05,
                 )))
-            ->setRunnerConfig(RunnerConfig::forFiber())
+            ->setRunnerConfig(RunnerConfig::forFiber(1))
             ->setReplicationConfig(TestServerOptions::providerRole())
             ->setPasswordConfig(new PasswordConfig(storage: TestServerOptions::cheapHashing()));
 
