@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\Counter;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Files\SharedFile;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use FreeDSx\Socket\SocketServerInterface;
@@ -37,6 +38,7 @@ use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\Child\UnforkedChildForker;
 
 use const SIGKILL;
+use const SIGTERM;
 
 final class ProcessPoolTest extends TestCase
 {
@@ -147,6 +149,28 @@ final class ProcessPoolTest extends TestCase
                 $forker->children[1]->reap()?->signal,
                 $subject->isRunning(),
             ],
+        );
+    }
+
+    public function test_only_a_process_ended_by_another_signal_is_reported_once_the_pool_stops(): void
+    {
+        $forker = new UnforkedChildForker(exit: new ChildExit(signal: SIGTERM));
+        $subject = $this->poolWith(
+            $forker,
+            $this->eventLog,
+        );
+        $subject->startDue($this->listener);
+        $forker->children[0]->kill();
+
+        $subject->stop();
+        $subject->reap();
+
+        self::assertSame(
+            [SIGKILL],
+            $this->eventLog->valuesOf(
+                ServerEvent::ProcessLost,
+                EventContext::SIGNAL,
+            ),
         );
     }
 
