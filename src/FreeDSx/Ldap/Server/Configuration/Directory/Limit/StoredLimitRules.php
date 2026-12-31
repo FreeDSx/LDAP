@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Limit;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -35,7 +35,7 @@ readonly class StoredLimitRules
     /**
      * @return list<StoredSearchLimitRule>
      *
-     * @throws UnreadableRuleException when any rule cannot be read
+     * @throws UnreadableEntryException when any rule cannot be read
      */
     public function read(): array
     {
@@ -50,7 +50,7 @@ readonly class StoredLimitRules
             try {
                 $rules[] = LimitRuleEntry::read($entry);
             } catch (InvalidArgumentException $e) {
-                throw new UnreadableRuleException(
+                throw new UnreadableEntryException(
                     $entry->getDn(),
                     $e,
                 );

@@ -37,6 +37,7 @@ final class LimitRuleKindTest extends TestCase
         $this->subject = new LimitRuleKind(
             new StoredLimitRules($this->storage),
             new LimitRuleRegistrations(),
+            [],
         );
     }
 

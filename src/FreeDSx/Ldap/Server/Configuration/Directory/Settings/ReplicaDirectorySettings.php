@@ -15,7 +15,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
@@ -129,7 +129,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
     {
         try {
             $read = $this->accessRules->read();
-        } catch (UnreadableRuleException $e) {
+        } catch (UnreadableEntryException $e) {
             $log->recordUnreadable($e);
 
             return null;
@@ -147,7 +147,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
     {
         try {
             return $this->limitRules->read();
-        } catch (UnreadableRuleException $e) {
+        } catch (UnreadableEntryException $e) {
             $log->recordUnreadable($e);
 
             return null;

@@ -19,9 +19,9 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 use FreeDSx\Ldap\Server\SearchLimits;
 
@@ -47,7 +47,7 @@ readonly class LimitRuleEntry
     public static function build(StoredSearchLimitRule $rule): Entry
     {
         return Entry::fromArray(
-            RuleName::toDn(
+            EntryName::toDn(
                 $rule->name,
                 ConfigDn::Limits,
             )->toString(),
@@ -77,7 +77,7 @@ readonly class LimitRuleEntry
         $values = new SettingValues($entry);
 
         return new StoredSearchLimitRule(
-            RuleName::of($entry),
+            EntryName::of($entry),
             RuleAttributes::orderOf($values),
             RuleSubjectAttributes::read($values),
             new SearchLimits(...SearchCapAttributes::read($values)),

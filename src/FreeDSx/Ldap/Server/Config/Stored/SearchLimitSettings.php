@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use FreeDSx\Ldap\Server\SearchLimits;
 
 use function array_map;
@@ -68,7 +68,7 @@ final class SearchLimitSettings
             static fn(SearchLimitRule $rule): StoredSearchLimitRule => $rule->toStored(),
             $rules,
         ));
-        RuleName::assertDistinct(
+        EntryName::assertDistinct(
             ConfigDn::Limits,
             ...array_map(
                 static fn(StoredSearchLimitRule $rule): string => $rule->name,

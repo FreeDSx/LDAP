@@ -18,13 +18,13 @@ use FreeDSx\Ldap\Entry\Dn;
 use function sprintf;
 
 /**
- * A rule stored in the directory could not be read.
+ * A rule or schema of the shared configuration that the server cannot use.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class UnreadableRuleException extends InvalidArgumentException
+class UnreadableEntryException extends InvalidArgumentException
 {
     public function __construct(
         public readonly Dn $dn,
@@ -32,7 +32,7 @@ class UnreadableRuleException extends InvalidArgumentException
     ) {
         parent::__construct(
             sprintf(
-                'The rule "%s" cannot be read: %s',
+                'The entry "%s" cannot be used: %s',
                 $dn->toString(),
                 $previous->getMessage(),
             ),

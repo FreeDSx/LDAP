@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Container\Provider\Directory;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
-use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
@@ -37,7 +36,6 @@ use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AdministratorEntryGuard;
@@ -46,7 +44,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
-use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\LimitRuleRegistrations;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
@@ -69,6 +66,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\LimitsSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\PasswordSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ReplicationSection;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryKindInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
@@ -82,8 +81,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySetting
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleInitializer;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleKindInterface;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CompleteSharedConfigRequirement;
@@ -319,16 +316,13 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makeAccessRuleInitializer(Container $container): RuleInitializer
+    private function makeAccessRuleInitializer(Container $container): InitialEntryInitializer
     {
-        return $this->makeRuleInitializer(
+        return $this->makeInitialEntryInitializer(
             $container,
             new AccessRuleKind(
                 $container->get(StoredAccessRules::class),
                 $container->get(AccessRuleRegistrations::class),
-            ),
-            array_map(
-                AccessRuleEntry::build(...),
                 $container->get(ServerOptions::class)
                     ->getInitialSettings()
                     ->getAccess()
@@ -337,16 +331,13 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makeLimitRuleInitializer(Container $container): RuleInitializer
+    private function makeLimitRuleInitializer(Container $container): InitialEntryInitializer
     {
-        return $this->makeRuleInitializer(
+        return $this->makeInitialEntryInitializer(
             $container,
             new LimitRuleKind(
                 $container->get(StoredLimitRules::class),
                 $container->get(LimitRuleRegistrations::class),
-            ),
-            array_map(
-                LimitRuleEntry::build(...),
                 $container->get(ServerOptions::class)
                     ->getInitialSettings()
                     ->getSearchLimits()
@@ -355,21 +346,16 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         );
     }
 
-    /**
-     * @param list<Entry> $configured
-     */
-    private function makeRuleInitializer(
+    private function makeInitialEntryInitializer(
         Container $container,
-        RuleKindInterface $kind,
-        array $configured,
-    ): RuleInitializer {
+        InitialEntryKindInterface $kind,
+    ): InitialEntryInitializer {
         $options = $container->get(ServerOptions::class);
 
-        return new RuleInitializer(
+        return new InitialEntryInitializer(
             $container->get(ConfigEntryWriter::class),
             $container->get(ReadEntryInterface::class),
             $kind,
-            $configured,
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),

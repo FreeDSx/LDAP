@@ -294,17 +294,27 @@ final class LinkedAttributes
     public function assertNoneRequired(): void
     {
         foreach ($this->schema->getObjectClasses() as $objectClass) {
-            foreach ($objectClass->must as $name) {
-                if (!$this->links(new Attribute($name))) {
-                    continue;
-                }
+            $this->assertNoneRequiredBy($objectClass);
+        }
+    }
 
-                throw new RuntimeException(sprintf(
-                    'The object class "%s" requires "%s", which is stored as links and can be emptied by a removal.',
-                    $objectClass->primaryName(),
-                    $name,
-                ));
+    /**
+     * @throws RuntimeException when the object class requires a linked attribute
+     */
+    public function assertNoneRequiredBy(ObjectClass $objectClass): void
+    {
+        foreach ($objectClass->must as $nameOrOid) {
+            $name = $this->schema->canonicalAttributeName($nameOrOid);
+
+            if (!$this->links(new Attribute($name))) {
+                continue;
             }
+
+            throw new RuntimeException(sprintf(
+                'The object class "%s" requires "%s", which is stored as links and can be emptied by a removal.',
+                $objectClass->primaryName(),
+                $name,
+            ));
         }
     }
 
@@ -316,43 +326,51 @@ final class LinkedAttributes
     public function assertBacklinksAreDerivable(): void
     {
         foreach ($this->schema->getAttributeTypes() as $type) {
-            $forward = $type->linkedBy();
+            $this->assertBacklinkIsDerivable($type);
+        }
+    }
 
-            if ($forward === null) {
-                continue;
-            }
-            $name = $type->primaryName();
+    /**
+     * @throws RuntimeException when the type declares a back-link that cannot be honoured
+     */
+    public function assertBacklinkIsDerivable(AttributeType $type): void
+    {
+        $forward = $type->linkedBy();
 
-            if (!$this->links(new Attribute($forward))) {
-                throw new RuntimeException(sprintf(
-                    'The attribute "%s" reverses "%s", which is not stored as links.',
-                    $name,
-                    $forward,
-                ));
-            }
+        if ($forward === null) {
+            return;
+        }
+        $name = $type->primaryName();
 
-            if ($this->links(new Attribute($name))) {
-                throw new RuntimeException(sprintf(
-                    'The attribute "%s" is stored as links and cannot also reverse one.',
-                    $name,
-                ));
-            }
+        if (!$this->links(new Attribute($forward))) {
+            throw new RuntimeException(sprintf(
+                'The attribute "%s" reverses "%s", which is not stored as links.',
+                $name,
+                $forward,
+            ));
+        }
 
-            if ($this->carriesUid($forward)) {
-                throw new RuntimeException(sprintf(
-                    'The attribute "%s" cannot reverse "%s" because its values carry a uid.',
-                    $name,
-                    $forward,
-                ));
-            }
+        if ($this->links(new Attribute($name))) {
+            throw new RuntimeException(sprintf(
+                'The attribute "%s" is stored as links and cannot also reverse one.',
+                $name,
+            ));
+        }
 
-            if (!$type->noUserModification) {
-                throw new RuntimeException(sprintf(
-                    'The attribute "%s" reverses "%s" and must be declared NO-USER-MODIFICATION.',
-                    $name,
-                    $forward,
-                ));
-            }
+        if ($this->carriesUid($forward)) {
+            throw new RuntimeException(sprintf(
+                'The attribute "%s" cannot reverse "%s" because its values carry a uid.',
+                $name,
+                $forward,
+            ));
+        }
+
+        if (!$type->noUserModification) {
+            throw new RuntimeException(sprintf(
+                'The attribute "%s" reverses "%s" and must be declared NO-USER-MODIFICATION.',
+                $name,
+                $forward,
+            ));
         }
     }
 

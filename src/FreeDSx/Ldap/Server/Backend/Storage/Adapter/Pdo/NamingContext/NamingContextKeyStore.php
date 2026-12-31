@@ -29,19 +29,25 @@ use function sprintf;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class NamingContextKeyStore implements NamingContextKeyStoreInterface
+readonly class NamingContextKeyStore implements NamingContextKeyStoreInterface
 {
     public function __construct(
-        private readonly PdoConnection $connection,
-        private readonly PdoNamingContextDialectInterface $dialect,
-        private readonly NamingContextRegistry $registry,
-        private readonly NamingContextKeys $keys,
+        private PdoConnection $connection,
+        private PdoNamingContextDialectInterface $dialect,
+        private NamingContextRegistry $registry,
+        private NamingContextKeys $keys,
     ) {}
 
     public function mint(): void
     {
         // Keys read in a transaction that later rolled back may still be held; what is keyed is read afresh.
         $this->keys->forget();
+
+        // Waiting for the write lock of a client's open write would stall a running server.
+        if (count($this->keys->declaredKeys()) === count($this->registry->all())) {
+            return;
+        }
+
         $this->connection->joinAtomic(function (): void {
             foreach ($this->registry->all() as $context) {
                 if ($this->keys->scopeOf($context->suffix()) !== null) {

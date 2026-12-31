@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 
 use function array_map;
 use function usort;
@@ -56,7 +56,7 @@ final class AccessSettings
             static fn(AccessRule $rule): StoredAccessRule => $rule->toStored(),
             $rules,
         ));
-        RuleName::assertDistinct(
+        EntryName::assertDistinct(
             ConfigDn::Access,
             ...array_map(
                 static fn(StoredAccessRule $rule): string => $rule->name,

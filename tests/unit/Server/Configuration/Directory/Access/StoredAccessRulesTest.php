@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\AccessRuleEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
@@ -72,7 +72,7 @@ final class StoredAccessRulesTest extends TestCase
                     'name',
                 ),
                 array_map(
-                    static fn(UnreadableRuleException $e): string => $e->dn->toString(),
+                    static fn(UnreadableEntryException $e): string => $e->dn->toString(),
                     $read->skipped,
                 ),
             ],
@@ -85,7 +85,7 @@ final class StoredAccessRulesTest extends TestCase
     #[DataProvider('possibleDenyProvider')]
     public function test_a_rule_that_may_be_a_deny_and_cannot_be_read_is_refused(array $attributes): void
     {
-        $this->expectException(UnreadableRuleException::class);
+        $this->expectException(UnreadableEntryException::class);
         $this->expectExceptionMessage(AccessRuleFixture::dn('from a later version'));
 
         $this->rulesOf(AccessRuleFixture::deny(

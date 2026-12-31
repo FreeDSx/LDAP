@@ -600,61 +600,17 @@ class LdapServerTest extends TestCase
     }
 
     /**
-     * @param Closure(LdapServer): mixed $write
-     */
-    #[DataProvider('replicaSeedProvider')]
-    public function test_a_read_only_replica_refuses_an_offline_seed_before_preparing_its_directory(
-        Closure $write,
-    ): void {
-        $options = (new ServerOptions(
-            TestServerOptions::database(PdoConfig::forSqlite(':memory:')),
-            networkConfig: NetworkConfig::withPort(33389),
-        ))->setReplicationConfig(TestServerOptions::replicaRole());
-        $directory = $this->createMock(DirectoryPreparationInterface::class);
-        $directory
-            ->expects(self::never())
-            ->method('prepareToWrite');
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('A read-only replica cannot be written locally; write to the provider instead.');
-
-        $write(new LdapServer(
-            $options,
-            Container::forServer(
-                $options,
-                [DirectoryPreparationInterface::class => $directory],
-            ),
-        ));
-    }
-
-    /**
-     * @return iterable<string, array{Closure(LdapServer): mixed}>
-     */
-    public static function replicaSeedProvider(): iterable
-    {
-        yield 'seed' => [
-            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader(self::SEED_LDIF)),
-        ];
-        yield 'seed entries' => [
-            static fn(LdapServer $server): LdapServer => $server->seedEntries([]),
-        ];
-    }
-
-    /**
      * @param Closure(LdapServer): mixed $offline
      */
-    #[DataProvider('preparationProvider')]
-    public function test_an_offline_entry_point_prepares_the_directory_for_what_it_does(
-        Closure $offline,
-        string $prepares,
-        string $skips,
-    ): void {
+    #[DataProvider('readingEntryPointProvider')]
+    public function test_a_dump_or_reindex_prepares_the_directory_only_for_reading(Closure $offline): void
+    {
         $options = new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:')));
         $directory = $this->createMock(DirectoryPreparationInterface::class);
         $directory
             ->expects(self::once())
-            ->method($prepares);
-        foreach ([$skips, 'prepareToServe', 'prepareToReload'] as $never) {
+            ->method('prepareToRead');
+        foreach (['prepareToWrite', 'prepareToServe', 'prepareToReload'] as $never) {
             $directory
                 ->expects(self::never())
                 ->method($never);
@@ -670,35 +626,12 @@ class LdapServerTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{Closure(LdapServer): mixed, string, string}>
+     * @return iterable<string, array{Closure(LdapServer): mixed}>
      */
-    public static function preparationProvider(): iterable
+    public static function readingEntryPointProvider(): iterable
     {
-        yield 'seed' => [
-            static fn(LdapServer $server): LdapServer => $server->seed(new StringLdifLoader('')),
-            'prepareToWrite',
-            'prepareToRead',
-        ];
-        yield 'seed entries' => [
-            static fn(LdapServer $server): LdapServer => $server->seedEntries([]),
-            'prepareToWrite',
-            'prepareToRead',
-        ];
-        yield 'apply changes' => [
-            static fn(LdapServer $server): LdapServer => $server->applyChanges(new StringLdifLoader('')),
-            'prepareToWrite',
-            'prepareToRead',
-        ];
-        yield 'dump' => [
-            static fn(LdapServer $server): LdapServer => $server->dump(new StringLdifOutput()),
-            'prepareToRead',
-            'prepareToWrite',
-        ];
-        yield 'reindex' => [
-            static fn(LdapServer $server): LdapServer => $server->reindex(),
-            'prepareToRead',
-            'prepareToWrite',
-        ];
+        yield 'dump' => [static fn(LdapServer $server): LdapServer => $server->dump(new StringLdifOutput())];
+        yield 'reindex' => [static fn(LdapServer $server): LdapServer => $server->reindex()];
     }
 
     public function test_it_should_dump_seeded_entries_to_the_given_output(): void

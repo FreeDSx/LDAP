@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
+namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
@@ -19,37 +19,42 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
- * One kind of rule that the directory stores beneath a settings entry.
+ * One kind of entry that the directory stores any number of beneath another, such as a rule.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-interface RuleKindInterface
+interface InitialEntryKindInterface
 {
     /**
-     * The settings entry its rules are stored beneath.
+     * The entry that those of this kind are stored beneath.
      */
     public function container(): ConfigDn;
 
     public function objectClass(): string;
 
     /**
-     * Whether the directory stores a rule, readable or not.
+     * @return list<Entry> Each one for the first start to store.
+     */
+    public function configured(): array;
+
+    /**
+     * Whether the directory stores one, readable or not.
      *
      * @throws InvalidArgumentException when one that may not be left out cannot be read
      */
     public function hasStored(): bool;
 
     /**
-     * @return list<Entry> Each readable rule as the server would first store it.
+     * @return list<Entry> Each readable one as the server would first store it.
      *
      * @throws InvalidArgumentException when one that may not be left out cannot be read
      */
     public function stored(): array;
 
     /**
-     * @throws OperationException when the entry is not a rule the server can use
+     * @throws OperationException when the entry is not one the server can use
      */
     public function assertValid(Entry $entry): void;
 }

@@ -11,20 +11,20 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
+namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-final class RuleNameTest extends TestCase
+final class EntryNameTest extends TestCase
 {
     public function test_a_name_holding_a_comma_is_escaped_in_the_dn_only(): void
     {
-        $dn = RuleName::toDn(
+        $dn = EntryName::toDn(
             'staff, all',
             ConfigDn::Access,
         );
@@ -35,7 +35,7 @@ final class RuleNameTest extends TestCase
         );
         self::assertSame(
             'staff, all',
-            RuleName::of(Entry::fromArray(
+            EntryName::of(Entry::fromArray(
                 $dn->toString(),
                 ['cn' => ['staff, all']],
             )),
@@ -46,7 +46,7 @@ final class RuleNameTest extends TestCase
     {
         self::assertSame(
             'a rule',
-            RuleName::of(Entry::fromArray(
+            EntryName::of(Entry::fromArray(
                 'cn=a rule,cn=access,cn=shared',
                 [
                     'cn;lang-en' => ['another name'],
@@ -67,7 +67,7 @@ final class RuleNameTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('one name');
 
-        RuleName::of(Entry::fromArray(
+        EntryName::of(Entry::fromArray(
             $dn,
             ['cn' => $names],
         ));
@@ -96,7 +96,7 @@ final class RuleNameTest extends TestCase
     {
         $this->expectNotToPerformAssertions();
 
-        RuleName::assertDistinct(
+        EntryName::assertDistinct(
             ConfigDn::Limits,
             'hr sync',
             'guests',
@@ -108,7 +108,7 @@ final class RuleNameTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('a name of its own');
 
-        RuleName::assertDistinct(
+        EntryName::assertDistinct(
             ConfigDn::Limits,
             'hr sync',
             'HR Sync',

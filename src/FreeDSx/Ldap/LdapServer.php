@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap;
 
-use FreeDSx\Ldap\Container\OfflineWrites;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\AnswerableExceptionInterface;
@@ -45,6 +44,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedStream;
+use FreeDSx\Ldap\Server\Backend\Write\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
@@ -151,17 +151,13 @@ class LdapServer
         LdifLoaderInterface $loader,
         ReplayOptions $options = new ReplayOptions(),
     ): self {
-        $offline = $this->container->get(OfflineWrites::class);
-        $this->prepareToWrite();
-
-        try {
-            $offline->replayer($options->isIgnoreStoredSettings())->apply($this->parseLdif(
+        $this->container->get(OfflineWrites::class)->replay(
+            $this->parseLdif(
                 $loader,
                 $options->getUrlResolver(),
-            ));
-        } finally {
-            $this->drainWrites();
-        }
+            ),
+            $options,
+        );
 
         return $this;
     }
@@ -229,7 +225,7 @@ class LdapServer
     }
 
     /**
-     * Releases whatever the write path keeps between writes once an offline load, replay or reindex finishes.
+     * Releases whatever the write path keeps between writes once a reindex finishes.
      *
      * Under Swoole that helper is a coroutine, and one still waiting for work holds open the scope it was spawned in.
      */
@@ -251,14 +247,6 @@ class LdapServer
     }
 
     /**
-     * @throws RuntimeException when the configuration is refused
-     */
-    private function prepareToWrite(): void
-    {
-        $this->container->get(DirectoryPreparationInterface::class)->prepareToWrite();
-    }
-
-    /**
      * @param iterable<LdifChangeRecord> $records
      * @throws RuntimeException when a record is not an add, or the configuration is refused
      * @throws RecordRefusedException when an entry is refused
@@ -268,17 +256,12 @@ class LdapServer
         iterable $records,
         SeedOptions $options,
     ): self {
-        $offline = $this->container->get(OfflineWrites::class);
-        $offline->assertMayImport();
-        $this->prepareToWrite();
         $stream = new SeedStream($records);
 
         try {
-            $offline->importer($options->isIgnoreStoredSettings())->importEntries(
-                $stream->entries(),
-                $options->getCreatorDn(),
-                $options->isIgnoreValidation(),
-                $options->isSkipExisting(),
+            $this->container->get(OfflineWrites::class)->import(
+                $stream,
+                $options,
             );
         } catch (AnswerableExceptionInterface $e) {
             $refused = $stream->current();
@@ -292,8 +275,6 @@ class LdapServer
                 OperationTargetDn::of($refused->request) ?? new Dn(''),
                 $refused->line,
             );
-        } finally {
-            $this->drainWrites();
         }
 
         return $this;
