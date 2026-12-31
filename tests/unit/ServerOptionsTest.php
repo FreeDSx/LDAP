@@ -318,13 +318,13 @@ final class ServerOptionsTest extends TestCase
 
     public function test_it_can_set_the_runner(): void
     {
-        $this->subject->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole));
+        $this->subject->setRunnerConfig(new RunnerConfig(RunnerMode::Fiber));
 
         self::assertSame(
-            RunnerMode::Swoole,
+            RunnerMode::Fiber,
             $this->subject->getRunnerConfig()->getMode(),
         );
-        self::assertTrue($this->subject->isRunnerMode(RunnerMode::Swoole));
+        self::assertTrue($this->subject->isRunnerMode(RunnerMode::Fiber));
     }
 
     public function test_on_server_ready_is_null_by_default(): void

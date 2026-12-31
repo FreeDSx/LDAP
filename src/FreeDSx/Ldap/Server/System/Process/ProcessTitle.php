@@ -30,13 +30,7 @@ readonly class ProcessTitle
 {
     private const PREFIX = 'freedsx: ';
 
-    /**
-     * @param bool $namesMain False when the main process forks others that would keep its name.
-     */
-    public function __construct(
-        private PhpRuntime $php = new PhpRuntime(),
-        private bool $namesMain = true,
-    ) {}
+    public function __construct(private PhpRuntime $php = new PhpRuntime()) {}
 
     public function name(string $name): void
     {
@@ -52,10 +46,7 @@ readonly class ProcessTitle
      */
     public function nameMain(): void
     {
-        if (!$this->namesMain || !$this->isSupported()) {
-            return;
-        }
-        if ((string) cli_get_process_title() !== '') {
+        if (!$this->isSupported() || (string) cli_get_process_title() !== '') {
             return;
         }
 

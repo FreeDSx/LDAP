@@ -50,7 +50,7 @@ $server = new LdapServer((new ServerOptions($databaseConfig))->setLogger($logger
 Each event's log message is defined next to its case in `ServerEvent`; the tables say when it fires. The context keys
 listed under an area are specific to its events; [Event Context Shape](#event-context-shape) covers the shared ones.
 
-Every event is on by default unless marked *off by default*. Events marked PCNTL or Swoole only come from that runner.
+Every event is on by default unless marked *off by default*. Events marked PCNTL only come from that runner.
 
 ### Authentication and Sessions
 
@@ -214,7 +214,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.client.error`           | error   | An unhandled error ended a client connection              |
 | `server.client.notify_failed`   | warning | Telling a client that the server is going away failed     |
 | `server.client.closed`          | info    | A client connection closed                                |
-| `server.client.reload_followed` | info    | An open client connection was told to follow a reloaded configuration (PCNTL; under Swoole, open connections follow their worker's reload) |
+| `server.client.reload_followed` | info    | An open client connection was told to follow a reloaded configuration (PCNTL) |
 
 | Event                     | Key               | Notes                                                     |
 |---------------------------|-------------------|-----------------------------------------------------------|
@@ -306,7 +306,7 @@ Every event carries a structured `context` array with a stable shape. These keys
 | `result_code`                                              | failure events                                                     | LDAP result code from the caught `OperationException`.                                             |
 | `reason`                                                   | failure events                                                     | Human-readable diagnostic from the exception, unless the event's area lists its values.            |
 | `rule`                                                     | events for a request an access rule refused, a session it ended, or a change to a stored rule | The rule's name, never sent to the client. The server's own rules start with `built-in:`, and `built-in:no-rule` means no rule allowed the request. Left out when the rule has no name. |
-| `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Swoole worker, the PCNTL client process, and the signal that caused the event.                 |
+| `worker_id`, `child_pid`, `signal`                         | `server.*` events                                                  | The Fiber worker, the PCNTL client process, and the signal that caused the event.                  |
 | `pid`, `conn_id`, `remote_ip`                              | connection scope                                                   | Auto-merged into every event from the runner's `ConnectionContext`. `remote_ip` is left out for a unix socket. |
 | `exception_class`, `exception_message`, `exception_origin` | events caused by an exception, e.g. `ldap.session.disconnect_notice` triggered by an unexpected `Throwable` | FQCN, message, `file:line` of the throw site.                                                      |
 | `exception_trace`                                          | as above, only when policy opts in                                 | Full `getTraceAsString()`. Disabled by default; see [Exception Traces](#exception-traces).         |

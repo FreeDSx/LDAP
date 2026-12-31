@@ -17,29 +17,29 @@ jobs:
         include:
           - operating-system: ubuntu-latest
             php-versions: '8.3'
-            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
+            exclude-groups: --exclude-group runner-twin-pcntl
           - operating-system: ubuntu-latest
             php-versions: '8.4'
-            exclude-groups: --exclude-group runner-twin-swoole
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.5'
-            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.6'
-            exclude-groups: --exclude-group runner-twin-swoole
+            exclude-groups: --exclude-group runner-twin-pcntl
           # The MariaDB legs only need the suite that holds the database tests.
           - operating-system: ubuntu-latest
             php-versions: '8.4'
             database: 'mariadb:10.6'
             suite: integration-directory
             label: ' with MariaDB 10.6'
-            exclude-groups: --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: ubuntu-latest
             php-versions: '8.4'
             database: 'mariadb:11.8'
             suite: integration-directory
             label: ' with MariaDB 11.8'
-            exclude-groups: --exclude-group runner-twin-pcntl --exclude-group runner-twin-fiber
+            exclude-groups: --exclude-group runner-twin-pcntl
           # Without PCNTL the plain suites already run on fibers.
           - operating-system: windows-latest
             php-versions: '8.3'
@@ -104,30 +104,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3
 
-      # Swoole does not support PHP 8.6 yet.
-      - name: Setup extension cache environment
-        if: runner.os == 'Linux' && matrix.php-versions != '8.6'
-        id: extcache
-        uses: shivammathur/cache-extensions@1.15.12
-        with:
-          php-version: ${{ matrix.php-versions }}
-          extensions: swoole, pdo_mysql
-          key: ext-cache-v1
-
-      - name: Cache extensions
-        if: runner.os == 'Linux' && matrix.php-versions != '8.6'
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.extcache.outputs.dir }}
-          key: ${{ steps.extcache.outputs.key }}
-          restore-keys: ${{ steps.extcache.outputs.key }}
-
       - name: Setup PHP (Linux)
         if: runner.os == 'Linux'
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: ${{ matrix.php-versions != '8.6' && 'swoole, pdo_mysql' || 'pdo_mysql' }}
+          extensions: pdo_mysql
           coverage: none
 
       - name: Setup PHP (Windows)

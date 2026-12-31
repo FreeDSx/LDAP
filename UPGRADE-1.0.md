@@ -251,7 +251,7 @@ use FreeDSx\Ldap\ServerOptions;
 
 $ldap = new LdapServer(
     (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))
-        ->setRunnerConfig(RunnerConfig::forSwoole(workers: 1)),
+        ->setRunnerConfig(RunnerConfig::forFiber(workers: 1)),
 );
 ```
 

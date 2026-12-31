@@ -29,7 +29,6 @@ use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
-use FreeDSx\Ldap\Server\System\Clock\Sleeper\CoroutineStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Files\SharedFile;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
@@ -39,7 +38,6 @@ use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Configuration\ThrottledReloadRequester;
-use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitNotAppliedAdvisory;
@@ -88,9 +86,7 @@ use FreeDSx\Ldap\Server\System\Process\ProcessTitle;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use FreeDSx\Ldap\Server\System\Process\Script\ScriptStarter;
-use FreeDSx\Ldap\Server\System\Process\TaskSpawner\CoroutineTaskSpawner;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
-use FreeDSx\Ldap\Server\System\Process\TaskSpawner\TaskSpawnerInterface;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\System\Php\PhpIni;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
@@ -135,21 +131,10 @@ use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\FiberStorageRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\PcntlStorageRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\SwooleStorageRuntime;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\SwooleRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\PooledServerRunner;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\Restart\RestartBackoff;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\SwooleProcessControl;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Process\WorkerProcesses;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\RunningWorkers;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\WorkerStarts;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\WorkerFactory;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use FreeDSx\Ldap\Server\SocketServerFactory;
@@ -170,9 +155,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return [
             SocketServerFactory::class => $this->makeSocketServerFactory(...),
-            ProcessTitle::class => fn(Container $c): ProcessTitle => new ProcessTitle(
+            ProcessTitle::class => static fn(Container $c): ProcessTitle => new ProcessTitle(
                 $c->get(PhpRuntime::class),
-                namesMain: $this->runnerMode($c) !== RunnerMode::Swoole,
             ),
             ChildForker::class => static fn(Container $c): ChildForker => new ChildForker(
                 $c->get(ProcessTitle::class),
@@ -304,14 +288,12 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $queryWorkers + ConnectionCeiling::SPARE_SOCKETS,
             );
         }
-        $limit = $container->get(WorkerLimit::class);
 
         return new ConnectionCeiling(
             $watchable,
             $queryWorkers + ConnectionCeiling::SPARE_DESCRIPTORS,
             $container->get(ProcessTraits::class)->socketsPerClient,
-            // Workers with a listener each do not get the same number of clients.
-            $limit->bindsEachWorker() ? 1 : $limit->workers(),
+            $container->get(WorkerLimit::class)->workers(),
         );
     }
 
@@ -329,7 +311,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $options->getNetworkConfig(),
             $container->get(SocketRuntimeInterface::class),
             $this->makeEventLogger($options),
-            $container->get(WorkerLimit::class)->bindsEachWorker(),
         );
     }
 
@@ -337,7 +318,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlRuntime(),
-            RunnerMode::Swoole => new SwooleRuntime(),
             RunnerMode::Fiber => new FiberRuntime(
                 $container->get(EventLoop::class),
                 $container->get(EventLoopTaskSpawner::class),
@@ -352,7 +332,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlSocketRuntime(),
-            RunnerMode::Swoole => new SwooleSocketRuntime(),
             RunnerMode::Fiber => new FiberSocketRuntime($container->get(EventLoop::class)),
         };
     }
@@ -361,7 +340,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => new PcntlStorageRuntime(),
-            RunnerMode::Swoole => new SwooleStorageRuntime(),
             RunnerMode::Fiber => new FiberStorageRuntime(
                 $this->queryWorkersOfProcess($container),
                 $container->get(EventLoopTaskSpawner::class),
@@ -387,7 +365,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return match ($this->runnerMode($container)) {
             RunnerMode::Pcntl => $this->makePcntlServerRunner($container),
-            RunnerMode::Swoole => $this->makeSwooleServerRunner($container),
             RunnerMode::Fiber => $this->makeFiberServerRunner($container),
         };
     }
@@ -428,39 +405,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
     }
 
-    private function makeSwooleServerRunner(Container $container): ServerRunnerInterface
-    {
-        $configuration = $this->makeRunnerConfiguration($container);
-        $workers = $container->get(WorkerLimit::class)->workers();
-        $backgroundTasks = $this->makeSpawnedBackgroundTasks(
-            $container,
-            new CoroutineTaskSpawner(),
-        );
-        $workerFactory = new WorkerFactory(
-            configuration: $configuration,
-            socketServerFactory: $container->get(SocketServerFactory::class),
-            metricsRecorder: $container->get(MetricsRecorderInterface::class),
-            backgroundTasks: $backgroundTasks,
-            monitorMetrics: $this->monitorMetrics($container),
-        );
-
-        return $workers > 1
-            ? $this->makePooledSwooleRunner(
-                $container,
-                $workerFactory,
-                $workers,
-                withTaskProcess: $backgroundTasks->hasTasks(),
-            )
-            : new SwooleServerRunner($workerFactory);
-    }
-
     private function makeFiberServerRunner(Container $container): ServerRunnerInterface
     {
         $configuration = $this->makeRunnerConfiguration($container);
-        $backgroundTasks = $this->makeSpawnedBackgroundTasks(
-            $container,
-            $container->get(EventLoopTaskSpawner::class),
-        );
+        $backgroundTasks = $this->makeSpawnedBackgroundTasks($container);
         $workers = $container->get(WorkerLimit::class)->workers();
 
         return $workers > 1
@@ -645,15 +593,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
     }
 
-    private function makeSpawnedBackgroundTasks(
-        Container $container,
-        TaskSpawnerInterface $spawner,
-    ): BackgroundTasksInterface {
+    private function makeSpawnedBackgroundTasks(Container $container): BackgroundTasksInterface
+    {
         return new SpawnedBackgroundTasks(
             periodicTasks: $container->get(PeriodicTasks::class)->tasks,
             longLivedTasks: $container->get(LongLivedTasks::class)->tasks,
             restartPolicy: $container->get(RestartPolicy::class),
-            spawner: $spawner,
+            spawner: $container->get(EventLoopTaskSpawner::class),
             sleeper: $container->get(RuntimeInterface::class)->stoppableSleeper(),
             lifecycle: $container->get(TaskLifecycle::class),
             clock: $container->get(ClockInterface::class),
@@ -677,44 +623,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             fiberStackSize: $runnerConfig->getMode() === RunnerMode::Fiber
                 ? $runnerConfig->getFiberStackSize()
                 : null,
-        );
-    }
-
-    /**
-     * A pool of serving workers, plus a process of its own for the background tasks when there are any.
-     */
-    private function makePooledSwooleRunner(
-        Container $container,
-        WorkerFactory $workerFactory,
-        int $workers,
-        bool $withTaskProcess,
-    ): PooledServerRunner {
-        $options = $container->get(ServerListenerOptionsInterface::class);
-        $processes = $withTaskProcess
-            ? $workers + 1
-            : $workers;
-
-        return new PooledServerRunner(
-            workerFactory: $workerFactory,
-            workers: $workers,
-            workerProcesses: new WorkerProcesses(
-                new RunningWorkers($processes),
-                new SwooleProcessControl(),
-                // The pool master runs outside any coroutine.
-                new BlockingSleeper(),
-                new SystemClock(),
-                $options->getNetworkConfig()->getShutdownTimeout(),
-                $this->makeEventLogger($options),
-            ),
-            restartBackoff: new RestartBackoff(
-                new WorkerStarts($processes),
-                $this->makeRestartPolicy(earlyEndMilliseconds: 10_000),
-                new SystemClock(),
-                new CoroutineStoppableSleeper(),
-                $this->makeEventLogger($options),
-            ),
-            withTaskProcess: $withTaskProcess,
-            resettable: $container->get(ResettableInterface::class),
         );
     }
 
@@ -803,10 +711,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $capacity,
                 $container->get(HeldRequestSize::class),
             ),
-            new ConnectionSpreadAdvisory(
-                $container->get(WorkerLimit::class),
-                $resources->spreadsSharedPortConnections(),
-            ),
             new OpenFileLimitAdvisory(
                 $options,
                 $resources->openFileLimit(),
@@ -884,7 +788,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             RuntimeInterface::class => $container->get(RuntimeInterface::class),
             MetricsRecorderInterface::class => $container->get(MetricsRecorderInterface::class),
             MetricsSnapshotProvider::class => $container->get(MetricsSnapshotProvider::class),
-            // Carried so a reload keeps the one store, which under Swoole is a table shared by every worker.
+            // Kept so metrics from before and after a reload count in one store.
             MetricsStoreInterface::class => $container->get(MetricsStoreInterface::class),
             StoredMetricsRecorder::class => $container->get(StoredMetricsRecorder::class),
             // Kept so connections from before and after a reload count against one budget.

@@ -244,26 +244,6 @@ final class WorkerConfigurationTest extends TestCase
         );
     }
 
-    public function test_a_round_one_worker_asks_for_is_followed_by_another(): void
-    {
-        $this->startBoth();
-        $this->subject->requestReload();
-
-        self::assertTrue($this->sibling->catchUp([]));
-    }
-
-    public function test_a_worker_has_a_round_to_follow_only_once_another_asks_for_one(): void
-    {
-        $this->startBoth();
-        $before = $this->subject->hasRoundToFollow();
-        $this->sibling->requestReload();
-
-        self::assertSame(
-            [false, true],
-            [$before, $this->subject->hasRoundToFollow()],
-        );
-    }
-
     public function test_catching_up_without_a_new_round_does_nothing(): void
     {
         $this->startBoth();
@@ -272,18 +252,6 @@ final class WorkerConfigurationTest extends TestCase
             ->method('reload');
 
         self::assertFalse($this->subject->catchUp([]));
-    }
-
-    public function test_a_request_from_a_worker_that_has_not_caught_up_joins_the_open_round(): void
-    {
-        $this->startBoth();
-        $this->subject->requestReload();
-        $this->sibling->requestReload();
-
-        self::assertSame(
-            1,
-            $this->pool->requested(),
-        );
     }
 
     public function test_a_request_made_after_a_worker_read_the_open_round_reaches_that_worker_again(): void

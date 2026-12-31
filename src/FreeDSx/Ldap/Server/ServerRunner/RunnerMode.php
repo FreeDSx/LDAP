@@ -22,8 +22,6 @@ enum RunnerMode: string
 {
     case Pcntl = 'pcntl';
 
-    case Swoole = 'swoole';
-
     case Fiber = 'fiber';
 
     /**
@@ -33,7 +31,6 @@ enum RunnerMode: string
     {
         return match ($this) {
             self::Pcntl => false,
-            self::Swoole,
             self::Fiber => true,
         };
     }

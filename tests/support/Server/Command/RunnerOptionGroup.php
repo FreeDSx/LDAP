@@ -58,14 +58,14 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
                 'runner',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Server runner (pcntl, swoole, fiber)',
+                'Server runner (pcntl, fiber)',
                 extension_loaded('pcntl') ? 'pcntl' : 'fiber',
             )
             ->addOption(
                 'workers',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Swoole or fiber worker processes to accept on (0 for one per CPU, up to 16); more than one uses the pooled runner',
+                'Fiber worker processes to accept on (0 for one per CPU, up to 16); more than one uses the pooled runner',
                 '1',
             )
             ->addOption(
@@ -132,10 +132,9 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
 
         return match ($runner) {
             'pcntl' => RunnerMode::Pcntl,
-            'swoole' => RunnerMode::Swoole,
             'fiber' => RunnerMode::Fiber,
             default => throw new InvalidOptionException(
-                "Invalid --runner value: {$runner}. Expected one of: pcntl, swoole, fiber.",
+                "Invalid --runner value: {$runner}. Expected one of: pcntl, fiber.",
             ),
         };
     }

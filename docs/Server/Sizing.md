@@ -6,7 +6,6 @@ How much memory, and how many open files and processes, the server needs for the
 * [The Memory Allocator on Linux](#the-memory-allocator-on-linux)
 * [Limiting the Server's Memory](#limiting-the-servers-memory)
     * [PCNTL](#pcntl)
-    * [Swoole](#swoole)
     * [Fiber](#fiber)
 * [PHP's memory_limit](#phps-memory_limit)
 * [In-memory Storage](#in-memory-storage)
@@ -15,13 +14,11 @@ How much memory, and how many open files and processes, the server needs for the
 
 ## Memory for Each Connection
 
-| Runner                                                                   | Each connection | 1,024 connections   |
-|--------------------------------------------------------------------------|-----------------|---------------------|
-| PCNTL                                                                    | About 9.5 MiB   | 9.6 GiB (estimated) |
-| PCNTL with opcache (`opcache.enable_cli=1`)                              | About 3.5 MiB   | 3.6 GiB             |
-| Swoole                                                                   | About 0.65 MiB  | 0.65 GiB            |
-| Swoole with the [allocator setting](#the-memory-allocator-on-linux) below | About 0.4 MiB   | 0.4 GiB             |
-| Fiber                                                                    | About 0.07 MiB  | 0.07 GiB            |
+| Runner                                      | Each connection | 1,024 connections   |
+|---------------------------------------------|-----------------|---------------------|
+| PCNTL                                       | About 9.5 MiB   | 9.6 GiB (estimated) |
+| PCNTL with opcache (`opcache.enable_cli=1`) | About 3.5 MiB   | 3.6 GiB             |
+| Fiber                                       | About 0.07 MiB  | 0.07 GiB            |
 
 Opcache is off by default on the command line. Turning it on lets PCNTL processes share the code they load.
 
@@ -65,10 +62,8 @@ In a Dockerfile:
 ENV MALLOC_MMAP_THRESHOLD_=131072
 ```
 
-Without it, glibc keeps memory freed by an argon2id bind instead of returning it to the system:
-
-* Each Swoole connection holds about 0.65 MiB rather than 0.4 MiB.
-* A PCNTL connection that binds more than once holds about 7 MiB more.
+Without it, glibc keeps memory freed by an argon2id bind instead of returning it to the system. A PCNTL connection that
+binds more than once then holds about 7 MiB more.
 
 ## Limiting the Server's Memory
 
@@ -86,28 +81,12 @@ After a reload, open connections keep the room they had. The total can exceed th
 
 The limit does not count the background task processes or passwords being verified. Leave room for them.
 
-### Swoole
+### Fiber
 
 Each process gets an even share as its `memory_limit`, including the one that runs background tasks. Auto-detection
 starts only as many workers as can have 128M each, or more when
-[setMaxRequestSize](Configuration.md#setmaxrequestsize) needs it.
-
-The limit does not count what connections hold outside of PHP's own memory. Leave room for the full amount in the
-[table above](#memory-for-each-connection).
-
-Each connection runs on a 256 KiB stack. Your own code, such as an authenticator, can run out if it nests hundreds of
-calls through built-in PHP functions. The request is then denied or fails, and the log does not say why. If that
-happens, set a larger size before starting the server:
-
-```php
-Swoole\Coroutine::set(['c_stack_size' => 1_048_576]);
-```
-
-### Fiber
-
-Each process gets an even share as its `memory_limit`, and auto-detection counts as on Swoole. The limit does not count
-what connections hold outside of PHP's own memory, such as the [stack](Configuration.md#setfiberstacksize) each
-connection runs on.
+[setMaxRequestSize](Configuration.md#setmaxrequestsize) needs it. The limit does not count what connections hold outside
+of PHP's own memory, such as the [stack](Configuration.md#setfiberstacksize) each connection runs on.
 
 With SQLite or MySQL these processes share three quarters. The [query workers](Configuration.md#setmaxqueryworkers) share
 the rest, with at least 64 MiB allowed for each. A query worker uses about 12 MiB, and several times the size of an entry
@@ -150,8 +129,7 @@ adding tens of thousands of members to a group. Split the request, or set
 ## Open Files, Processes and Database Connections
 
 * PCNTL runs one process for each connection. Check `ulimit -u`, and the process limit of the container or service.
-* Swoole and Fiber need up to 3 open files for each connection with SQLite. With MySQL, Swoole needs 2 and Fiber 1.
-  `ulimit -n` applies to each worker, and Swoole does not always spread connections evenly between them.
+* Fiber needs up to 3 open files for each connection with SQLite, and 1 with MySQL. `ulimit -n` applies to each worker.
 * Before PHP 8.6, a Fiber worker serves only the connections among its first 1,024 open files, whatever `ulimit -n`
   allows. See [Connections on the Fiber runner](Configuration.md#connections-on-the-fiber-runner).
 * MySQL storage needs one database connection for each client, or on Fiber for each

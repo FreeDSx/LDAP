@@ -25,15 +25,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wget \
         libsqlite3-dev \
         libssl-dev \
-        libbrotli-dev \
-        libcurl4-openssl-dev \
         procps \
     && rm -rf /var/lib/apt/lists/*
 
 RUN docker-php-ext-install pcntl pdo_sqlite pdo_mysql
-
-RUN pecl install swoole \
-    && docker-php-ext-enable swoole
 
 RUN git clone --depth 1 https://github.com/adsr/phpspy.git /opt/phpspy \
     && cd /opt/phpspy \

@@ -91,22 +91,6 @@ class WorkerConfiguration
     }
 
     /**
-     * Asks every worker to reload, joining a round no worker has begun reading for.
-     */
-    public function requestReload(): void
-    {
-        $this->reloadRounds->request();
-    }
-
-    /**
-     * Whether the pool asked for a round this worker has not tried yet.
-     */
-    public function hasRoundToFollow(): bool
-    {
-        return $this->reloadRounds->requested() > $this->seenRound;
-    }
-
-    /**
      * Reloads for a round the pool asked for that this worker has not tried yet; a failure keeps the configuration.
      *
      * @param array<string, scalar> $context

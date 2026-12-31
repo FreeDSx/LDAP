@@ -30,8 +30,6 @@ final class PdoConfig implements StorageConfigInterface
      */
     private array $pdoOptions;
 
-    private bool $serializeSwooleWrites;
-
     private bool $initializeSchema = true;
 
     private SubstringIndexMode $substringIndexMode = SubstringIndexMode::Auto;
@@ -66,7 +64,6 @@ final class PdoConfig implements StorageConfigInterface
         private ?string $password = null,
     ) {
         $this->pdoOptions = $driver->defaultPdoOptions();
-        $this->serializeSwooleWrites = $driver->serializesWrites();
     }
 
     public static function forSqlite(string $path): self
@@ -152,18 +149,6 @@ final class PdoConfig implements StorageConfigInterface
     public function setPdoOptions(array $pdoOptions): self
     {
         $this->pdoOptions = $pdoOptions;
-
-        return $this;
-    }
-
-    public function getSerializeSwooleWrites(): bool
-    {
-        return $this->serializeSwooleWrites;
-    }
-
-    public function setSerializeSwooleWrites(bool $serializeSwooleWrites): self
-    {
-        $this->serializeSwooleWrites = $serializeSwooleWrites;
 
         return $this;
     }

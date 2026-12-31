@@ -16,7 +16,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\SearchRequest;
@@ -299,11 +298,11 @@ final class ServerMonitorHandlerTest extends TestCase
         );
     }
 
-    public function test_it_reports_the_process_model_under_swoole_whether_pooled_or_not(): void
+    public function test_it_reports_the_same_process_model_when_it_is_pooled(): void
     {
         $subject = new ServerMonitorHandler(
             options: TestServerOptions::defaults()
-                ->setRunnerConfig(RunnerConfig::forSwoole(4)),
+                ->setRunnerConfig(RunnerConfig::forFiber(4)),
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(),
@@ -311,7 +310,7 @@ final class ServerMonitorHandlerTest extends TestCase
         );
 
         self::assertSame(
-            ['swoole'],
+            ['fiber'],
             $this->handleAndCaptureEntry($subject)->get('serverRunner')?->getValues(),
         );
     }
@@ -603,12 +602,12 @@ final class ServerMonitorHandlerTest extends TestCase
         self::assertNull($entry->get('operationsInProgressByType'));
     }
 
-    public function test_it_reports_in_flight_operations_under_a_coroutine_runner(): void
+    public function test_it_reports_in_flight_operations_when_clients_share_a_process(): void
     {
         $this->metrics->record(new OperationStartedObservation(OperationType::Search));
 
         $subject = new ServerMonitorHandler(
-            options: (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
+            options: (TestServerOptions::defaults())->setRunnerConfig(RunnerConfig::forFiber()),
             snapshots: $this->metrics,
             responder: $this->responder(),
             capacity: self::capacity(),

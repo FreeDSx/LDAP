@@ -44,7 +44,6 @@ final class WorkersRequirementTest extends TestCase
     {
         return [
             'storage' => [SingleWorkerReason::StorageNotShareable, 'in-memory storage'],
-            'unix socket' => [SingleWorkerReason::UnixSocket, 'only one Swoole worker'],
             'no fork' => [SingleWorkerReason::ForkUnavailable, 'PHP cannot fork them'],
         ];
     }
@@ -87,7 +86,7 @@ final class WorkersRequirementTest extends TestCase
             ->willReturn($reason);
 
         return new WorkersRequirement(
-            RunnerConfig::forSwoole($workers),
+            RunnerConfig::forFiber($workers),
             $limit,
         );
     }

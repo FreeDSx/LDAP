@@ -27,11 +27,9 @@ use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\StorageConfigInterface;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use PHPUnit\Framework\TestCase;
-use Swoole\Coroutine;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-use Throwable;
 
 /**
  * Reindexing reads and writes from inside one transaction, so the runner it runs under decides what answers it.
@@ -123,20 +121,21 @@ abstract class LdapReindexTestCase extends TestCase
      */
     protected function withServer(Closure $body): void
     {
-        $this->inRuntime(function () use ($body): void {
-            $options = (TestServerOptions::defaults())
-                ->setDatabaseConfig(TestServerOptions::database($this->storageConfig()))
-                ->setRunnerConfig(new RunnerConfig($this->runnerMode()));
-            $container = Container::forServer($options);
+        $options = (TestServerOptions::defaults())
+            ->setDatabaseConfig(TestServerOptions::database($this->storageConfig()))
+            ->setRunnerConfig(new RunnerConfig($this->runnerMode()));
+        $container = Container::forServer($options);
 
-            $server = new LdapServer($options, $container);
-            $server->seed(new StringLdifLoader(self::SEED));
+        $server = new LdapServer(
+            $options,
+            $container,
+        );
+        $server->seed(new StringLdifLoader(self::SEED));
 
-            $body(
-                $server,
-                $container,
-            );
-        });
+        $body(
+            $server,
+            $container,
+        );
     }
 
     /**
@@ -167,39 +166,8 @@ abstract class LdapReindexTestCase extends TestCase
      */
     private function requireRunnerExtension(): void
     {
-        match ($this->runnerMode()) {
-            RunnerMode::Swoole => $this->requireSwoole(),
-            RunnerMode::Pcntl => $this->requirePcntl(),
-            RunnerMode::Fiber => null,
-        };
-    }
-
-    /**
-     * The Swoole assembly caches connections per coroutine, so everything it builds has to live inside one.
-     *
-     * @param Closure(): void $body
-     */
-    private function inRuntime(Closure $body): void
-    {
-        if ($this->runnerMode() !== RunnerMode::Swoole) {
-            $body();
-
-            return;
-        }
-
-        $error = null;
-
-        // Carried out rather than thrown inside, where an assertion failure would escape PHPUnit as a coroutine fatal.
-        Coroutine\run(static function () use ($body, &$error): void {
-            try {
-                $body();
-            } catch (Throwable $e) {
-                $error = $e;
-            }
-        });
-
-        if ($error !== null) {
-            throw $error;
+        if ($this->runnerMode() === RunnerMode::Pcntl) {
+            $this->requirePcntl();
         }
     }
 }

@@ -31,7 +31,6 @@ readonly class SocketServerFactory
         private NetworkConfig $network,
         private SocketRuntimeInterface $runtime,
         private EventLogger $eventLogger = new EventLogger(null),
-        private bool $reusePort = false,
     ) {}
 
     /**
@@ -74,7 +73,6 @@ readonly class SocketServerFactory
             ->setSslCaPath('')
             ->setTimeoutHandshake($this->network->getSslHandshakeTimeout())
             ->setBacklog($this->runtime->backlog())
-            ->setReusePort($this->reusePort)
             ->setTcpNoDelay(!$isUnixSocket);
 
         return $this->bind(

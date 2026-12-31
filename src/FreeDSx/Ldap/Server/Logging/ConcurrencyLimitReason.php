@@ -21,16 +21,6 @@ namespace FreeDSx\Ldap\Server\Logging;
 enum ConcurrencyLimitReason: string
 {
     /**
-     * Several workers share a port on a platform that gives every new connection to one of them.
-     */
-    case ConnectionsNotSpread = 'connections_not_spread';
-
-    /**
-     * SQLite runs on a Swoole built without its SQLite hook, where a lock wait blocks the whole worker.
-     */
-    case StorageBlocksWorker = 'storage_blocks_worker';
-
-    /**
      * A worker serving many clients in one process reaches its open-file limit before the connection limit.
      */
     case OpenFileLimit = 'open_file_limit';

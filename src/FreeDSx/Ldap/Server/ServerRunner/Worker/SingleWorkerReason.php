@@ -24,7 +24,5 @@ enum SingleWorkerReason
 {
     case StorageNotShareable;
 
-    case UnixSocket;
-
     case ForkUnavailable;
 }

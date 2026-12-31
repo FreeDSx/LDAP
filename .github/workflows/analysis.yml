@@ -20,36 +20,21 @@ jobs:
             task: integration
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Integration-Server
-            test-options: '-- --testsuite integration-server --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber'
+            test-options: '-- --testsuite integration-server --exclude-group runner-twin-fiber'
           - name: Integration Coverage (integration-directory)
             task: integration
             coverage: pcov
             codecov-name: FreeDSx-LDAP-Integration-Directory
-            test-options: '-- --testsuite integration-directory --exclude-group runner-twin-swoole --exclude-group runner-twin-fiber'
+            test-options: '-- --testsuite integration-directory --exclude-group runner-twin-fiber'
     steps:
       - name: Checkout
         uses: actions/checkout@v3
-
-      - name: Setup extension cache environment
-        id: extcache
-        uses: shivammathur/cache-extensions@1.15.12
-        with:
-          php-version: '8.5'
-          extensions: openssl,mbstring,swoole
-          key: ext-cache-v1
-
-      - name: Cache extensions
-        uses: actions/cache@v3
-        with:
-          path: ${{ steps.extcache.outputs.dir }}
-          key: ${{ steps.extcache.outputs.key }}
-          restore-keys: ${{ steps.extcache.outputs.key }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
-          extensions: openssl,mbstring,swoole
+          extensions: openssl,mbstring
           coverage: ${{ matrix.coverage }}
 
       - name: Get Composer Cache Directory

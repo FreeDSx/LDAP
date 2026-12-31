@@ -24,7 +24,6 @@ use function max;
 use function min;
 use function posix_sysconf;
 use function preg_match;
-use function swoole_cpu_num;
 use function trim;
 
 use const POSIX_SC_NPROCESSORS_ONLN;
@@ -85,11 +84,9 @@ final readonly class CpuCount
      */
     private function machineTotal(): int
     {
-        return match (true) {
-            function_exists('posix_sysconf') => posix_sysconf(POSIX_SC_NPROCESSORS_ONLN),
-            function_exists('swoole_cpu_num') => swoole_cpu_num(),
-            default => 1,
-        };
+        return function_exists('posix_sysconf')
+            ? posix_sysconf(POSIX_SC_NPROCESSORS_ONLN)
+            : 1;
     }
 
     /**

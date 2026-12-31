@@ -73,7 +73,6 @@ use FreeDSx\Ldap\Server\Config\Stored\Limit\SearchLimitRule;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\ClientOptions;
 use FreeDSx\Ldap\LdapClient;
@@ -149,7 +148,6 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyContext;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\ImmediateWriterQueue;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SwooleWriterQueue;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
@@ -206,7 +204,6 @@ use FreeDSx\Ldap\Server\Metrics\Rollup\MetricsRollupCoordinator;
 use FreeDSx\Ldap\Server\Metrics\Rollup\NoMetricsFlush;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
-use FreeDSx\Ldap\Server\Metrics\Store\SwooleTableMetricsStore;
 use FreeDSx\Ldap\Server\Middleware\Control\AssertionMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Request\AttributeTypeCanonicalizationMiddleware;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlMiddleware;
@@ -243,7 +240,6 @@ use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\ServerRunner as SwooleServerRunner;
 use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\Logging\ConfigRefusesCredentialsReason;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -522,47 +518,10 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_pdo_storage_writes_in_place_outside_the_swoole_runner(): void
+    public function test_pdo_storage_writes_in_place_under_the_forking_runner(): void
     {
         $container = Container::forServer(
             new ServerOptions(TestServerOptions::database(PdoConfig::forSqlite(':memory:'))),
-        );
-
-        self::assertInstanceOf(
-            ImmediateWriterQueue::class,
-            $container->get(WriterQueueInterface::class),
-        );
-    }
-
-    public function test_pdo_storage_serializes_writes_under_the_swoole_runner_when_configured(): void
-    {
-        $this->requireSwoole();
-
-        $database = ThrowawaySqliteDatabase::create();
-        $container = Container::forServer(
-            (new ServerOptions(TestServerOptions::database(
-                $database->config()
-                    ->setSerializeSwooleWrites(true),
-            )))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
-        );
-
-        try {
-            self::assertInstanceOf(
-                SwooleWriterQueue::class,
-                $container->get(WriterQueueInterface::class),
-            );
-        } finally {
-            $database->drop();
-        }
-    }
-
-    public function test_pdo_storage_writes_in_place_under_the_swoole_runner_when_not_serializing(): void
-    {
-        $container = Container::forServer(
-            (new ServerOptions(TestServerOptions::database(
-                PdoConfig::forSqlite('/tmp/unused.sqlite')
-                    ->setSerializeSwooleWrites(false),
-            )))->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
         );
 
         self::assertInstanceOf(
@@ -1903,22 +1862,6 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_the_metrics_are_stored_in_a_shared_table_under_swoole(): void
-    {
-        $this->requireSwoole();
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())
-                ->setMonitorEnabled(true)
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
-        );
-
-        self::assertInstanceOf(
-            SwooleTableMetricsStore::class,
-            $container->get(MetricsStoreInterface::class),
-        );
-    }
-
     public function test_the_metrics_recorder_chains_a_user_recorder_when_one_is_set(): void
     {
         $container = $this->containerFor(
@@ -2131,11 +2074,6 @@ class ContainerTest extends TestCase
             false,
             1_920,
         ];
-        yield 'swoole workers may not get the same number of clients' => [
-            RunnerConfig::forSwoole(4),
-            false,
-            480,
-        ];
     }
 
     public function test_a_proxy_has_no_background_tasks(): void
@@ -2151,37 +2089,6 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_a_single_worker_builds_the_one_process_coroutine_runner(): void
-    {
-        $this->requireSwoole();
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(
-                RunnerMode::Swoole,
-                1,
-            )),
-        );
-
-        self::assertInstanceOf(
-            SwooleServerRunner::class,
-            $container->get(ServerRunnerInterface::class),
-        );
-    }
-
-    public function test_the_swoole_runner_is_refused_without_the_swoole_extension(): void
-    {
-        $this->requireMissingExtension('swoole');
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole)),
-        );
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageMatches('/Swoole extension/');
-
-        $container->get(ServerInitialization::class)->start();
-    }
-
     public function test_the_pcntl_runner_is_refused_without_process_control(): void
     {
         $this->requireMissingExtension(
@@ -2193,22 +2100,6 @@ class ContainerTest extends TestCase
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessageMatches('/pcntl and posix extensions/');
-
-        $container->get(ServerInitialization::class)->start();
-    }
-
-    public function test_the_swoole_runner_is_refused_when_client_certificate_validation_is_on(): void
-    {
-        $this->requireSwoole();
-
-        $container = $this->containerFor(
-            (TestServerOptions::defaults())
-                ->setRunnerConfig(new RunnerConfig(RunnerMode::Swoole))
-                ->setNetworkConfig((new NetworkConfig())->setClientCertificates(ClientCertificates::Required)),
-        );
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The Swoole runner cannot verify client certificates.');
 
         $container->get(ServerInitialization::class)->start();
     }
@@ -2266,48 +2157,6 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_several_workers_on_macos_warn_at_startup_that_one_of_them_takes_every_connection(): void
-    {
-        $this->requireSwoole();
-        $logger = new RecordingLogger();
-
-        $this->containerFor(
-            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
-                ->setRunnerConfig(RunnerConfig::forSwoole(4))
-                ->setLogger($logger),
-            osFamily: 'Darwin',
-        )->get(ServerInitialization::class)->start();
-
-        self::assertContains(
-            [
-                LogLevel::WARNING,
-                ConcurrencyLimitReason::ConnectionsNotSpread->value,
-            ],
-            $this->concurrencyLimitsRecorded($logger),
-        );
-    }
-
-    public function test_several_workers_on_linux_do_not_warn_at_startup_about_spreading_connections(): void
-    {
-        $this->requireSwoole();
-        $logger = new RecordingLogger();
-
-        $this->containerFor(
-            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
-                ->setRunnerConfig(RunnerConfig::forSwoole(4))
-                ->setLogger($logger),
-            osFamily: 'Linux',
-        )->get(ServerInitialization::class)->start();
-
-        self::assertNotContains(
-            [
-                LogLevel::WARNING,
-                ConcurrencyLimitReason::ConnectionsNotSpread->value,
-            ],
-            $this->concurrencyLimitsRecorded($logger),
-        );
-    }
-
     public function test_the_fiber_runner_starts_and_warns_of_the_clients_it_can_wait_on(): void
     {
         $logger = new RecordingLogger();
@@ -2337,61 +2186,6 @@ class ContainerTest extends TestCase
         self::assertInstanceOf(
             FiberServerRunner::class,
             $container->get(ServerRunnerInterface::class),
-        );
-    }
-
-    public function test_several_workers_on_a_unix_socket_refuse_to_start(): void
-    {
-        $this->requireSwoole();
-        $container = $this->proxyContainerFor(new ProxyServerOptions(
-            (new NetworkConfig())->setTransport('unix'),
-            RunnerConfig::forSwoole(4),
-        ));
-
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('The server cannot run 4 workers: only one Swoole worker');
-
-        $container->get(ServerInitialization::class)->start();
-    }
-
-    public function test_swoole_on_sqlite_warns_when_swoole_was_built_without_the_sqlite_hook(): void
-    {
-        $this->requireSwoole();
-        if (defined('SWOOLE_HOOK_PDO_SQLITE')) {
-            self::markTestSkipped('This Swoole build runs SQLite without blocking the worker.');
-        }
-        $logger = new RecordingLogger();
-
-        $this->startOnSqlite(
-            RunnerConfig::forSwoole(1),
-            $logger,
-        );
-
-        self::assertSame(
-            [
-                [
-                    LogLevel::WARNING,
-                    ConcurrencyLimitReason::StorageBlocksWorker->value,
-                ],
-            ],
-            $this->concurrencyLimitsRecorded($logger),
-        );
-    }
-
-    public function test_pcntl_on_sqlite_does_not_warn_about_blocking_the_worker(): void
-    {
-        $this->requirePcntl();
-        $this->requirePosix();
-        $logger = new RecordingLogger();
-
-        $this->startOnSqlite(
-            RunnerConfig::forPcntl(),
-            $logger,
-        );
-
-        self::assertSame(
-            [],
-            $this->concurrencyLimitsRecorded($logger),
         );
     }
 
@@ -2655,12 +2449,11 @@ class ContainerTest extends TestCase
     }
 
     /**
-     * A fixed platform and fixed limits stand in for this machine's, keeping startup warnings independent of it.
+     * Fixed limits keep the startup warnings independent of this machine.
      */
     private function containerFor(
         ServerOptions $options,
         MemoryLimit $memoryLimit = new MemoryLimit(1_073_741_824),
-        string $osFamily = 'Linux',
     ): Container {
         return Container::forServer(
             $options,
@@ -2668,7 +2461,6 @@ class ContainerTest extends TestCase
                 SystemResources::class => new SystemResources(
                     openFileLimit: new OpenFileLimit(null),
                     memoryLimit: $memoryLimit,
-                    osFamily: $osFamily,
                 ),
             ],
         );
@@ -2724,9 +2516,6 @@ class ContainerTest extends TestCase
         return Container::forProxy(new ProxyOptions(new ProxyServerOptions()));
     }
 
-    /**
-     * A fixed platform and limits stand in for this machine's, as they do for a directory server.
-     */
     private function proxyContainerFor(ProxyServerOptions $options): Container
     {
         return Container::forProxy(
@@ -2738,27 +2527,9 @@ class ContainerTest extends TestCase
                 SystemResources::class => new SystemResources(
                     openFileLimit: new OpenFileLimit(null),
                     memoryLimit: new MemoryLimit(1_073_741_824),
-                    osFamily: 'Linux',
                 ),
             ],
         );
-    }
-
-    private function startOnSqlite(
-        RunnerConfig $runnerConfig,
-        RecordingLogger $logger,
-    ): void {
-        $database = ThrowawaySqliteDatabase::create();
-
-        try {
-            $this->containerFor(
-                (new ServerOptions(TestServerOptions::database($database->config())))
-                    ->setRunnerConfig($runnerConfig)
-                    ->setLogger($logger),
-            )->get(ServerInitialization::class)->start();
-        } finally {
-            $database->drop();
-        }
     }
 
     private static function allowsTheExtendedOperation(AccessControlInterface $accessControl): bool

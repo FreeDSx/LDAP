@@ -7,7 +7,6 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
-use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Exception\InvalidOptionException;
@@ -15,8 +14,6 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\Seed\SeedPasswords;
-
-use function Swoole\Coroutine\run;
 
 /**
  * Starts a test directory server from its option groups, refusing a bad option before anything stored is destroyed.
@@ -93,7 +90,6 @@ final class ServerLauncher
             $input,
             $server,
             $container,
-            $options->getRunnerConfig()->getMode(),
         );
         $server->run();
     }
@@ -142,36 +138,23 @@ final class ServerLauncher
         }
     }
 
-    /**
-     * Loads inside a coroutine under Swoole, since its PDO storage only works inside one.
-     */
     private function load(
         InputInterface $input,
         LdapServer $server,
         Container $container,
-        RunnerMode $mode,
     ): void {
-        $load = function () use ($input, $server, $container): void {
-            $passwords = $this->seedPasswords(
+        $passwords = $this->seedPasswords(
+            $input,
+            $container,
+        );
+        foreach ($this->loaders as $loader) {
+            $this->runLoader(
+                $loader,
                 $input,
-                $container,
+                $server,
+                $passwords,
             );
-            foreach ($this->loaders as $loader) {
-                $this->runLoader(
-                    $loader,
-                    $input,
-                    $server,
-                    $passwords,
-                );
-            }
-        };
-        if ($mode !== RunnerMode::Swoole) {
-            $load();
-
-            return;
         }
-
-        run($load);
     }
 
     /**

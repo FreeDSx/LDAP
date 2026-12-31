@@ -45,7 +45,7 @@ determined is left off rather than returned empty.
 | --- | --- |
 | `serverHost` | Host name, to tell instances apart behind a load balancer. |
 | `serverVersion` | The configured DSE vendor version, if set. |
-| `serverRunner` | The process model in use (`pcntl`, `swoole` or `fiber`). |
+| `serverRunner` | The process model in use (`pcntl` or `fiber`). |
 | `serverWorkers` | Workers accepting connections. Omitted when the runner has no worker model. |
 | `serverStartTime`, `serverUptimeSeconds` | Start time and seconds since. |
 | `configReloadCount`, `configReloadTime` | Reloads that were actually performed, and the last one's time. A SIGHUP with nothing to reload, or one whose reload fails, does not count. |
@@ -87,7 +87,7 @@ Open it to others with a [stored rule](Access-Control.md#monitoring-and-the-sche
 
 ## Runner Differences
 
-**Swoole and Fiber**:
+**Fiber**:
 
 * `cn=monitor` is live. With several workers, what the others count can be a moment old.
 * `operationsInProgressByType` is reported.

@@ -24,14 +24,12 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SwooleSocketRuntime;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\TlsVersion;
 use FreeDSx\Socket\Io\BlockingIo;
 use FreeDSx\Socket\Io\EventLoopIo;
 use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Timeout\BlockingSelectEnforcer;
-use FreeDSx\Socket\Timeout\SwooleTimerEnforcer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -92,27 +90,6 @@ final class SocketServerFactoryTest extends TestCase
         );
         self::assertEquals(
             new BlockingIo(new BlockingSelectEnforcer()),
-            $options->getIo(),
-        );
-    }
-
-    public function test_it_uses_the_swoole_timer_enforcer_for_the_swoole_runner(): void
-    {
-        $subject = new SocketServerFactory(
-            (new NetworkConfig())
-                ->setPort(3392)
-                ->setWriteTimeout(45),
-            new SwooleSocketRuntime(),
-        );
-
-        $options = $subject->makeAndBind()->getOptions();
-
-        self::assertSame(
-            45,
-            $options->getWriteTimeout(),
-        );
-        self::assertEquals(
-            new BlockingIo(new SwooleTimerEnforcer()),
             $options->getIo(),
         );
     }
@@ -221,19 +198,6 @@ final class SocketServerFactoryTest extends TestCase
                 ->setPort(3394)
                 ->setUseSsl(true),
             new PcntlSocketRuntime(),
-        );
-
-        self::assertTrue($subject->isTlsHandshakeDeferred());
-        self::assertFalse($subject->makeAndBind()->getOptions()->isUseSsl());
-    }
-
-    public function test_it_defers_the_tls_handshake_to_the_connection_handler_for_the_swoole_runner(): void
-    {
-        $subject = new SocketServerFactory(
-            (new NetworkConfig())
-                ->setPort(3395)
-                ->setUseSsl(true),
-            new SwooleSocketRuntime(),
         );
 
         self::assertTrue($subject->isTlsHandshakeDeferred());

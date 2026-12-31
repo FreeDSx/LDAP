@@ -32,9 +32,7 @@ final class WorkerLimitsTest extends TestCase
             'SQLite in memory on the fiber runner' => [RunnerConfig::forFiber(), PdoConfig::forSqlite(':memory:')],
             'memory on the fiber runner' => [RunnerConfig::forFiber(), new InMemoryStorageConfig()],
             'SQLite on the forking runner' => [RunnerConfig::forPcntl(), self::sqlite()],
-            'SQLite on the Swoole runner' => [RunnerConfig::forSwoole(), self::sqlite()],
             'MySQL on the forking runner' => [RunnerConfig::forPcntl(), self::mysql()],
-            'MySQL on the Swoole runner' => [RunnerConfig::forSwoole(), self::mysql()],
         ];
     }
 

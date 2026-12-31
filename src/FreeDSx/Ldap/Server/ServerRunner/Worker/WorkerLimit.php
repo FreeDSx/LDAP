@@ -62,14 +62,6 @@ readonly class WorkerLimit
     }
 
     /**
-     * Whether several workers each bind the port for themselves, rather than share one listener.
-     */
-    public function bindsEachWorker(): bool
-    {
-        return $this->options->isRunnerMode(RunnerMode::Swoole) && $this->workers() > 1;
-    }
-
-    /**
      * What keeps the server from running several workers, with the storage taking precedence.
      */
     public function singleWorkerReason(): ?SingleWorkerReason
@@ -80,17 +72,10 @@ readonly class WorkerLimit
         if (!$this->backendSupportsMultipleWorkers) {
             return SingleWorkerReason::StorageNotShareable;
         }
-        if ($this->options->isRunnerMode(RunnerMode::Fiber)) {
-            return $this->canFork()
-                ? null
-                : SingleWorkerReason::ForkUnavailable;
-        }
-        // Each worker binds the path anew, leaving only the last worker's socket reachable.
-        if ($this->options->getNetworkConfig()->isUnixSocket()) {
-            return SingleWorkerReason::UnixSocket;
-        }
 
-        return null;
+        return $this->canFork()
+            ? null
+            : SingleWorkerReason::ForkUnavailable;
     }
 
     private function autoDetected(): int

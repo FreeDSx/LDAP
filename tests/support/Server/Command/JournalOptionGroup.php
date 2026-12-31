@@ -7,9 +7,6 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Command;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditSinkInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
-use FreeDSx\Ldap\Server\Config\InitialSettings;
-use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
 use FreeDSx\Ldap\ServerOptions;
 use Symfony\Component\Console\Command\Command;
@@ -20,7 +17,7 @@ use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
 /**
- * What the change journal records writes for, and how many records it keeps.
+ * What the change journal records writes for.
  */
 final class JournalOptionGroup implements ServerOptionGroupInterface
 {
@@ -39,13 +36,6 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
                     self::enumChoices(JournalMode::cases()),
                 ),
                 JournalMode::Off->value,
-            )
-            ->addOption(
-                'journal-retention',
-                null,
-                InputOption::VALUE_REQUIRED,
-                'Keep at most this many change-journal records, which runs the periodic retention sweep',
-                '',
             );
     }
 
@@ -54,37 +44,13 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
         ServerOptions $options,
     ): void {
         $mode = $this->mode($input);
-        $retention = $this->retention($input);
 
         if ($mode->servesSync()) {
             SyncOptionGroup::serveAsProvider($options);
         }
-        if (!$mode->recordsAudit() && !$retention->hasLimits()) {
-            return;
+        if ($mode->recordsAudit()) {
+            $options->setChangeJournalConfig(new ChangeJournalConfig($this->auditSink()));
         }
-
-        $options->setChangeJournalConfig(new ChangeJournalConfig($mode->recordsAudit() ? $this->auditSink() : null));
-        $this->keepOnly(
-            $retention,
-            $options->getInitialSettings(),
-        );
-    }
-
-    /**
-     * Limits the retention, leaving the other replication settings as another group gave them.
-     */
-    private function keepOnly(
-        RetentionPolicy $retention,
-        InitialSettings $initial,
-    ): void {
-        $replication = $initial->getReplication();
-
-        $initial->setReplication(new ReplicationSettings(
-            $replication->isRequireConfidentiality(),
-            $replication->getPollInterval(),
-            $replication->getForwardInterval(),
-            $retention,
-        ));
     }
 
     /**
@@ -106,30 +72,6 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
         }
 
         throw new InvalidOptionException("Invalid --journal value: {$value}. It serves sync, which --no-provider refuses.");
-    }
-
-    /**
-     * @throws InvalidOptionException when the record cap is not a positive count.
-     */
-    private function retention(InputInterface $input): RetentionPolicy
-    {
-        $retention = $this->getStringOption(
-            $input,
-            'journal-retention',
-        );
-        if ($retention === '') {
-            return new RetentionPolicy();
-        }
-
-        $maxRecords = (int) $retention;
-
-        if ($maxRecords < 1) {
-            throw new InvalidOptionException(
-                "Invalid --journal-retention value: {$retention}. Expected a positive number of records.",
-            );
-        }
-
-        return new RetentionPolicy(maxRecords: $maxRecords);
     }
 
     /**

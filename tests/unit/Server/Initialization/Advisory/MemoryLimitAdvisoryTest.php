@@ -33,10 +33,10 @@ final class MemoryLimitAdvisoryTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(1));
+        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forFiber(1));
     }
 
-    public function test_it_warns_when_swoole_can_need_more_than_its_memory_limit(): void
+    public function test_it_warns_when_the_clients_can_need_more_than_the_memory_limit(): void
     {
         self::assertEquals(
             [
@@ -53,7 +53,7 @@ final class MemoryLimitAdvisoryTest extends TestCase
         );
     }
 
-    public function test_it_does_not_warn_when_swoole_has_memory_for_every_connection_and_what_it_holds(): void
+    public function test_it_does_not_warn_when_there_is_memory_for_every_connection_and_what_it_holds(): void
     {
         self::assertSame(
             [],

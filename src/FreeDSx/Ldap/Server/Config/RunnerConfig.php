@@ -51,17 +51,6 @@ final class RunnerConfig
     }
 
     /**
-     * Coroutine handling, accepting on $workers processes, or on one per available CPU up to 16 when null.
-     */
-    public static function forSwoole(?int $workers = null): self
-    {
-        return new self(
-            RunnerMode::Swoole,
-            $workers ?? self::AUTO_DETECT_WORKERS,
-        );
-    }
-
-    /**
      * A forked process per connection, which is not available on Windows.
      */
     public static function forPcntl(): self
@@ -101,7 +90,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes the Swoole and Fiber runners accept on, or 0 for one per available CPU up to 16.
+     * Worker processes the Fiber runner accepts on, or 0 for one per available CPU up to 16.
      */
     public function getWorkers(): int
     {
@@ -109,7 +98,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes for the Swoole and Fiber runners, refused at startup if they cannot run, or 0 to detect a count.
+     * Worker processes for the Fiber runner, refused at startup if they cannot run, or 0 to detect a count.
      */
     public function setWorkers(int $workers): self
     {

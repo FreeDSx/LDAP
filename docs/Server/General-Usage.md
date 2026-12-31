@@ -18,7 +18,6 @@ General LDAP Server Usage
     * [PdoConfig:setUsername](#setusername)
     * [PdoConfig:setPassword](#setpassword)
     * [PdoConfig:setPdoOptions](#setpdooptions)
-    * [PdoConfig:setSerializeSwooleWrites](#setserializeswoolewrites)
     * [PdoConfig:setInitializeSchema](#setinitializeschema)
     * [PdoConfig:setSubstringIndexMode](#setsubstringindexmode)
     * [PdoConfig:setSqliteHeapLimit](#setsqliteheaplimit)
@@ -52,9 +51,6 @@ using a forking method (PCNTL) for handling client connections, which is not ava
 > Under the PCNTL runner with high server load, PHP's JIT has been observed to cause instability in forked workers
 > (tracing JIT crashing, function JIT failing to serve). This appears related to current upstream JIT instability rather
 > than a FreeDSx issue. If you hit it, try running with `opcache.jit=off`.
->
-> Under the Swoole runner, `opcache.jit=function` can make a wait in your own code (such as `usleep()`) block every client
-> of that process. Running with `opcache.jit=off` avoids it.
 
 Entries are persisted by the storage config on the `DatabaseConfig` you pass to `ServerOptions`, chosen from the
 built-in SQLite, MySQL, and in-memory implementations. Authentication is a separate, independently configurable concern.
@@ -342,7 +338,7 @@ uses LDAPS or StartTLS.
 - Every request is forwarded to the single configured upstream.
 - A search that stays open for changes is not proxied: a persistent (refreshAndPersist) content synchronization, a
   persistent search or a change notification. refreshOnly polls are proxied.
-- On the Swoole runner, an identity's request budget share follows the identity the upstream reports through WhoAmI.
+- On the Fiber runner, an identity's request budget share follows the identity the upstream reports through WhoAmI.
   An upstream that reports none keys the share by the DN as bound.
 
 ## Providing a Backend
@@ -404,7 +400,7 @@ use FreeDSx\Ldap\ServerOptions;
 $passwordHash = '{SHA}' . base64_encode(sha1('secret', true));
 
 $server = new LdapServer(
-    (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))->setRunnerConfig(RunnerConfig::forSwoole()),
+    (new ServerOptions(DatabaseConfig::inMemory(['dc=example,dc=com'])))->setRunnerConfig(RunnerConfig::forFiber()),
 );
 
 $server->seedEntries([
@@ -432,7 +428,6 @@ A SQLite-backed `PdoStorage` that persists the directory in a SQLite database fi
 use cases that need durable persistence across restarts with support for concurrent access:
 
 - **PCNTL**: a single shared PDO connection is inherited by all forked child processes. SQLite WAL mode handles concurrent access at the OS level.
-- **Swoole**: each coroutine gets its own PDO connection to avoid blocking (swoole must be compiled with `--enable-swoole-sqlite` for this to fully work).
 - **Fiber**: each request gets a PDO connection of its own. Writes and long searches run in [other processes](Configuration.md#setmaxqueryworkers), which needs PHP's `proc_open()`.
 
 Pass a `DatabaseConfig::forSqlite()` to `ServerOptions`. The container builds the storage to match the configured
@@ -502,7 +497,7 @@ $databaseConfig = new DatabaseConfig(
         'mysql:host=localhost;dbname=ldap',
         'user',
         'secret',
-    )->setSerializeSwooleWrites(true),
+    )->setMysqlReadTimeout(30),
     ['dc=example,dc=com'],
 );
 ```
@@ -533,16 +528,6 @@ outright rather than merging, so carry over any you still want.
 
 **Default**: `[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]` for SQLite. MySQL adds
 `PDO::ATTR_EMULATE_PREPARES => false`.
-
-##### setSerializeSwooleWrites
-
-Whether concurrent writes funnel through a single connection while reads stay on their own. Honoured only under the
-Swoole runner, as the forking runner already writes on one inherited connection.
-
-SQLite allows one writer at a time, so serializing turns lock contention between coroutines into an ordered queue.
-MySQL handles concurrent writers itself, so serializing it only costs throughput.
-
-**Default**: `true` for SQLite, `false` for MySQL.
 
 ##### setInitializeSchema
 
@@ -649,10 +634,6 @@ that is shorter. It is then answered `busy`.
 such as `FileLdifLoader` for a path, `StringLdifLoader` for an in-memory string, or your own implementation for any
 other source (database, remote URL, gzip stream, etc.). LDIF output uses the parallel `LdifOutputInterface` such as 
 `FileLdifOutput` and `StringLdifOutput`.
-
-With SQLite or MySQL storage under the Swoole runner (`setRunnerConfig(RunnerConfig::forSwoole())`), call `seed()`,
-`seedEntries()`, `applyChanges()`, `dump()` and `reindex()` inside `Swoole\Coroutine\run()`: that storage only works
-inside a coroutine.
 
 ### Seeding Initial Entries
 

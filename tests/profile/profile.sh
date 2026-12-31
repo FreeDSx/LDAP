@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage:
-#   tests/profile/profile.sh [--storage=sqlite] [--runner=swoole] [--clients=8]
+#   tests/profile/profile.sh [--storage=sqlite] [--runner=fiber] [--clients=8]
 #                            [--duration=30] [--warmup=3] [--seed-entries=2000]
 #                            [--cpus=4] [--rate=249] [--port=10389]
 #                            [--mix=search-sub=100]
@@ -13,7 +13,7 @@ SERVICE="freedsx"
 CONTAINER="freedsx-profile"
 
 STORAGE="sqlite"
-RUNNER="swoole"
+RUNNER="fiber"
 CLIENTS=8
 DURATION=30
 WARMUP=3
@@ -52,7 +52,7 @@ for arg in "$@"; do
 done
 
 if [[ "$RUNNER" == "pcntl" ]]; then
-    echo "pcntl forks per connection and the sampler cannot unwind the children; stacks come back truncated. Use --runner=swoole or --runner=fiber." >&2
+    echo "pcntl forks per connection and the sampler cannot unwind the children; stacks come back truncated. Use --runner=fiber." >&2
     exit 2
 fi
 

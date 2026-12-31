@@ -49,7 +49,6 @@ readonly class WorkersRequirement implements RequirementInterface
             $workers,
             match ($reason) {
                 SingleWorkerReason::StorageNotShareable => 'in-memory storage cannot be shared between processes',
-                SingleWorkerReason::UnixSocket => 'only one Swoole worker can listen on a unix socket',
                 SingleWorkerReason::ForkUnavailable => 'PHP cannot fork them on Windows or without the pcntl and posix extensions',
             },
         ));
