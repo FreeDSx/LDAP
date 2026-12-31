@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprint;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use PHPUnit\Framework\TestCase;
@@ -98,6 +99,40 @@ final class ServedSchemasTest extends TestCase
         self::assertSame(
             [false, true],
             $this->servesColorAndBadge(),
+        );
+    }
+
+    public function test_the_fingerprint_changes_only_with_the_definitions(): void
+    {
+        $configured = $this->subject->read();
+        $this->storage->store(self::initializedContainer());
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry('configured')));
+        $stored = $this->subject->read();
+        $this->storeBadge();
+
+        self::assertSame(
+            [
+                SchemaFingerprint::of([SchemaSetFixture::set('configured')]),
+                $configured->fingerprint,
+                true,
+            ],
+            [
+                $configured->fingerprint,
+                $stored->fingerprint,
+                $this->subject->read()->fingerprint !== $stored->fingerprint,
+            ],
+        );
+    }
+
+    public function test_the_configured_sets_count_as_stored_only_after_the_first_start(): void
+    {
+        $before = $this->subject->read();
+        $this->storage->store(self::initializedContainer());
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry('configured')));
+
+        self::assertSame(
+            [false, true],
+            [$before->isStored, $this->subject->read()->isStored],
         );
     }
 

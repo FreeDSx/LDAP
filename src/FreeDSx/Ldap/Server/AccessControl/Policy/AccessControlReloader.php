@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
-use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 
 /**
  * Swaps a changed access policy into the one that connections already open decide with.
@@ -29,7 +28,7 @@ use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class AccessControlReloader implements FollowedConfigurationInterface
+readonly class AccessControlReloader
 {
     /**
      * @param ServedSettings $served The settings served along with the schema.

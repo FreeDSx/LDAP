@@ -207,6 +207,17 @@ class ConnectionChild
             SIGUSR2,
             fn() => $this->configuration->reread(),
         );
+        // Sent when the parent serves another schema than the one this child was started with.
+        pcntl_signal(
+            SIGURG,
+            fn() => $this->endAsUnavailable(
+                $protocolHandler,
+                array_merge(
+                    $context,
+                    ['signal' => SIGURG],
+                ),
+            ),
+        );
     }
 
     /**
@@ -245,6 +256,23 @@ class ConnectionChild
         }
 
         if ($this->configuration->follow($context)) {
+            return;
+        }
+
+        $this->endAsUnavailable(
+            $protocolHandler,
+            $context,
+        );
+    }
+
+    /**
+     * @param array<string, scalar> $context
+     */
+    private function endAsUnavailable(
+        ServerProtocolHandler $protocolHandler,
+        array $context,
+    ): void {
+        if ($this->isShuttingDown) {
             return;
         }
 

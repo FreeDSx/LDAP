@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
@@ -29,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation\RdnAttributeValues;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Operation\WriteEntryOperationHandler;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -69,6 +71,8 @@ use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\OperationalAttributeGenerator;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaGuard;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaTransaction;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\EntrySizeLimit;
 use FreeDSx\Ldap\Server\Backend\Write\Schema\SchemaViolationGate;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
@@ -76,8 +80,10 @@ use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\ThrottledReloadRequester;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\Subentry\SubentryPlacementGuard;
@@ -154,6 +160,17 @@ final class WriteContainerProvider implements ContainerProviderInterface
                 $c->get(ServerOwnedEntryRules::class),
                 $c->get(EntrySizeLimit::class),
             ),
+            CurrentSchemaGuard::class => static fn(Container $c): CurrentSchemaGuard => new CurrentSchemaGuard(
+                $c->get(SchemaFingerprintStoreInterface::class),
+                $c->get(SchemaFingerprintRecorder::class),
+                $c->get(ResolvedSchema::class),
+                $c->get(ThrottledReloadRequester::class),
+            ),
+            CurrentSchemaTransaction::class => static fn(Container $c): CurrentSchemaTransaction
+                => new CurrentSchemaTransaction(
+                    $c->get(TransactionalWriteInterface::class),
+                    $c->get(CurrentSchemaGuard::class),
+                ),
             LockedEntryAccess::class => $this->makeLockedEntryAccess(...),
             TransactionalEntryWrite::class => $this->makeTransactionalEntryWrite(...),
             ServerOwnedLinkTargets::class => static fn(Container $c): ServerOwnedLinkTargets
@@ -221,6 +238,7 @@ final class WriteContainerProvider implements ContainerProviderInterface
             locks: $container->get(RowLockableInterface::class),
             locator: $container->get(EntryLocator::class),
             reader: $container->get(ReadEntryInterface::class),
+            schema: $container->get(CurrentSchemaGuard::class),
         );
     }
 
@@ -228,7 +246,6 @@ final class WriteContainerProvider implements ContainerProviderInterface
     {
         return new TransactionalEntryWrite(
             writes: $container->get(WriteEntryInterface::class),
-            transaction: $container->get(TransactionalWriteInterface::class),
             locked: $container->get(LockedEntryAccess::class),
             references: new ReferenceGuard($container->get(ReferenceIntegrityInterface::class)),
             addedLinks: $container->get(AddedLinkGuard::class),

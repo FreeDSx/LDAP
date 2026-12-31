@@ -129,6 +129,25 @@ final class InMemoryStorageTest extends TestCase
         );
     }
 
+    public function test_atomic_discards_a_schema_fingerprint_recorded_before_a_failure(): void
+    {
+        $this->subject->recordSchemaFingerprint('stored');
+
+        try {
+            $this->subject->atomic(function (): void {
+                $this->subject->recordSchemaFingerprint('discarded');
+
+                throw new RuntimeException('failed part way through');
+            });
+        } catch (RuntimeException) {
+        }
+
+        self::assertSame(
+            'stored',
+            $this->subject->holdSchemaFingerprint(),
+        );
+    }
+
     public function test_atomic_keeps_its_changes_when_the_operation_succeeds(): void
     {
         $bob = EntryFixture::withUuid(new Entry(

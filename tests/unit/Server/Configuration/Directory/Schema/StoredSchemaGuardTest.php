@@ -18,14 +18,11 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\AnySchemaAdoption;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaAdoptionInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemaGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
@@ -34,13 +31,10 @@ final class StoredSchemaGuardTest extends TestCase
 {
     private const SHADE = "( 1.3.6.1.4.1.99999.20.5 NAME 'acmeShade' SUP acmeColor )";
 
-    private RowLockableInterface&MockObject $locks;
-
     private StoredSchemaGuard $subject;
 
     protected function setUp(): void
     {
-        $this->locks = $this->createMock(RowLockableInterface::class);
         $this->subject = $this->guardOver([SchemaSetFixture::entry('acme')]);
     }
 
@@ -108,17 +102,6 @@ final class StoredSchemaGuardTest extends TestCase
             ->assertAddable(SchemaSetFixture::entry('acme'));
     }
 
-    public function test_only_the_add_of_a_set_locks_the_stored_ones(): void
-    {
-        $this->locks
-            ->expects(self::once())
-            ->method('lockForWrite')
-            ->with([ConfigDn::Schemas->dn()->normalize()]);
-
-        $this->subject->lockToAdd(new Dn(SchemaSetFixture::dn('shades')));
-        $this->subject->lockToAdd(new Dn('cn=shades,dc=foo,dc=bar'));
-    }
-
     public function test_a_set_the_server_uses_cannot_be_deleted(): void
     {
         $this->expectException(OperationException::class);
@@ -162,7 +145,6 @@ final class StoredSchemaGuardTest extends TestCase
             ),
             SchemaSetFixture::assembly(),
             $adoption,
-            $this->locks,
         );
     }
 }

@@ -28,4 +28,9 @@ interface ServerProtocolFactoryInterface
         SocketInterface $socket,
         ConnectionContext $context = new ConnectionContext(),
     ): ServerProtocolHandler;
+
+    /**
+     * Tells whether the connections of two factories use the same stored schema.
+     */
+    public function schemaFingerprint(): string;
 }

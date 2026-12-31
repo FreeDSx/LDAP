@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordAuthenticatableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutdatedSchemaException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
@@ -270,7 +271,7 @@ final readonly class PasswordPolicyBindGuard
                 $attempt,
                 $decide,
             );
-        } catch (StorageBusyException|StorageResourceExhaustedException $rolledBack) {
+        } catch (OutdatedSchemaException|StorageBusyException|StorageResourceExhaustedException $rolledBack) {
             // An answer decided without the stored state would let guesses go uncounted.
             $this->reporter->unrecorded(
                 $attempt,

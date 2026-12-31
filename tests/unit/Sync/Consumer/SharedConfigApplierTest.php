@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
@@ -36,6 +37,7 @@ use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
@@ -69,6 +71,7 @@ final class SharedConfigApplierTest extends TestCase
             $this->reader,
             $this->fromContainer(TransactionalWriteInterface::class),
             $this->fromContainer(DeferredLinksInterface::class),
+            $this->fromContainer(SchemaFingerprintRecorder::class),
         );
     }
 
@@ -373,6 +376,41 @@ final class SharedConfigApplierTest extends TestCase
         $this->receiveStaffAs(self::UUID_B);
 
         self::assertNull($this->assignedPolicy());
+    }
+
+    public function test_each_change_of_the_schema_sets_records_the_fingerprint_of_those_left(): void
+    {
+        $recorder = $this->fromContainer(SchemaFingerprintRecorder::class);
+        $dn = SchemaSetFixture::dn('acme');
+
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_ADD,
+                $dn,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+        $isAddRecorded = $recorder->isRecorded();
+        $this->subject->apply(
+            $this->syncResult(
+                SyncStateControl::STATE_DELETE,
+                $dn,
+                self::UUID_A,
+            ),
+            $this->persistSession(),
+        );
+
+        self::assertSame(
+            [
+                true,
+                true,
+            ],
+            [
+                $isAddRecorded,
+                $recorder->isRecorded(),
+            ],
+        );
     }
 
     protected function makeServerOptions(): ServerOptions

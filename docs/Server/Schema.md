@@ -236,8 +236,8 @@ objectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'acmePerson' SUP top AUXILIARY
   MAY acmeBadge )
 ```
 
-New connections use it without a restart. To read the definitions back, request `attributeTypes`, `objectClasses` and
-`ldapSyntaxes` by name.
+Open connections are closed, and clients use the new schema when they connect again. To read the definitions back,
+request `attributeTypes`, `objectClasses` and `ldapSyntaxes` by name.
 
 A new schema is refused when it:
 

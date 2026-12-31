@@ -65,6 +65,7 @@ class InitialSchemas
         return new ResolvedSchema(
             $this->assembly->withNew($this->sets()),
             $this->clock->now(),
+            fingerprint: SchemaFingerprint::of($this->sets()),
         );
     }
 

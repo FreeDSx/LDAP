@@ -51,6 +51,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextK
 use FreeDSx\Ldap\Server\Backend\Storage\Link\LinkDirection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryRowCodec;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaFingerprintStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaStartup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLookupQueries;
@@ -268,6 +269,11 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                     $container->get(PdoDialectInterface::class),
                     $container->get(NamingContextRegistry::class),
                     $container->get(NamingContextKeys::class),
+                ),
+            PdoSchemaFingerprintStore::class => static fn(Container $container): PdoSchemaFingerprintStore
+                => new PdoSchemaFingerprintStore(
+                    $container->get(PdoConnection::class),
+                    $container->get(PdoDialectInterface::class),
                 ),
             PdoChangeJournal::class => $this->makeChangeJournal(...),
             SerializedEntryWriter::class => $this->makeSerializedEntryWriter(...),

@@ -11,9 +11,11 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\System\Process\Child;
+namespace FreeDSx\Ldap\Server\ServerRunner\Pcntl;
 
 use Countable;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
+use WeakMap;
 
 use function count;
 
@@ -26,16 +28,29 @@ use const SIGKILL;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ChildProcesses implements Countable
+class ConnectionChildren implements Countable
 {
     /**
      * @var list<ChildProcess>
      */
     private array $children = [];
 
-    public function add(ChildProcess $child): void
+    /**
+     * @var WeakMap<ChildProcess, string> The fingerprint of the schema each child was started with.
+     */
+    private readonly WeakMap $schemas;
+
+    public function __construct()
     {
+        $this->schemas = new WeakMap();
+    }
+
+    public function add(
+        ChildProcess $child,
+        string $schema,
+    ): void {
         $this->children[] = $child;
+        $this->schemas[$child] = $schema;
     }
 
     public function count(): int
@@ -54,6 +69,27 @@ class ChildProcesses implements Countable
     public function all(): array
     {
         return $this->children;
+    }
+
+    public function signal(int $signal): void
+    {
+        foreach ($this->children as $child) {
+            $child->signal($signal);
+        }
+    }
+
+    /**
+     * Signals only the children started with another schema than the one given.
+     */
+    public function signalOutdated(
+        string $schema,
+        int $signal,
+    ): void {
+        foreach ($this->children as $child) {
+            if ($this->schemas[$child] !== $schema) {
+                $child->signal($signal);
+            }
+        }
     }
 
     /**
@@ -84,9 +120,8 @@ class ChildProcesses implements Countable
     public function kill(): void
     {
         // One that is slow to end must not keep the others from the signal.
-        foreach ($this->children as $child) {
-            $child->signal(SIGKILL);
-        }
+        $this->signal(SIGKILL);
+
         foreach ($this->children as $child) {
             $child->kill();
         }

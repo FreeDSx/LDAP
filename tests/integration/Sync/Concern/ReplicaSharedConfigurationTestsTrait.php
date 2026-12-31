@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ReferralException;
 use FreeDSx\Ldap\LdapClient;
@@ -466,16 +467,21 @@ trait ReplicaSharedConfigurationTestsTrait
     {
         $isFound = false;
 
-        $this->resultCodeOf(static function (LdapClient $client) use (&$isFound): void {
-            $client->bind(
-                'cn=user,dc=foo,dc=bar',
-                '12345',
-            );
-            $isFound = $client->search(Operations::search(Filters::equal(
-                'acmePhone',
-                '555-1234',
-            ))->base('dc=foo,dc=bar'))->count() > 0;
-        });
+        try {
+            $this->resultCodeOf(static function (LdapClient $client) use (&$isFound): void {
+                $client->bind(
+                    'cn=user,dc=foo,dc=bar',
+                    '12345',
+                );
+                $isFound = $client->search(Operations::search(Filters::equal(
+                    'acmePhone',
+                    '555-1234',
+                ))->base('dc=foo,dc=bar'))->count() > 0;
+            });
+        } catch (ConnectionException) {
+            // The replica closes a connection made before it uses the schema.
+            return false;
+        }
 
         return $isFound;
     }

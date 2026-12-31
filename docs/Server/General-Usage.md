@@ -210,7 +210,8 @@ $server->run();
 A running server can reload its configuration on a `SIGHUP` signal without dropping connections. New connections
 accepted after the reload use the updated configuration. Connections already open switch to the reloaded access control
 rules immediately, so a revoked grant stops working everywhere. Every other setting applies only to new connections.
-This works on every runner. See [Signals](Configuration.md#signals) for what it needs.
+Only an [added schema](Schema.md#adding-a-schema) closes the open connections. This works on every runner. See
+[Signals](Configuration.md#signals) for what it needs.
 
 By default `SIGHUP` re-reads only the
 [settings stored in the directory](Configuration.md#directory-stored-configuration). To reload the rest, register a

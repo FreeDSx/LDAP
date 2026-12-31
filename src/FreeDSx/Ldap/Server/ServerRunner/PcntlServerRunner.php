@@ -26,10 +26,10 @@ use FreeDSx\Ldap\Server\Metrics\Recorder\NullMetricsRecorder;
 use FreeDSx\Ldap\Server\System\Process\BackgroundTask\BackgroundTasksInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildProcesses;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use FreeDSx\Ldap\Server\System\Resources\ConnectionCapacity;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChild;
+use FreeDSx\Ldap\Server\ServerRunner\Pcntl\ConnectionChildren;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Socket\Exception\AcceptException;
@@ -49,7 +49,7 @@ class PcntlServerRunner implements ServerRunnerInterface
 {
     private SocketServerInterface $server;
 
-    private ChildProcesses $childProcesses;
+    private ConnectionChildren $childProcesses;
 
     private readonly AcceptBackoff $acceptBackoff;
 
@@ -84,7 +84,7 @@ class PcntlServerRunner implements ServerRunnerInterface
         private readonly ResettableInterface $resettable = new NonResettable(),
         private readonly MetricsRecorderInterface $metricsRecorder = new NullMetricsRecorder(),
     ) {
-        $this->childProcesses = new ChildProcesses();
+        $this->childProcesses = new ConnectionChildren();
         $this->acceptBackoff = new AcceptBackoff();
 
         // We need to be able to handle signals as they come in, regardless of what is going on...
@@ -243,7 +243,10 @@ class PcntlServerRunner implements ServerRunnerInterface
                         $socket,
                         $reporter,
                     ),
-                    $this->childProcesses->add(...),
+                    fn(ChildProcess $child) => $this->childProcesses->add(
+                        $child,
+                        $this->servedSchema(),
+                    ),
                     fn(ChildProcess $child) => $this->runAfterChildStarted(
                         $child,
                         $socket,
@@ -258,6 +261,11 @@ class PcntlServerRunner implements ServerRunnerInterface
             }
             // Use the shutdown flag, not the socket state (not reliable after forking)
         } while (!$this->isShuttingDown);
+    }
+
+    private function servedSchema(): string
+    {
+        return $this->configuration->protocolFactory()->schemaFingerprint();
     }
 
     /**
@@ -318,24 +326,12 @@ class PcntlServerRunner implements ServerRunnerInterface
         }
         pcntl_signal(
             SIGHUP,
-            function () {
-                if (!$this->isOwnerProcess() || $this->isShuttingDown) {
-                    return;
-                }
-
-                $reloaded = $this->configuration->reload($this->defaultContext);
-
-                // A reload may read storage, and the children forked after it must not inherit that connection.
-                $this->resettable->reset();
-
-                if ($this->configuration->isFollowed()) {
-                    $this->signalChildProcesses($reloaded ? SIGUSR1 : SIGUSR2);
-                }
-
-                if ($reloaded) {
-                    $this->metrics->serverReloaded();
-                }
-            },
+            fn() => $this->reload(),
+        );
+        // Sent by a child that refused a write because its schema is outdated.
+        pcntl_signal(
+            SIGURG,
+            fn() => $this->reloadForClient(),
         );
         // A handler rather than ignoring them keeps one sent to a child forked before it installs its own pending.
         foreach ([SIGUSR1, SIGUSR2] as $signal) {
@@ -343,6 +339,37 @@ class PcntlServerRunner implements ServerRunnerInterface
                 $signal,
                 static fn(): null => null,
             );
+        }
+    }
+
+    private function reload(): void
+    {
+        if (!$this->isOwnerProcess() || $this->isShuttingDown) {
+            return;
+        }
+
+        $reloaded = $this->configuration->reload($this->defaultContext);
+
+        // A reload may read storage, and the children forked after it must not inherit that connection.
+        $this->resettable->reset();
+        $this->childProcesses->signalOutdated(
+            $this->servedSchema(),
+            SIGURG,
+        );
+
+        if ($this->configuration->isFollowed()) {
+            $this->childProcesses->signal($reloaded ? SIGUSR1 : SIGUSR2);
+        }
+
+        if ($reloaded) {
+            $this->metrics->serverReloaded();
+        }
+    }
+
+    private function reloadForClient(): void
+    {
+        if ($this->configuration->canReloadForClient()) {
+            $this->reload();
         }
     }
 
@@ -369,7 +396,7 @@ class PcntlServerRunner implements ServerRunnerInterface
 
         // Ask nicely first...
         $this->backgroundTasks->stop();
-        $this->signalChildProcesses(SIGTERM);
+        $this->childProcesses->signal(SIGTERM);
         $this->events()->record(ServerEvent::ShutdownDraining);
 
         $waitTime = 0;
@@ -392,16 +419,6 @@ class PcntlServerRunner implements ServerRunnerInterface
         $this->server->close();
         $this->metrics->remove();
         $this->events()->record(ServerEvent::ShutdownCompleted);
-    }
-
-    /**
-     * Iterates through each child process and sends the specified signal.
-     */
-    private function signalChildProcesses(int $signal): void
-    {
-        foreach ($this->childProcesses->all() as $childProcess) {
-            $childProcess->signal($signal);
-        }
     }
 
     /**

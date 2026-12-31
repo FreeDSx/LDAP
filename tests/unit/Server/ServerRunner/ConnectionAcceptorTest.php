@@ -36,6 +36,7 @@ use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Exception\AcceptException;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketAddress;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -611,15 +612,76 @@ final class ConnectionAcceptorTest extends TestCase
             ->method('make')
             ->willReturn($this->createMock(ServerProtocolHandler::class));
 
-        $this->subject->useConfiguration(new ServedConfiguration(
-            $this->options,
-            $reloadedFactory,
-            new EventLogger(
-                $this->logger,
-                EventLogPolicy::default(),
-            ),
-        ));
+        $this->subject->useConfiguration($this->configurationOf($reloadedFactory));
         $this->accept($server);
+    }
+
+    #[DataProvider('reloadedSchemaProvider')]
+    public function test_a_reload_ends_the_open_sessions_only_when_it_serves_another_schema(
+        string $fingerprint,
+        string $firstEnd,
+    ): void {
+        $ended = new CallLog();
+        $this->protocolFactory
+            ->method('make')
+            ->willReturn($this->connectionHeldUntilEnded($ended));
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: function () use ($fingerprint): void {
+                $this->loop->sleep(0.0);
+                $this->subject->useConfiguration($this->configurationServing($fingerprint));
+                $this->subject->shutdown();
+            },
+        );
+
+        $this->accept($server);
+
+        self::assertSame(
+            $firstEnd,
+            $ended->entries[0] ?? null,
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function reloadedSchemaProvider(): array
+    {
+        return [
+            'the same schema' => [
+                '',
+                'notice',
+            ],
+            'another schema' => [
+                'another',
+                'unavailable',
+            ],
+        ];
+    }
+
+    public function test_a_session_made_while_the_schema_changes_is_never_started(): void
+    {
+        $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->expects(self::never())
+            ->method('handle');
+        $this->protocolFactory
+            ->expects(self::once())
+            ->method('make')
+            ->willReturnCallback(function () use ($handler): ServerProtocolHandler {
+                $this->subject->useConfiguration($this->configurationServing('another'));
+
+                return $handler;
+            });
+        $socket = $this->connectedSocket();
+        $server = new ScriptedSocketServer(
+            [$socket],
+            onDrained: $this->shutDownOnceServed(...),
+        );
+
+        $this->accept($server);
+
+        self::assertFalse($socket->isConnected());
     }
 
     public function test_retiring_ends_each_session_as_unavailable_without_a_shutdown_notice(): void
@@ -737,13 +799,8 @@ final class ConnectionAcceptorTest extends TestCase
         ConnectionCeiling $ceiling = new ConnectionCeiling(),
     ): ConnectionAcceptor {
         return new ConnectionAcceptor(
-            new ServedConfiguration(
-                $this->options,
+            $this->configurationOf(
                 $this->protocolFactory,
-                new EventLogger(
-                    $this->logger,
-                    EventLogPolicy::default(),
-                ),
                 $ceiling,
             ),
             false,
@@ -751,6 +808,31 @@ final class ConnectionAcceptorTest extends TestCase
             $spawner,
             $sleeper ?? new EventLoopStoppableSleeper($this->loop),
             $this->metrics,
+        );
+    }
+
+    private function configurationServing(string $fingerprint): ServedConfiguration
+    {
+        $factory = $this->createStub(ServerProtocolFactoryInterface::class);
+        $factory
+            ->method('schemaFingerprint')
+            ->willReturn($fingerprint);
+
+        return $this->configurationOf($factory);
+    }
+
+    private function configurationOf(
+        ServerProtocolFactoryInterface $factory,
+        ConnectionCeiling $ceiling = new ConnectionCeiling(),
+    ): ServedConfiguration {
+        return new ServedConfiguration(
+            $this->options,
+            $factory,
+            new EventLogger(
+                $this->logger,
+                EventLogPolicy::default(),
+            ),
+            $ceiling,
         );
     }
 
@@ -833,7 +915,9 @@ final class ConnectionAcceptorTest extends TestCase
         $handler
             ->method('endAsUnavailable')
             ->willReturnCallback(function () use ($ended, $endSeconds): void {
-                $this->loop->sleep($endSeconds);
+                if ($endSeconds > 0) {
+                    $this->loop->sleep($endSeconds);
+                }
                 $ended->record('unavailable');
             });
 

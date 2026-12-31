@@ -53,4 +53,13 @@ trait PdoRowLockDialectTrait
 
         return $statement->fetch() !== false;
     }
+
+    public function queryHoldSetting(): string
+    {
+        return <<<SQL
+            SELECT value
+            FROM ldap_storage_settings
+            WHERE name = ?
+            SQL;
+    }
 }

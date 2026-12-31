@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Schema\Validation\Check\ValueSizeCheck;
 use FreeDSx\Ldap\Schema\Validation\SchemaValidator;
 use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
@@ -61,6 +62,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\UnrestrictedParentC
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\WellFormedOIDsCheck;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaAssembly;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSetChecks;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
@@ -90,6 +92,11 @@ final class SchemaContainerProvider implements ContainerProviderInterface
                 $c->get(ReadEntryInterface::class),
                 $c->get(ListEntryInterface::class),
             ),
+            SchemaFingerprintRecorder::class => static fn(Container $c): SchemaFingerprintRecorder
+                => new SchemaFingerprintRecorder(
+                    $c->get(StoredSchemas::class),
+                    $c->get(SchemaFingerprintStoreInterface::class),
+                ),
             ServedSchemas::class => $this->makeServedSchemas(...),
             Schema::class => static fn(Container $c): Schema => $c->get(ResolvedSchema::class)->schema,
             AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(

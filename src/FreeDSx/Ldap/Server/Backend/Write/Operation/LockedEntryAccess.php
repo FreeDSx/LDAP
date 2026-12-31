@@ -23,7 +23,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\EntryLocator;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutdatedSchemaException;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaGuard;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 
 /**
@@ -38,7 +40,32 @@ final readonly class LockedEntryAccess
         private RowLockableInterface $locks,
         private EntryLocator $locator,
         private ReadEntryInterface $reader,
+        private CurrentSchemaGuard $schema,
     ) {}
+
+    /**
+     * Opens the transaction an entry is added in, before there is anything to lock.
+     *
+     * @template TResult
+     *
+     * @param Closure(): TResult $body
+     *
+     * @return TResult
+     *
+     * @throws OperationException
+     * @throws OutdatedSchemaException
+     */
+    public function withNewEntry(
+        Dn $dn,
+        WriteContext $context,
+        Closure $body,
+    ): mixed {
+        return $this->transaction->atomic(fn(): mixed => $this->schema->write(
+            $dn,
+            $body,
+            isChecked: $context->bulkLoadOptions() !== null,
+        ));
+    }
 
     /**
      * Locates the entry under the lock, so a missing target answers before any control the write carries is evaluated.
@@ -163,19 +190,26 @@ final readonly class LockedEntryAccess
      * @param list<Dn> $alsoLocked
      *
      * @return TResult
+     *
+     * @throws OperationException
+     * @throws OutdatedSchemaException
      */
     private function locked(
         Dn $dn,
         Closure $body,
         array $alsoLocked = [],
     ): mixed {
-        return $this->transaction->atomic(function () use ($dn, $body, $alsoLocked): mixed {
-            $held = $this->locks->lockForWrite([
-                $dn,
-                ...$alsoLocked,
-            ]);
+        return $this->transaction->atomic(fn(): mixed => $this->schema->write(
+            $dn,
+            function () use ($dn, $body, $alsoLocked): mixed {
+                $held = $this->locks->lockForWrite([
+                    $dn,
+                    ...$alsoLocked,
+                ]);
 
-            return $body($held);
-        });
+                return $body($held);
+            },
+            $alsoLocked,
+        ));
     }
 }

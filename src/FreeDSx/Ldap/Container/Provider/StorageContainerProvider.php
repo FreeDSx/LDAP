@@ -44,6 +44,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\EntryLinks;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Link\EntryLinkReach;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeyStore;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchemaFingerprintStore;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ConnectionLease\ConnectionLeaseInterface;
@@ -66,11 +67,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\AnySchemaAdoption;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaAdoptionInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChangeReplay;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\Linked\LinkedChanges;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaTransaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -127,6 +130,10 @@ final class StorageContainerProvider implements ContainerProviderInterface
             TransactionalWriteInterface::class => $this->makeTransaction(...),
             RowLockableInterface::class => $this->makeRowLocks(...),
             SchemaAdoptionInterface::class => $this->makeSchemaAdoption(...),
+            SchemaFingerprintStoreInterface::class => fn(Container $container): SchemaFingerprintStoreInterface
+                => $this->isPdo($container)
+                    ? $container->get(PdoSchemaFingerprintStore::class)
+                    : $container->get(InMemoryStorage::class),
             ReferenceIntegrityInterface::class => $this->makeReferenceIntegrity(...),
             LinkedValueLookupInterface::class => $this->makeLinkedValueLookup(...),
             LinkReachInterface::class => fn(Container $container): LinkReachInterface => $this->isPdo($container)
@@ -334,7 +341,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             $container->get(ReadEntryInterface::class),
             $container->get(ListEntryInterface::class),
             $container->get(WriteEntryInterface::class),
-            $container->get(TransactionalWriteInterface::class),
+            $container->get(CurrentSchemaTransaction::class),
             $container->get(DnKeyRebuilderInterface::class),
             $container->get(NamingContextKeyStoreInterface::class),
             $container->get(IndexRebuildStepsInterface::class),

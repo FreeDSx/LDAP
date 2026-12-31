@@ -48,6 +48,11 @@ readonly class ServedConfiguration
         );
     }
 
+    public function hasSameSchema(self $other): bool
+    {
+        return $this->protocolFactory->schemaFingerprint() === $other->protocolFactory->schemaFingerprint();
+    }
+
     /**
      * Runs the callback the application set for when the server accepts clients.
      */

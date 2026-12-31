@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filters;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\EntryUuidTakenException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
@@ -801,7 +801,9 @@ final class AddEntryHandlerTest extends TestCase
                     ['cn' => ['schema']],
                 ),
             ),
-            sharedInstances: [RowLockableInterface::class => $this->locksThatStore(SchemaSetFixture::entry('colors'))],
+            sharedInstances: [
+                SchemaFingerprintStoreInterface::class => $this->fingerprintThatStores(SchemaSetFixture::entry('colors')),
+            ],
         );
 
         self::expectException(OperationException::class);
@@ -1269,21 +1271,16 @@ final class AddEntryHandlerTest extends TestCase
         return $journal;
     }
 
-    private function locksThatStore(Entry $entry): RowLockableInterface
+    private function fingerprintThatStores(Entry $entry): SchemaFingerprintStoreInterface
     {
-        $locks = $this->createStub(RowLockableInterface::class);
-        $locks
-            ->method('lockForWrite')
-            ->willReturnCallback(function () use ($entry): array {
+        $fingerprints = $this->createStub(SchemaFingerprintStoreInterface::class);
+        $fingerprints
+            ->method('lockSchemaFingerprint')
+            ->willReturnCallback(function () use ($entry): void {
                 $this->storage->store(EntryFixture::withUuid($entry));
-
-                return [];
             });
-        $locks
-            ->method('lockForReference')
-            ->willReturn(true);
 
-        return $locks;
+        return $fingerprints;
     }
 
     private function anotherAlice(): Entry

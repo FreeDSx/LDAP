@@ -139,6 +139,18 @@ final class MysqlDialect implements PdoDialectInterface
         return $statement->fetch() !== false;
     }
 
+    public function queryHoldSetting(): string
+    {
+        $shareLock = self::SHARE_LOCK;
+
+        return <<<SQL
+            SELECT value
+            FROM ldap_storage_settings
+            WHERE name = ?
+            $shareLock
+            SQL;
+    }
+
     /**
      * Share-locks each target by its unique key, as the parent check does, so a delete cannot remove it before the link lands.
      */

@@ -28,12 +28,15 @@ enum LockableTable: string
 
     case ReplicaSyncPosition = 'ldap_replica_sync_position';
 
+    case StorageSettings = 'ldap_storage_settings';
+
     public function keyColumn(): string
     {
         return match ($this) {
             self::Entries => 'lc_dn',
             self::ReplicaPasswordState => 'entry_uuid',
             self::ReplicaSyncPosition => 'id',
+            self::StorageSettings => 'name',
         };
     }
 
@@ -45,7 +48,8 @@ enum LockableTable: string
         return match ($this) {
             self::Entries => 'uq_lc_dn',
             self::ReplicaPasswordState,
-            self::ReplicaSyncPosition => 'PRIMARY',
+            self::ReplicaSyncPosition,
+            self::StorageSettings => 'PRIMARY',
         };
     }
 }
