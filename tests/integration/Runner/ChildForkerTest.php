@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
@@ -71,8 +72,8 @@ final class ChildForkerTest extends TestCase
                 static function (): void {
                     sleep(30);
                 },
-                function (int $pid): void {
-                    $this->childPid = $pid;
+                function (ChildProcess $child): void {
+                    $this->childPid = $child->getPid();
 
                     throw new RuntimeException('The parent could not track the child.');
                 },
@@ -94,8 +95,8 @@ final class ChildForkerTest extends TestCase
                 static function (): void {
                     sleep(30);
                 },
-                function (int $pid): void {
-                    $this->childPid = $pid;
+                function (ChildProcess $child): void {
+                    $this->childPid = $child->getPid();
                 },
                 static function (): void {
                     throw new RuntimeException('The parent failed after tracking the child.');
@@ -117,8 +118,8 @@ final class ChildForkerTest extends TestCase
                 static function (): void {
                     sleep(30);
                 },
-                function (int $pid): void {
-                    $this->childPid = $pid;
+                function (ChildProcess $child): void {
+                    $this->childPid = $child->getPid();
                 },
                 static function (): void {},
             );
@@ -141,8 +142,8 @@ final class ChildForkerTest extends TestCase
             static function (): void {
                 sleep(30);
             },
-            function (int $pid): void {
-                $this->childPid = $pid;
+            function (ChildProcess $child): void {
+                $this->childPid = $child->getPid();
             },
             static function (): void {},
         );

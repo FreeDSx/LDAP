@@ -26,15 +26,12 @@ use function pcntl_fork;
 use function pcntl_get_last_error;
 use function pcntl_sigprocmask;
 use function pcntl_strerror;
-use function pcntl_waitpid;
-use function posix_kill;
 use function sprintf;
 
 use const SIG_BLOCK;
 use const SIG_UNBLOCK;
 use const SIGHUP;
 use const SIGINT;
-use const SIGKILL;
 use const SIGQUIT;
 use const SIGTERM;
 use const SIGUSR1;
@@ -62,37 +59,42 @@ class ChildForker
     ];
 
     /**
-     * Runs the child's work in a new process, then tracks the child and runs the parent's work with its PID.
+     * Runs the child's work in a new process, then tracks the child and runs the parent's work with it.
      *
      * @param Closure(): void $inChild must call unblockSignals() once its own handlers are installed.
-     * @param Closure(int): void $track records the child, which is killed and reaped when recording it fails.
-     * @param Closure(int): void $inParent runs once the child is tracked, before the signals are released.
+     * @param Closure(ChildProcess): void $track records the child, which is killed and reaped when recording it fails.
+     * @param Closure(ChildProcess): void $inParent runs once the child is tracked, before the signals are released.
+     * @param ?ChildReporter $reporter carries the child's metrics, and is closed when the fork fails.
      * @throws ForkFailedException
      */
     public function start(
         Closure $inChild,
         Closure $track,
         Closure $inParent,
+        ?ChildReporter $reporter = null,
     ): void {
         $previous = $this->holdSignals();
 
-        $pid = @pcntl_fork();
+        $pid = $this->fork();
         if ($pid === 0) {
             self::runChild($inChild);
         }
 
         try {
             if ($pid === -1) {
-                throw new ForkFailedException(sprintf(
-                    'Unable to fork a child process: %s',
-                    pcntl_strerror(pcntl_get_last_error()),
-                ));
+                $reporter?->close();
+                $this->throwForkFailed();
             }
-            $this->handOver(
+            $child = new ChildProcess(
                 $pid,
+                $reporter,
+            );
+            $this->handOver(
+                $child,
                 $track,
             );
-            $inParent($pid);
+            $reporter?->inParent();
+            $inParent($child);
         } finally {
             $this->restoreSignals($previous);
         }
@@ -136,6 +138,22 @@ class ChildForker
             SIG_UNBLOCK,
             self::BLOCKED_SIGNALS,
         );
+    }
+
+    protected function fork(): int
+    {
+        return @pcntl_fork();
+    }
+
+    /**
+     * @throws ForkFailedException
+     */
+    private function throwForkFailed(): never
+    {
+        throw new ForkFailedException(sprintf(
+            'Unable to fork a child process: %s',
+            pcntl_strerror(pcntl_get_last_error()),
+        ));
     }
 
     /**
@@ -184,24 +202,16 @@ class ChildForker
     /**
      * Kills and reaps a child the parent failed to track, which would otherwise outlive it unreaped.
      *
-     * @param Closure(int): void $track
+     * @param Closure(ChildProcess): void $track
      */
     private function handOver(
-        int $pid,
+        ChildProcess $child,
         Closure $track,
     ): void {
         try {
-            $track($pid);
+            $track($child);
         } catch (Throwable $e) {
-            posix_kill(
-                $pid,
-                SIGKILL,
-            );
-            $status = 0;
-            pcntl_waitpid(
-                $pid,
-                $status,
-            );
+            $child->kill();
 
             throw $e;
         }

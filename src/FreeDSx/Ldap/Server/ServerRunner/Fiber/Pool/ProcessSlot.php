@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use FreeDSx\Socket\SocketServerInterface;
 
@@ -25,7 +26,7 @@ use FreeDSx\Socket\SocketServerInterface;
  */
 class ProcessSlot
 {
-    private ?int $pid = null;
+    private ?ChildProcess $child = null;
 
     private float $startedAt = 0.0;
 
@@ -54,14 +55,14 @@ class ProcessSlot
     /**
      * The process running in it, or null while there is none.
      */
-    public function pid(): ?int
+    public function child(): ?ChildProcess
     {
-        return $this->pid;
+        return $this->child;
     }
 
     public function isDue(float $now): bool
     {
-        return $this->pid === null && $now >= $this->dueAt;
+        return $this->child === null && $now >= $this->dueAt;
     }
 
     /**
@@ -73,10 +74,10 @@ class ProcessSlot
     }
 
     public function started(
-        int $pid,
+        ChildProcess $child,
         float $now,
     ): void {
-        $this->pid = $pid;
+        $this->child = $child;
         $this->startedAt = $now;
     }
 
@@ -95,7 +96,7 @@ class ProcessSlot
         float $now,
         bool $wasLost,
     ): void {
-        $this->pid = null;
+        $this->child = null;
         $this->wasLost = $wasLost;
         $this->dueAt = $now + $this->restarts->ended((int) (($now - $this->startedAt) * 1000));
     }

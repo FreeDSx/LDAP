@@ -13,14 +13,24 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\Child;
 
+use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Metrics\StoredMetrics;
 
+use function pcntl_signal;
+use function pcntl_signal_dispatch;
+use function posix_getpid;
+
+use const SIG_DFL;
+use const SIGUSR2;
+
 final class ChildProcessTest extends TestCase
 {
+    use RequiresExtensionsTrait;
     use RequiresOperatingSystemTrait;
 
     private ChildProcess $subject;
@@ -61,6 +71,42 @@ final class ChildProcessTest extends TestCase
         self::assertSame(
             $reporter,
             $subject->getReporter(),
+        );
+    }
+
+    public function test_a_child_that_was_already_reaped_ended_in_an_unknown_way_and_gets_no_more_signals(): void
+    {
+        $this->requirePcntl();
+        $this->requirePosix();
+        $signals = [];
+        pcntl_signal(
+            SIGUSR2,
+            static function (int $signal) use (&$signals): void {
+                $signals[] = $signal;
+            },
+        );
+        $subject = new ChildProcess(posix_getpid());
+
+        try {
+            $subject->signal(SIGUSR2);
+            pcntl_signal_dispatch();
+            $exit = $subject->reap();
+            $subject->signal(SIGUSR2);
+            pcntl_signal_dispatch();
+        } finally {
+            pcntl_signal(
+                SIGUSR2,
+                SIG_DFL,
+            );
+        }
+
+        self::assertEquals(
+            new ChildExit(),
+            $exit,
+        );
+        self::assertSame(
+            [SIGUSR2],
+            $signals,
         );
     }
 }

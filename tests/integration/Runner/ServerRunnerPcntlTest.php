@@ -29,8 +29,13 @@ use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_map;
 use function extension_loaded;
+use function posix_kill;
 use function range;
 use function str_repeat;
+use function substr_count;
+
+use const SIGSTOP;
+use const SIGTERM;
 
 /**
  * Runs the shared runner suite against the PcntlServerRunner.
@@ -93,6 +98,37 @@ final class ServerRunnerPcntlTest extends ServerRunnerLimitsTestCase
             ],
         );
         $this->waitForServerOutput('A client connection was rejected.');
+    }
+
+    public function testAStoppingServerLogsTheClientItHadToEndAsClosed(): void
+    {
+        $this->requirePosix();
+        $this->createServerProcess(
+            'tcp',
+            ['--log', '--shutdown-timeout=1'],
+        );
+        $this->authenticateUser();
+        posix_kill(
+            $this->serverChildPids()[0],
+            SIGSTOP,
+        );
+
+        $this->sendServerSignal(SIGTERM);
+        $output = $this->waitForServerExit(6.0);
+
+        self::assertSame(
+            [1, 1],
+            [
+                substr_count(
+                    $output,
+                    ServerEvent::ShutdownForced->messageTemplate(),
+                ),
+                substr_count(
+                    $output,
+                    ServerEvent::ClientClosed->messageTemplate(),
+                ),
+            ],
+        );
     }
 
     public function testTheServerMemoryLimitLowersTheConnectionsTheServerAccepts(): void

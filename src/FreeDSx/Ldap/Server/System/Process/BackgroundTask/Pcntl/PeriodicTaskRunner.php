@@ -57,7 +57,7 @@ class PeriodicTaskRunner
 
             // A shutdown signal handled mid-check can clear the state's child.
             $child = $state->child;
-            if ($child !== null && $this->processes->exitOf($child) !== null) {
+            if ($child !== null && $child->reap() !== null) {
                 $state->child = null;
                 $child->getReporter()?->release();
             }

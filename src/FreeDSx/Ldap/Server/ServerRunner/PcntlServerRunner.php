@@ -242,22 +242,14 @@ class PcntlServerRunner implements ServerRunnerInterface
                         $socket,
                         $reporter,
                     ),
-                    function (int $pid) use ($reporter): void {
-                        $this->childProcesses->add(new ChildProcess(
-                            $pid,
-                            $reporter,
-                        ));
-                    },
-                    function (int $pid) use ($socket, $reporter): void {
-                        $this->runAfterChildStarted(
-                            $pid,
-                            $socket,
-                            $reporter,
-                        );
-                    },
+                    $this->childProcesses->add(...),
+                    fn(ChildProcess $child) => $this->runAfterChildStarted(
+                        $child,
+                        $socket,
+                    ),
+                    $reporter,
                 );
             } catch (ForkFailedException $e) {
-                $reporter?->close();
                 $this->refuseUnstartedClient(
                     $socket,
                     $e,
@@ -469,18 +461,15 @@ class PcntlServerRunner implements ServerRunnerInterface
      * Releases the parent's copy of a tracked child's connection, and reaps the children that have ended.
      */
     private function runAfterChildStarted(
-        int $pid,
+        ChildProcess $child,
         SocketInterface $socket,
-        ?ChildReporter $reporter,
     ): void {
-        $reporter?->inParent();
-
         // The child owns the connection now and the parent keeps no descriptor for it.
         $socket->close(shutdown: false);
         $this->metrics->childStarted();
         $this->events()->record(
             ServerEvent::ClientConnected,
-            ['child_pid' => $pid] + ConnectionContext::forSocket($socket)->toLogContext(),
+            ['child_pid' => $child->getPid()] + ConnectionContext::forSocket($socket)->toLogContext(),
         );
         $this->cleanUpChildProcesses();
     }
@@ -489,7 +478,7 @@ class PcntlServerRunner implements ServerRunnerInterface
      * After try to stop processes nicely, we instead:
      *
      *      1. Clean up and existing processes.
-     *      2. Send a SIG_KILL to each child.
+     *      2. Send a SIG_KILL to each child, and wait until it is gone.
      *      3. Clean up the list of child processes.
      */
     private function forceEndChildProcesses(): void
@@ -504,7 +493,7 @@ class PcntlServerRunner implements ServerRunnerInterface
             ServerEvent::ShutdownForced,
             ['active_connections' => count($this->childProcesses)],
         );
-        $this->signalChildProcesses(SIGKILL);
+        $this->childProcesses->kill();
         $this->cleanUpChildProcesses();
     }
 

@@ -462,15 +462,7 @@ final class LongLivedTaskRunnerTest extends TestCase
 
     private function runnerEndingWith(ChildExit $exit): LongLivedTaskRunner
     {
-        $processes = $this->getMockBuilder(TaskProcesses::class)
-            ->setConstructorArgs([new UnforkedChildForker()])
-            ->onlyMethods(['exitOf'])
-            ->getMock();
-        $processes
-            ->method('exitOf')
-            ->willReturn($exit);
-
-        return $this->runnerWith($processes);
+        return $this->runnerWith($this->processesWith(new UnforkedChildForker(exit: $exit)));
     }
 
     private function processesWith(UnforkedChildForker $forker): TaskProcesses

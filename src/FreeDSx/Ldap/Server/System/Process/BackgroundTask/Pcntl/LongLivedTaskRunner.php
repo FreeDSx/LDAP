@@ -163,7 +163,7 @@ class LongLivedTaskRunner
         ChildProcess $child,
         float $now,
     ): ?ChildProcess {
-        $exit = $this->processes->exitOf($child);
+        $exit = $child->reap();
         if ($exit === null) {
             $child->getReporter()?->collect();
 
