@@ -74,7 +74,7 @@ readonly class EntryName
         );
 
         if (count(array_unique($entries)) !== count($entries)) {
-            throw new InvalidArgumentException('Each entry must have a name of its own.');
+            throw new InvalidArgumentException('Each rule or schema must have a name of its own.');
         }
     }
 }

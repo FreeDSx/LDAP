@@ -60,6 +60,8 @@ enum ConfigDn: string
 
     case Sasl = 'cn=sasl,cn=shared';
 
+    case Schemas = 'cn=schema,cn=shared';
+
     public function dn(): Dn
     {
         return new Dn($this->value);

@@ -15,11 +15,17 @@ namespace FreeDSx\Ldap\Schema\Parser;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\SchemaParseException;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
+use FreeDSx\Ldap\Schema\Definition\LdapSyntax;
+use FreeDSx\Ldap\Schema\Definition\MatchingRule;
+use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaLoadMode;
+use FreeDSx\Ldap\Schema\Validation\DistinctDefinitionsValidator;
 use FreeDSx\Ldap\Schema\Validation\SchemaReferenceValidator;
 
+use function array_filter;
 use function array_values;
 
 /**
@@ -107,7 +113,7 @@ final readonly class SubschemaEntryParser
     /**
      * Parses every value of an attribute, dropping the ones that fail when the mode allows it.
      *
-     * @template T
+     * @template T of AttributeType|ObjectClass|LdapSyntax|MatchingRule|null
      * @param callable(string): T $parse
      * @return list<T>
      * @throws SchemaParseException
@@ -128,6 +134,10 @@ final readonly class SubschemaEntryParser
                     throw $e;
                 }
             }
+        }
+
+        if ($mode === SchemaLoadMode::Strict) {
+            (new DistinctDefinitionsValidator())->validate(array_values(array_filter($parsed)));
         }
 
         return $parsed;
