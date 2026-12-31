@@ -23,6 +23,8 @@ class SessionEnding
 {
     private bool $isProcessing = false;
 
+    private bool $isWaitingOnTheClient = false;
+
     private ?SessionEnd $heldEnd = null;
 
     private bool $isNotified = false;
@@ -33,6 +35,22 @@ class SessionEnding
     public function begin(): void
     {
         $this->isProcessing = true;
+    }
+
+    /**
+     * Marks a request that may wait on the client as being processed.
+     */
+    public function beginWaitingOnTheClient(): void
+    {
+        $this->isWaitingOnTheClient = true;
+    }
+
+    /**
+     * Whether the request being processed may wait on the client.
+     */
+    public function isWaitingOnTheClient(): bool
+    {
+        return $this->isWaitingOnTheClient;
     }
 
     /**
@@ -55,6 +73,7 @@ class SessionEnding
     {
         $end = $this->heldEnd;
         $this->isProcessing = false;
+        $this->isWaitingOnTheClient = false;
         $this->heldEnd = null;
 
         return $end;

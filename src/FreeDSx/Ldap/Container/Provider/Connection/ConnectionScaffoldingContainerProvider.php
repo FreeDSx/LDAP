@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider\Connection;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Protocol\Authenticator;
 use FreeDSx\Ldap\Protocol\Bind\AnonymousBind;
@@ -37,6 +38,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
+use FreeDSx\Ldap\Protocol\Session\SwitchableDispatcher;
 use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
 use FreeDSx\Ldap\Server\Config\ConnectionProtection;
@@ -282,7 +284,10 @@ class ConnectionScaffoldingContainerProvider implements ContainerProviderInterfa
     {
         return new ServerProtocolHandler(
             queue: $container->get(ServerQueue::class),
-            dispatcher: $container->get(RequestDispatcher::class),
+            dispatcher: new SwitchableDispatcher(
+                $container->get(RequestDispatcher::class),
+                $container->get(OpenedSession::class),
+            ),
             closer: $container->get(SessionCloser::class),
             decodeFailures: $container->get(DecodeFailureResponder::class),
             teardown: $container->get(SessionTeardownInterface::class),

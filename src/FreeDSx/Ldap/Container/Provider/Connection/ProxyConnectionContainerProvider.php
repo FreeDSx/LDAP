@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider\Connection;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Protocol\Authenticator;
@@ -57,6 +58,8 @@ class ProxyConnectionContainerProvider implements ContainerProviderInterface
     public function factories(): array
     {
         return [
+            // A proxy has no schema of its own for a session to switch to.
+            OpenedSession::class => static fn(): OpenedSession => new OpenedSession(),
             ServerQueue::class => $this->makeServerQueue(...),
             LdapClient::class => $this->makeUpstreamClient(...),
             ProxyUpstreamSession::class => $this->makeUpstreamSession(...),

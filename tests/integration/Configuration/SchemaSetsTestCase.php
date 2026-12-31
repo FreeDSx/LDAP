@@ -13,13 +13,17 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncNewCookie;
+use FreeDSx\Ldap\Operation\Response\SyncInfo\SyncRefreshPresent;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -29,6 +33,9 @@ use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
+use function array_fill;
+use function array_map;
+use function array_push;
 use function array_values;
 
 /**
@@ -39,7 +46,7 @@ abstract class SchemaSetsTestCase extends ServerTestCase
     use ManagedServerTrait;
     use RawClientQueueTrait;
 
-    private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
+    protected const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
     private const WIDGET_DN = 'cn=widget,dc=foo,dc=bar';
 
@@ -69,28 +76,157 @@ abstract class SchemaSetsTestCase extends ServerTestCase
         );
     }
 
-    public function test_an_added_set_ends_the_open_connections_and_a_changed_description_does_not(): void
+    public function test_an_added_set_is_used_by_a_connection_already_open_that_stays_logged_in(): void
     {
-        $beforeAdd = $this->boundRawQueue();
+        $alreadyOpen = $this->openConnection(self::ADMIN_DN);
         $this->addColors();
-        $endedWith = self::endOf($beforeAdd);
-
-        $beforeDescription = $this->openConnection(self::ADMIN_DN);
-        $this->changeSetting(
-            SchemaSetFixture::dn('acme'),
-            'description',
-            'Colors',
-        );
 
         self::assertSame(
             [
-                ResultCode::UNAVAILABLE,
-                'dn:' . self::ADMIN_DN,
+                'add' => ResultCode::SUCCESS,
+                'identity' => 'dn:' . self::ADMIN_DN,
+                'found' => [self::WIDGET_DN],
             ],
             [
-                $endedWith,
-                $beforeDescription->whoami(),
+                'add' => self::addResultOnceSwitched(
+                    $alreadyOpen,
+                    self::widget(),
+                ),
+                'identity' => $alreadyOpen->whoami(),
+                'found' => $this->namesWithColor('BLUE'),
             ],
+        );
+    }
+
+    public function test_a_connection_already_open_is_not_sent_a_value_of_an_added_confidential_attribute(): void
+    {
+        $alreadyOpen = $this->openConnection('cn=user,dc=foo,dc=bar');
+        $this->addSet(SchemaSetFixture::entry(
+            'secrets',
+            [SchemaSetFixture::SECRET],
+        ));
+        $addResult = $this->addResultOf(self::widget(
+            'acmeSecret',
+            'hidden',
+        ));
+
+        self::assertSame(
+            [
+                ResultCode::SUCCESS,
+                ['cn' => ['widget']],
+            ],
+            [
+                $addResult,
+                $alreadyOpen->readOrFail(
+                    self::WIDGET_DN,
+                    [
+                        'cn',
+                        'acmeSecret',
+                    ],
+                )->toArray(),
+            ],
+        );
+    }
+
+    public function test_several_sets_and_an_entry_that_uses_them_are_added_over_one_connection(): void
+    {
+        $results = $this->asManager(static function (LdapClient $manager): array {
+            $sets = [
+                SchemaSetFixture::entry('acme'),
+                SchemaSetFixture::entry(
+                    'badges',
+                    [SchemaSetFixture::BADGE],
+                ),
+                SchemaSetFixture::entry(
+                    'phones',
+                    [SchemaSetFixture::PHONE],
+                ),
+            ];
+            $results = array_map(
+                static fn(Entry $set): int => self::resultOf(static fn() => $manager->create($set)),
+                $sets,
+            );
+            $results[] = self::addResultOnceSwitched(
+                $manager,
+                self::widget(
+                    'acmePhone',
+                    '+1 555 0100',
+                ),
+            );
+
+            return $results;
+        });
+
+        self::assertSame(
+            array_fill(
+                start_index: 0,
+                count: 4,
+                value: ResultCode::SUCCESS,
+            ),
+            $results,
+        );
+    }
+
+    public function test_a_paged_search_continues_after_a_set_is_added(): void
+    {
+        $search = Operations::search(Filters::not(Filters::equal(
+            'objectClass',
+            'device',
+        )))->base('dc=foo,dc=bar');
+        $alreadyOpen = $this->openConnection(self::ADMIN_DN);
+        $all = $alreadyOpen->search($search)->toArray();
+        $paging = $alreadyOpen->paging(
+            $search,
+            2,
+        );
+        $paged = $paging->getEntries()->toArray();
+
+        $this->addColors();
+        $addResult = self::addResultOnceSwitched(
+            $alreadyOpen,
+            self::widget(),
+        );
+        while ($paging->hasEntries()) {
+            array_push(
+                $paged,
+                ...$paging->getEntries()->toArray(),
+            );
+        }
+
+        self::assertEquals(
+            [
+                ResultCode::SUCCESS,
+                $all,
+            ],
+            [
+                $addResult,
+                $paged,
+            ],
+        );
+    }
+
+    public function test_an_added_set_ends_a_search_in_progress(): void
+    {
+        $this->setServerMode('ldap-server');
+        $this->startServer(
+            '--log',
+            '--allow-sync',
+        );
+        $listening = $this->boundRawQueue();
+        $listening->sendMessage(new LdapMessageRequest(
+            2,
+            Operations::search(Filters::present('objectClass'))->base('dc=foo,dc=bar'),
+            new SyncRequestControl(SyncRequestControl::MODE_REFRESH_AND_PERSIST),
+        ));
+        do {
+            $response = $listening->getMessage(2)->getResponse();
+        } while (!$response instanceof SyncRefreshPresent);
+
+        $this->addColors();
+
+        self::assertSame(
+            ResultCode::UNAVAILABLE,
+            self::endOf($listening),
         );
     }
 
@@ -103,22 +239,25 @@ abstract class SchemaSetsTestCase extends ServerTestCase
                 '--log',
                 '--reload-flag-file=' . $flagFile->path,
             );
-            $alreadyOpen = $this->boundRawQueue();
+            $alreadyOpen = $this->openConnection(self::ADMIN_DN);
             $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry('acme')));
-            $endedWith = self::endOf($alreadyOpen);
-            $addResult = $this->addResultOf(self::widget());
+            $addResult = self::addResultOnceSwitched(
+                $alreadyOpen,
+                self::widget(),
+            );
+            $found = $this->namesWithColor('BLUE');
         } finally {
             $flagFile->remove();
         }
 
         self::assertSame(
             [
-                ResultCode::UNAVAILABLE,
                 ResultCode::SUCCESS,
+                [self::WIDGET_DN],
             ],
             [
-                $endedWith,
                 $addResult,
+                $found,
             ],
         );
     }
@@ -272,10 +411,44 @@ abstract class SchemaSetsTestCase extends ServerTestCase
         }
     }
 
+    /**
+     * Adds an entry over an open connection that may only be told of the schema the entry needs a moment later.
+     */
+    protected static function addResultOnceSwitched(
+        LdapClient $alreadyOpen,
+        Entry $entry,
+    ): int {
+        return self::pollFor(
+            static fn(): int => self::resultOf(static fn() => $alreadyOpen->create($entry)),
+            static fn(int $result): bool => $result === ResultCode::SUCCESS,
+        );
+    }
+
+    protected function addSet(Entry $set): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create($set));
+        $this->waitForReload();
+    }
+
+    protected static function widget(
+        string $attribute = 'acmeColor',
+        string $value = 'Blue',
+    ): Entry {
+        return Entry::fromArray(
+            self::WIDGET_DN,
+            [
+                'objectClass' => [
+                    'device',
+                    'extensibleObject',
+                ],
+                $attribute => $value,
+            ],
+        );
+    }
+
     private function addColors(): void
     {
-        $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry('acme')));
-        $this->waitForReload();
+        $this->addSet(SchemaSetFixture::entry('acme'));
     }
 
     /**
@@ -284,8 +457,11 @@ abstract class SchemaSetsTestCase extends ServerTestCase
     private static function endOf(ClientQueue $session): int
     {
         try {
-            $session->getMessage();
-            self::fail('The server answered a request it was not sent.');
+            self::pollFor(
+                static fn(): mixed => $session->getMessage()->getResponse(),
+                static fn(mixed $response): bool => !$response instanceof SyncNewCookie,
+            );
+            self::fail('The server did not end the session.');
         } catch (UnsolicitedNotificationException $e) {
             self::assertTrue($e->isNoticeOfDisconnection());
 
@@ -336,20 +512,6 @@ abstract class SchemaSetsTestCase extends ServerTestCase
     {
         return $this->asManager(
             static fn(LdapClient $manager): bool => $manager->read($set->getDn()->toString()) !== null,
-        );
-    }
-
-    private static function widget(): Entry
-    {
-        return Entry::fromArray(
-            self::WIDGET_DN,
-            [
-                'objectClass' => [
-                    'device',
-                    'extensibleObject',
-                ],
-                'acmeColor' => 'Blue',
-            ],
         );
     }
 }

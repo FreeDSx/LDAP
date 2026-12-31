@@ -754,19 +754,23 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
      * Builds a protocol factory from reloaded options, refusing options the server would refuse to start with.
      *
      * @param Closure(ServerListenerOptionsInterface): Container $buildGeneration
-     * @return Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface
+     * @return Closure(ServerListenerOptionsInterface, bool=): ServerProtocolFactoryInterface
      */
     private static function makeReloadedProtocolFactoryProvider(Closure $buildGeneration): Closure
     {
         return static function (
             ServerListenerOptionsInterface $options,
+            bool $withWarnings = true,
         ) use ($buildGeneration): ServerProtocolFactoryInterface {
             $generation = $buildGeneration($options);
             $initialization = $generation->get(ServerInitialization::class);
             $initialization->reload();
             // Warned about only once it has built, since a configuration that fails to build is never served.
             $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
-            $initialization->adopt();
+
+            if ($withWarnings) {
+                $initialization->adopt();
+            }
             $generation->get(FollowedConfigurationInterface::class)->adopt();
 
             return $protocolFactory;

@@ -48,6 +48,8 @@ final class SchemaSetFixture
 
     public const PHONE = "( 1.3.6.1.4.1.99999.20.4 NAME 'acmePhone' EQUALITY 2.5.13.20 SYNTAX 1.3.6.1.4.1.1466.115.121.1.50 )";
 
+    public const SECRET = "( 1.3.6.1.4.1.99999.20.5 NAME 'acmeSecret' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 X-CONFIDENTIAL 'TRUE' )";
+
     private function __construct() {}
 
     public static function dn(string $name): string

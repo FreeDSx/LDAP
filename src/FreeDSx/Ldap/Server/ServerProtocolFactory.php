@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\OpenedSession;
+use FreeDSx\Ldap\Protocol\RequestDispatcher;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Socket\SocketInterface;
@@ -40,6 +42,13 @@ readonly class ServerProtocolFactory implements ServerProtocolFactoryInterface
                 $context,
             )
             ->get(ServerProtocolHandler::class);
+    }
+
+    public function resume(OpenedSession $session): RequestDispatcher
+    {
+        return $this->container
+            ->forSession($session)
+            ->get(RequestDispatcher::class);
     }
 
     public function schemaFingerprint(): string

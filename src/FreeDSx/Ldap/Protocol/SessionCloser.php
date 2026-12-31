@@ -68,10 +68,20 @@ readonly class SessionCloser
     public function holdFor(LdapMessageRequest $message): void
     {
         if ($this->mayWaitOnTheClient($message)) {
+            $this->ending->beginWaitingOnTheClient();
+
             return;
         }
 
         $this->ending->begin();
+    }
+
+    /**
+     * Whether the request being processed may wait on the client without end.
+     */
+    public function isWaitingOnTheClient(): bool
+    {
+        return $this->ending->isWaitingOnTheClient();
     }
 
     /**

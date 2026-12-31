@@ -45,6 +45,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\ScriptedSocketServer;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\LimitedTaskSpawner;
+use WeakReference;
 
 final class ConnectionAcceptorTest extends TestCase
 {
@@ -617,14 +618,18 @@ final class ConnectionAcceptorTest extends TestCase
     }
 
     #[DataProvider('reloadedSchemaProvider')]
-    public function test_a_reload_ends_the_open_sessions_only_when_it_serves_another_schema(
+    public function test_a_reload_ends_only_the_sessions_that_cannot_switch_to_another_schema(
         string $fingerprint,
+        bool $canSwitch,
         string $firstEnd,
     ): void {
         $ended = new CallLog();
         $this->protocolFactory
             ->method('make')
-            ->willReturn($this->connectionHeldUntilEnded($ended));
+            ->willReturn($this->connectionHeldUntilEnded(
+                $ended,
+                canSwitch: $canSwitch,
+            ));
         $server = new ScriptedSocketServer(
             [$this->connectedSocket()],
             onDrained: function () use ($fingerprint): void {
@@ -643,45 +648,100 @@ final class ConnectionAcceptorTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, string}>
+     * @return array<string, array{string, bool, string}>
      */
     public static function reloadedSchemaProvider(): array
     {
         return [
             'the same schema' => [
                 '',
+                false,
                 'notice',
             ],
-            'another schema' => [
+            'another schema the session switches to' => [
                 'another',
+                true,
+                'notice',
+            ],
+            'another schema while the session waits on its client' => [
+                'another',
+                false,
                 'unavailable',
             ],
         ];
     }
 
-    public function test_a_session_made_while_the_schema_changes_is_never_started(): void
+    public function test_an_open_session_does_not_keep_the_configuration_it_was_opened_under(): void
     {
+        $configuration = $this->configurationOf($this->protocolFactory);
+        $openedUnder = WeakReference::create($configuration);
+        $this->subject->useConfiguration($configuration);
+        unset($configuration);
+        $isKept = true;
         $handler = $this->createMock(ServerProtocolHandler::class);
         $handler
-            ->expects(self::never())
-            ->method('handle');
+            ->method('switchTo')
+            ->willReturn(true);
+        $handler
+            ->method('handle')
+            ->willReturnCallback(function () use ($openedUnder, &$isKept): ?ConnectionObservation {
+                $this->subject->useConfiguration($this->configurationServing('another'));
+                $isKept = $openedUnder->get() !== null;
+
+                return null;
+            });
         $this->protocolFactory
-            ->expects(self::once())
+            ->method('make')
+            ->willReturn($handler);
+        $server = new ScriptedSocketServer(
+            [$this->connectedSocket()],
+            onDrained: $this->shutDownOnceServed(...),
+        );
+
+        $this->accept($server);
+
+        self::assertFalse($isKept);
+    }
+
+    public function test_a_session_made_while_the_schema_changes_switches_before_its_first_request(): void
+    {
+        $steps = new CallLog();
+        $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->method('switchTo')
+            ->willReturnCallback(static function (ServerProtocolFactoryInterface $factory) use ($steps): bool {
+                $steps->record('switch to ' . $factory->schemaFingerprint());
+
+                return true;
+            });
+        $handler
+            ->method('handle')
+            ->willReturnCallback(static function () use ($steps): ?ConnectionObservation {
+                $steps->record('handle');
+
+                return null;
+            });
+        $this->protocolFactory
             ->method('make')
             ->willReturnCallback(function () use ($handler): ServerProtocolHandler {
                 $this->subject->useConfiguration($this->configurationServing('another'));
 
                 return $handler;
             });
-        $socket = $this->connectedSocket();
         $server = new ScriptedSocketServer(
-            [$socket],
+            [$this->connectedSocket()],
             onDrained: $this->shutDownOnceServed(...),
         );
 
         $this->accept($server);
 
-        self::assertFalse($socket->isConnected());
+        self::assertSame(
+            [
+                'switch to another',
+                'handle',
+            ],
+            $steps->entries,
+        );
     }
 
     public function test_retiring_ends_each_session_as_unavailable_without_a_shutdown_notice(): void
@@ -895,8 +955,12 @@ final class ConnectionAcceptorTest extends TestCase
     private function connectionHeldUntilEnded(
         CallLog $ended,
         float $endSeconds = 0.0,
+        bool $canSwitch = false,
     ): ServerProtocolHandler {
         $handler = $this->createMock(ServerProtocolHandler::class);
+        $handler
+            ->method('switchTo')
+            ->willReturn($canSwitch);
         $handler
             ->method('handle')
             ->willReturnCallback(function () use ($ended): ?ConnectionObservation {

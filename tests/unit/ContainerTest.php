@@ -173,6 +173,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
@@ -749,6 +750,38 @@ class ContainerTest extends TestCase
             $context,
             $scope->get(ConnectionContext::class),
         );
+    }
+
+    /**
+     * @param class-string $class
+     */
+    #[DataProvider('sessionStateDataProvider')]
+    public function test_a_session_continued_by_a_reloaded_container_keeps_its_state(string $class): void
+    {
+        $scope = $this->openConnectionScope($this->subject);
+        $generation = $this->subject->get(ContainerReloadFactory::class)->rebuild(
+            TestServerOptions::defaults(),
+            $this->subject->get(CarriedServices::class)->instances(),
+        );
+
+        self::assertSame(
+            $scope->get($class),
+            $generation->forSession($scope->get(OpenedSession::class))->get($class),
+        );
+    }
+
+    /**
+     * @return array<string, array{class-string}>
+     */
+    public static function sessionStateDataProvider(): array
+    {
+        return [
+            'who it is logged in as' => [SessionIdentity::class],
+            'the requests it has yet to answer' => [ServerQueue::class],
+            'the memory counted for it' => [HeldResponses::class],
+            'the policy state of its password' => [PasswordPolicyContext::class],
+            'the paged searches it left unfinished' => [PagingSessions::class],
+        ];
     }
 
     /**

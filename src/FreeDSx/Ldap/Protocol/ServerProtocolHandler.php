@@ -16,7 +16,9 @@ namespace FreeDSx\Ldap\Protocol;
 use FreeDSx\Asn1\Exception\EncoderException;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
+use FreeDSx\Ldap\Protocol\Session\SessionResumerInterface;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
+use FreeDSx\Ldap\Protocol\Session\SwitchableDispatcher;
 use FreeDSx\Ldap\Server\Metrics\Observation\ConnectionObservation;
 use Throwable;
 
@@ -29,7 +31,7 @@ readonly class ServerProtocolHandler
 {
     public function __construct(
         private ServerQueue $queue,
-        private RequestDispatcher $dispatcher,
+        private SwitchableDispatcher $dispatcher,
         private SessionCloser $closer,
         private DecodeFailureResponder $decodeFailures,
         private SessionTeardownInterface $teardown,
@@ -77,6 +79,21 @@ readonly class ServerProtocolHandler
     public function endAsUnavailable(): void
     {
         $this->closer->unavailable();
+    }
+
+    /**
+     * Used asynchronously to have the session keep its connection and switch configuration before its next request.
+     *
+     * @return bool False while a request that may wait on the client is processed.
+     */
+    public function switchTo(SessionResumerInterface $resumer): bool
+    {
+        if ($this->closer->isWaitingOnTheClient()) {
+            return false;
+        }
+        $this->dispatcher->switchTo($resumer);
+
+        return true;
     }
 
     /**

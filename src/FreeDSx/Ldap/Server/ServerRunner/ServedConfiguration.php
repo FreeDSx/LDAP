@@ -48,6 +48,14 @@ readonly class ServedConfiguration
         );
     }
 
+    /**
+     * Has an open session continue under this configuration, returning whether it can.
+     */
+    public function switchSession(ServerProtocolHandler $handler): bool
+    {
+        return $handler->switchTo($this->protocolFactory);
+    }
+
     public function hasSameSchema(self $other): bool
     {
         return $this->protocolFactory->schemaFingerprint() === $other->protocolFactory->schemaFingerprint();

@@ -11,6 +11,7 @@ use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
+use FreeDSx\Ldap\Exception\SessionNotResumedException;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\DisconnectSender;
@@ -127,6 +128,11 @@ final class SessionEndPolicyTest extends TestCase
             ConnectionObservation::Unavailable,
         ];
 
+        yield 'a session that could not switch' => [
+            new SessionNotResumedException(new RuntimeException('busy')),
+            ConnectionObservation::Unavailable,
+        ];
+
         yield 'anything else' => [
             new RuntimeException('unexpected'),
             null,
@@ -197,6 +203,27 @@ final class SessionEndPolicyTest extends TestCase
 
         self::assertSame(
             [ResultCode::INVALID_CREDENTIALS, SessionEndedReason::Deleted->diagnostic()],
+            [$this->resultCodeOfOnlyNotice(), $this->diagnosticOfOnlyNotice()],
+        );
+    }
+
+    public function test_a_session_that_could_not_switch_is_ended_as_unavailable_and_only_the_log_names_why(): void
+    {
+        $this->logger
+            ->expects(self::once())
+            ->method('log')
+            ->with(
+                self::anything(),
+                self::anything(),
+                self::callback(
+                    static fn(array $context): bool => $context[EventContext::EXCEPTION_MESSAGE] === 'The storage is busy.',
+                ),
+            );
+
+        $this->subject->end(new SessionNotResumedException(new RuntimeException('The storage is busy.')));
+
+        self::assertSame(
+            [ResultCode::UNAVAILABLE, 'The server is unavailable.'],
             [$this->resultCodeOfOnlyNotice(), $this->diagnosticOfOnlyNotice()],
         );
     }

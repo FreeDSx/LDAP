@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Container\Provider\Connection;
 
 use Closure;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\Authenticator;
@@ -100,6 +101,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeBindMechanismRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
 use FreeDSx\Ldap\Server\Metrics\MetricsRecorderInterface;
@@ -173,6 +175,7 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
     public function factories(): array
     {
         return [
+            OpenedSession::class => $this->makeOpenedSession(...),
             ServerQueue::class => $this->makeServerQueue(...),
             PagingSessions::class => static fn(): PagingSessions => new PagingSessions(),
             SessionTeardownInterface::class => static fn(Container $container): PagingSessions => $container->get(
@@ -276,6 +279,22 @@ class DirectoryConnectionContainerProvider implements ContainerProviderInterface
             $container->get(ServerOptions::class)->getReplicationConfig()->isProvider()
                 && $container->get(ServedSettings::class)->replication->isRequireConfidentiality(),
         );
+    }
+
+    /**
+     * Whatever a session remembers between two requests belongs here, or a schema change makes it forget.
+     */
+    private function makeOpenedSession(Container $container): OpenedSession
+    {
+        return new OpenedSession([
+            SocketInterface::class => $container->get(SocketInterface::class),
+            ConnectionContext::class => $container->get(ConnectionContext::class),
+            ServerQueue::class => $container->get(ServerQueue::class),
+            HeldResponses::class => $container->get(HeldResponses::class),
+            SessionIdentity::class => $container->get(SessionIdentity::class),
+            PasswordPolicyContext::class => $container->get(PasswordPolicyContext::class),
+            PagingSessions::class => $container->get(PagingSessions::class),
+        ]);
     }
 
     private function makeServerQueue(Container $container): ServerQueue
