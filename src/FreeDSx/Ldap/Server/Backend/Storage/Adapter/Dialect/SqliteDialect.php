@@ -57,6 +57,8 @@ final class SqliteDialect implements PdoDialectInterface
     use PdoSidecarDialectTrait;
     use PdoTransactionDialectTrait;
 
+    public const COMMIT = 'COMMIT';
+
     /**
      * Applies every statement in one transaction, hiding a half-applied schema from other connections.
      *
@@ -93,7 +95,7 @@ final class SqliteDialect implements PdoDialectInterface
 
     public function commit(PDO $pdo): void
     {
-        $pdo->exec('COMMIT');
+        $pdo->exec(self::COMMIT);
     }
 
     public function rollBack(PDO $pdo): void

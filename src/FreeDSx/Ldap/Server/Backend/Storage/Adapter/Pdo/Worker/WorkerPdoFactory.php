@@ -39,9 +39,9 @@ use PDO;
 readonly class WorkerPdoFactory
 {
     /**
-     * A write is many statements that each take SQLite far less than this many microseconds, and others wait for it.
+     * How long a statement of a write may hold up other clients to release the lock sooner, in microseconds.
      */
-    private const SQLITE_WRITE_WAIT = 500;
+    private const SQLITE_WRITE_WAIT = 5_000;
 
     public function __construct(
         private EventLoop $loop,

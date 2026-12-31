@@ -49,6 +49,8 @@ final class WorkerConnectionTest extends TestCase
      */
     private $worker;
 
+    private Socket $socket;
+
     private WorkerConnection $subject;
 
     protected function setUp(): void
@@ -65,11 +67,12 @@ final class WorkerConnectionTest extends TestCase
             5,
         );
         $this->loop = EventLoop::create();
+        $this->socket = new Socket(
+            $pair[0],
+            (new SocketOptions())->setStreamWaiter(new EventLoopWaiter($this->loop)),
+        );
         $this->subject = new WorkerConnection(
-            new Socket(
-                $pair[0],
-                (new SocketOptions())->setStreamWaiter(new EventLoopWaiter($this->loop)),
-            ),
+            $this->socket,
             new BlockingWait(
                 $pair[0],
                 0,
@@ -168,6 +171,31 @@ final class WorkerConnectionTest extends TestCase
             [['id' => 1], ['id' => 2]],
             $rows,
         );
+    }
+
+    public function test_a_commit_does_not_hold_up_the_other_tasks(): void
+    {
+        $blockingWait = $this->createMock(BlockingWait::class);
+        $blockingWait
+            ->expects(self::once())
+            ->method('forOutput');
+        $subject = new WorkerConnection(
+            $this->socket,
+            $blockingWait,
+        );
+
+        $this->loop->run(function () use ($subject): void {
+            foreach (['BEGIN IMMEDIATE', 'COMMIT'] as $command) {
+                $this->replyWith(
+                    Reply::Done,
+                    [true, 0],
+                );
+                $subject->ask(
+                    Operation::Command,
+                    [$command],
+                );
+            }
+        });
     }
 
     public function test_it_stays_open_after_a_failed_statement(): void

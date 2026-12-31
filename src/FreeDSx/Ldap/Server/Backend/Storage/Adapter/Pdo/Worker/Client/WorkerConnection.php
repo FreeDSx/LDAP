@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Client;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Message;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\MessageBuffer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
@@ -86,13 +87,15 @@ class WorkerConnection
     ): WorkerAnswer {
         $batches = [];
         $this->isAnswerDue = true;
+        // A commit can wait for the disk, and gives up its lock by itself.
+        $mayBlock = $arguments !== [SqliteDialect::COMMIT];
 
         try {
             $this->send(Message::of(
                 $operation,
                 $arguments,
             ));
-            while (($reply = $this->receive())->type === Reply::Rows->value) {
+            while (($reply = $this->receive($mayBlock))->type === Reply::Rows->value) {
                 $batches[] = $reply;
             }
         } catch (Throwable $e) {
@@ -168,10 +171,12 @@ class WorkerConnection
      * @throws ConnectionException
      * @throws QueryException
      */
-    private function receive(): Message
+    private function receive(bool $mayBlock): Message
     {
         while (($message = $this->received->take()) === null) {
-            $this->blockingWait->forOutput();
+            if ($mayBlock) {
+                $this->blockingWait->forOutput();
+            }
             $bytes = $this->socket->read();
             if ($bytes === false) {
                 throw new QueryException(
