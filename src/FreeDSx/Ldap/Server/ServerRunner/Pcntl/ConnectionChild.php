@@ -207,10 +207,10 @@ class ConnectionChild
             SIGUSR2,
             fn() => $this->configuration->reread(),
         );
-        // Sent when the parent serves another schema than the one this child was started with.
+        // Sent when the parent serves another schema than the one this child was last told of.
         pcntl_signal(
             SIGURG,
-            fn() => $this->endAsUnavailable(
+            fn() => $this->switchSchema(
                 $protocolHandler,
                 array_merge(
                     $context,
@@ -256,6 +256,23 @@ class ConnectionChild
         }
 
         if ($this->configuration->follow($context)) {
+            return;
+        }
+
+        $this->endAsUnavailable(
+            $protocolHandler,
+            $context,
+        );
+    }
+
+    /**
+     * @param array<string, scalar> $context
+     */
+    private function switchSchema(
+        ServerProtocolHandler $protocolHandler,
+        array $context,
+    ): void {
+        if ($protocolHandler->switchTo($this->configuration)) {
             return;
         }
 

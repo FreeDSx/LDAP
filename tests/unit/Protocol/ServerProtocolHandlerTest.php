@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol;
 
 use Closure;
 use FreeDSx\Asn1\Exception\EncoderException;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Exception\MessageDecodeException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ProtocolException;
@@ -22,11 +23,14 @@ use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Operation\LdapResult;
 use FreeDSx\Ldap\Operation\Request\ModifyDnRequest;
+use FreeDSx\Ldap\Operation\Request\RequestInterface;
+use FreeDSx\Ldap\Operation\Request\SaslBindRequest;
 use FreeDSx\Ldap\Operation\Request\SimpleBindRequest;
 use FreeDSx\Ldap\Operation\Response\BindResponse;
 use FreeDSx\Ldap\Operation\Response\ExtendedResponse;
 use FreeDSx\Ldap\Operation\Response\ModifyDnResponse;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Operations;
 use FreeDSx\Ldap\Protocol\DecodeFailureResponder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
@@ -38,8 +42,11 @@ use FreeDSx\Ldap\Protocol\SessionCloser;
 use FreeDSx\Ldap\Protocol\Session\NoSessionTeardown;
 use FreeDSx\Ldap\Protocol\Session\SessionEnding;
 use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
+use FreeDSx\Ldap\Protocol\Session\SessionResumerInterface;
 use FreeDSx\Ldap\Protocol\Session\SessionTeardownInterface;
+use FreeDSx\Ldap\Protocol\Session\SwitchableDispatcher;
 use FreeDSx\Ldap\Protocol\SessionEndPolicy;
+use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -55,6 +62,7 @@ use FreeDSx\Ldap\Server\Operation\OperationResult;
 use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\Exception\IdleTimeoutException;
 use FreeDSx\Socket\Exception\WriteTimeoutException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -612,6 +620,56 @@ final class ServerProtocolHandlerTest extends TestCase
         );
     }
 
+    #[DataProvider('runningRequestProvider')]
+    public function test_a_session_can_switch_unless_a_request_that_may_wait_on_the_client_is_processed(
+        RequestInterface $request,
+        bool $switches,
+    ): void {
+        $this->queueReturns([
+            new LdapMessageRequest(
+                1,
+                $request,
+            ),
+        ]);
+        $answers = [];
+        $handler = $this->answeringHandler(function (ServerProtocolHandler $handler) use (&$answers): void {
+            $answers[] = $handler->switchTo($this->createStub(SessionResumerInterface::class));
+        });
+
+        $handler->handle();
+        $answers[] = $handler->switchTo($this->createStub(SessionResumerInterface::class));
+
+        self::assertSame(
+            [$switches, true],
+            $answers,
+        );
+    }
+
+    /**
+     * @return array<string, array{RequestInterface, bool}>
+     */
+    public static function runningRequestProvider(): array
+    {
+        return [
+            'a write' => [
+                new ModifyDnRequest(
+                    'cn=a,dc=bar',
+                    'cn=b',
+                    true,
+                ),
+                true,
+            ],
+            'a search' => [
+                Operations::search(Filters::present('objectClass')),
+                false,
+            ],
+            'a SASL bind' => [
+                new SaslBindRequest('SCRAM-SHA-256'),
+                false,
+            ],
+        ];
+    }
+
     public function test_a_notice_that_stalls_while_ending_the_session_ends_it_as_a_write_timeout(): void
     {
         $this->mockQueue
@@ -896,12 +954,15 @@ final class ServerProtocolHandlerTest extends TestCase
 
         return new ServerProtocolHandler(
             $this->mockQueue,
-            new RequestDispatcher(
-                $this->mockQueue,
-                $pipeline,
-                new SessionIdentity(),
-                new OperationAuditor($eventLogger),
-                new ConnectionContext(),
+            new SwitchableDispatcher(
+                new RequestDispatcher(
+                    $this->mockQueue,
+                    $pipeline,
+                    new SessionIdentity(),
+                    new OperationAuditor($eventLogger),
+                    new ConnectionContext(),
+                ),
+                new OpenedSession(),
             ),
             new SessionCloser(
                 $this->mockQueue,

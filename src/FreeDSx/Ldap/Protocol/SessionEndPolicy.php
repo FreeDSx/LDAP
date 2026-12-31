@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Exception\ProtocolException;
 use FreeDSx\Ldap\Exception\RequestSizeExceededException;
 use FreeDSx\Ldap\Exception\RequestValidationException;
 use FreeDSx\Ldap\Exception\SessionEndedException;
+use FreeDSx\Ldap\Exception\SessionNotResumedException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Logging\ClientTimedOutReason;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -39,6 +40,8 @@ use Throwable;
  */
 readonly class SessionEndPolicy
 {
+    private const UNAVAILABLE = 'The server is unavailable.';
+
     public function __construct(
         private DisconnectSender $disconnectSender,
         private EventLogger $eventLogger,
@@ -97,6 +100,13 @@ readonly class SessionEndPolicy
                 $exception,
                 ConnectionObservation::Unavailable,
             ),
+            // What kept the session from switching is only for the log.
+            $exception instanceof SessionNotResumedException => $this->disconnect(
+                self::UNAVAILABLE,
+                ResultCode::UNAVAILABLE,
+                $exception->getPrevious(),
+                ConnectionObservation::Unavailable,
+            ),
             // RFC 4511 §4.4.1, with the code a bind as the account would now get.
             $exception instanceof SessionEndedException => $this->disconnect(
                 $exception->getMessage(),
@@ -129,7 +139,7 @@ readonly class SessionEndPolicy
     public function unavailable(): void
     {
         $this->disconnectSender->send(
-            'The server is unavailable.',
+            self::UNAVAILABLE,
             ResultCode::UNAVAILABLE,
         );
     }

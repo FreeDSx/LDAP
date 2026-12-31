@@ -36,7 +36,7 @@ class ConnectionChildren implements Countable
     private array $children = [];
 
     /**
-     * @var WeakMap<ChildProcess, string> The fingerprint of the schema each child was started with.
+     * @var WeakMap<ChildProcess, string> The fingerprint of the schema each child was started with or last told of.
      */
     private readonly WeakMap $schemas;
 
@@ -79,7 +79,7 @@ class ConnectionChildren implements Countable
     }
 
     /**
-     * Signals only the children started with another schema than the one given.
+     * Signals only the children not yet told of the schema given.
      */
     public function signalOutdated(
         string $schema,
@@ -88,6 +88,7 @@ class ConnectionChildren implements Countable
         foreach ($this->children as $child) {
             if ($this->schemas[$child] !== $schema) {
                 $child->signal($signal);
+                $this->schemas[$child] = $schema;
             }
         }
     }

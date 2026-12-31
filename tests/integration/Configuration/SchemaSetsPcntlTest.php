@@ -123,6 +123,35 @@ final class SchemaSetsPcntlTest extends SchemaSetsTestCase
         );
     }
 
+    public function test_a_connection_that_switches_repeats_no_warning_about_the_configuration(): void
+    {
+        $alreadyOpen = $this->openConnection(self::ADMIN_DN);
+        $this->addSet(SchemaSetFixture::entry('acme'));
+        $addResult = self::addResultOnceSwitched(
+            $alreadyOpen,
+            self::widget(),
+        );
+        $output = $this->changeSetting(
+            SchemaSetFixture::dn('acme'),
+            'description',
+            'Colors',
+        );
+
+        self::assertSame(
+            [
+                ResultCode::SUCCESS,
+                1,
+            ],
+            [
+                $addResult,
+                substr_count(
+                    $output,
+                    ServerEvent::CleartextBindsAllowed->messageTemplate(),
+                ),
+            ],
+        );
+    }
+
     protected function serverArgs(): array
     {
         return [

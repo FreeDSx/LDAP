@@ -24,7 +24,7 @@ use FreeDSx\Ldap\Operation\ResultCode;
  */
 final class OutdatedSchemaException extends RuntimeException implements AnswerableExceptionInterface
 {
-    private const DIAGNOSTIC = 'The schema of the server has changed. Connect again to use the new one.';
+    private const DIAGNOSTIC = 'The schema of the server has changed. Send the request again to use the new one.';
 
     public function __construct()
     {

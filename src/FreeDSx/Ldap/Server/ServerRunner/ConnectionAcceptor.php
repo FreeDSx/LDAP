@@ -187,7 +187,7 @@ class ConnectionAcceptor
     }
 
     /**
-     * Adopts a reloaded configuration for new connections and ends the open ones when its schema differs.
+     * Adopts a reloaded configuration for new connections, and for the open ones when its schema differs.
      */
     public function useConfiguration(ServedConfiguration $configuration): void
     {
@@ -198,7 +198,17 @@ class ConnectionAcceptor
             return;
         }
 
-        $this->endSessions(self::endAsUnavailable(...));
+        $notSwitched = [];
+        foreach ($this->activeHandlers as $socketId => $handler) {
+            if (!$configuration->switchSession($handler)) {
+                $notSwitched[$socketId] = $handler;
+            }
+        }
+
+        $this->endSessions(
+            self::endAsUnavailable(...),
+            $notSwitched,
+        );
     }
 
     private static function endAsUnavailable(ServerProtocolHandler $handler): void
@@ -309,17 +319,10 @@ class ConnectionAcceptor
                 return;
             }
 
-            $configuration = $this->configuration;
-            $handler = $configuration->makeHandler(
+            $handler = $this->makeHandler(
                 $socket,
                 $connection,
             );
-
-            // The schema may change while the handler is built.
-            if (!$configuration->hasSameSchema($this->configuration)) {
-                return;
-            }
-
             $this->activeHandlers[$socketId] = $handler;
             $closeReason = $handler->handle();
 
@@ -339,6 +342,24 @@ class ConnectionAcceptor
             );
             $socket->close();
         }
+    }
+
+    private function makeHandler(
+        SocketInterface $socket,
+        ConnectionContext $connection,
+    ): ServerProtocolHandler {
+        $configuration = $this->configuration;
+        $handler = $configuration->makeHandler(
+            $socket,
+            $connection,
+        );
+
+        // The schema may change while the handler is built.
+        if (!$configuration->hasSameSchema($this->configuration)) {
+            $this->configuration->switchSession($handler);
+        }
+
+        return $handler;
     }
 
     /**
@@ -377,17 +398,23 @@ class ConnectionAcceptor
         $this->isShuttingDown = true;
         $this->server->close();
         // Every session is told first since a timeout of zero closes the connections at once.
-        $this->endSessions($endSession);
+        $this->endSessions(
+            $endSession,
+            $this->activeHandlers,
+        );
         // A client that stopped reading holds up its own session's end, never the drain timer or the other sessions.
         $this->startDrainTimeout();
     }
 
     /**
      * @param Closure(ServerProtocolHandler): void $endSession
+     * @param array<int, ServerProtocolHandler> $handlers
      */
-    private function endSessions(Closure $endSession): void
-    {
-        foreach ($this->activeHandlers as $socketId => $handler) {
+    private function endSessions(
+        Closure $endSession,
+        array $handlers,
+    ): void {
+        foreach ($handlers as $socketId => $handler) {
             // A session may end while the ones before it wait for memory.
             if (($this->activeHandlers[$socketId] ?? null) !== $handler) {
                 continue;

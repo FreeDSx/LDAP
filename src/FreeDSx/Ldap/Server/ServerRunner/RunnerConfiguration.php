@@ -14,6 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner;
 
 use Closure;
+use FreeDSx\Ldap\Container\OpenedSession;
+use FreeDSx\Ldap\Protocol\RequestDispatcher;
+use FreeDSx\Ldap\Protocol\Session\SessionResumerInterface;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
@@ -31,7 +34,7 @@ use function time;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class RunnerConfiguration
+class RunnerConfiguration implements SessionResumerInterface
 {
     /**
      * How long a failed reload holds back the ones clients cause.
@@ -45,7 +48,7 @@ class RunnerConfiguration
     private ?int $failedAt = null;
 
     /**
-     * @param Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface $protocolFactoryProvider
+     * @param Closure(ServerListenerOptionsInterface, bool=): ServerProtocolFactoryInterface $protocolFactoryProvider
      */
     public function __construct(
         private ServerListenerOptionsInterface $options,
@@ -163,7 +166,25 @@ class RunnerConfiguration
     }
 
     /**
-     * Has the connections of this process follow what the directory stores now, for a reload that failed.
+     * For a process that serves one connection: continues its session under what the directory stores now.
+     */
+    public function resume(OpenedSession $session): RequestDispatcher
+    {
+        // The process that accepted the connection has already recorded what the configuration warns about.
+        $withWarnings = false;
+
+        $dispatcher = ($this->protocolFactoryProvider)(
+            $this->options,
+            $withWarnings,
+        )->resume($session);
+        // The access rules may have changed after they were read for the switch.
+        $this->reread();
+
+        return $dispatcher;
+    }
+
+    /**
+     * Has the connections of this process follow what the directory stores now.
      */
     public function reread(): void
     {

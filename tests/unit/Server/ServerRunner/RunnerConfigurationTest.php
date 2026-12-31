@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner;
 
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
@@ -226,6 +227,16 @@ final class RunnerConfigurationTest extends TestCase
     public function test_without_a_config_reloader_open_connections_follow_the_directory(): void
     {
         self::assertTrue($this->makeSubject(TestServerOptions::defaults())->follow([]));
+        self::assertSame(
+            1,
+            $this->revision,
+        );
+    }
+
+    public function test_a_session_that_continues_follows_what_changed_while_the_configuration_was_read(): void
+    {
+        $this->subject->resume(new OpenedSession());
+
         self::assertSame(
             1,
             $this->revision,

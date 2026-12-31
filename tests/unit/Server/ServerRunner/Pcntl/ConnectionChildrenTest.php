@@ -43,7 +43,7 @@ final class ConnectionChildrenTest extends TestCase
         );
     }
 
-    public function test_only_the_children_started_with_another_schema_are_outdated(): void
+    public function test_only_the_children_started_with_another_schema_are_told_of_a_new_one_and_only_once(): void
     {
         $outdated = $this->createMock(ChildProcess::class);
         $outdated
@@ -63,6 +63,10 @@ final class ConnectionChildrenTest extends TestCase
             'current',
         );
 
+        $this->subject->signalOutdated(
+            'current',
+            self::SIGNAL,
+        );
         $this->subject->signalOutdated(
             'current',
             self::SIGNAL,

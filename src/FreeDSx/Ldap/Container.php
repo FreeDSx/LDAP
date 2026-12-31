@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
+use FreeDSx\Ldap\Container\OpenedSession;
 use FreeDSx\Ldap\Container\Provider\ClientContainerProvider;
 use FreeDSx\Ldap\Container\Provider\Connection\ConnectionScaffoldingContainerProvider;
 use FreeDSx\Ldap\Container\Provider\Connection\DirectoryConnectionContainerProvider;
@@ -128,18 +129,18 @@ class Container
         SocketInterface $socket,
         ConnectionContext $context,
     ): self {
-        if ($this->connectionFactory === []) {
-            throw new RuntimeException('A connection scope can only be opened on a server container.');
-        }
+        return $this->openScope([
+            SocketInterface::class => $socket,
+            ConnectionContext::class => $context,
+        ]);
+    }
 
-        return new self(
-            instances: [
-                SocketInterface::class => $socket,
-                ConnectionContext::class => $context,
-            ],
-            instanceFactory: $this->connectionFactory,
-            parent: $this,
-        );
+    /**
+     * Opens a scope that continues the session of a connection another container opened one for.
+     */
+    public function forSession(OpenedSession $session): self
+    {
+        return $this->openScope($session->instances());
     }
 
     /**
@@ -167,6 +168,22 @@ class Container
         $this->instances[$className] = $instance;
 
         return $instance;
+    }
+
+    /**
+     * @param array<class-string, object> $instances
+     */
+    private function openScope(array $instances): self
+    {
+        if ($this->connectionFactory === []) {
+            throw new RuntimeException('A connection scope can only be opened on a server container.');
+        }
+
+        return new self(
+            instances: $instances,
+            instanceFactory: $this->connectionFactory,
+            parent: $this,
+        );
     }
 
     /**

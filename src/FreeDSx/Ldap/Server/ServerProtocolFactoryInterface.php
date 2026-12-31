@@ -14,15 +14,16 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server;
 
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler;
+use FreeDSx\Ldap\Protocol\Session\SessionResumerInterface;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Socket\SocketInterface;
 
 /**
- * Builds the per-connection protocol handler.
+ * Builds the per-connection protocol handler, or continues a session another factory started.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-interface ServerProtocolFactoryInterface
+interface ServerProtocolFactoryInterface extends SessionResumerInterface
 {
     public function make(
         SocketInterface $socket,
