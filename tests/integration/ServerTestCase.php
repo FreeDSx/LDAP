@@ -634,11 +634,20 @@ class ServerTestCase extends LdapTestCase
         int $maxWaitSeconds,
     ): string {
         try {
-            return self::waitForProcess(
+            $output = self::waitForProcess(
                 $process,
                 ServerLauncher::READY_MARKER,
                 $maxWaitSeconds,
             );
+            if (!$process->isRunning()) {
+                throw new Exception(sprintf(
+                    'The server exited with code %s right after it was ready. Received: %s',
+                    $process->getExitCode() ?? 'unknown',
+                    PHP_EOL . $output . $process->getOutput() . $process->getErrorOutput(),
+                ));
+            }
+
+            return $output;
         } catch (Exception $e) {
             self::stopProcessTree($process);
 
@@ -654,7 +663,8 @@ class ServerTestCase extends LdapTestCase
         $deadline = microtime(true) + $maxWaitSeconds;
         $output = '';
 
-        while ($process->isRunning()) {
+        do {
+            $isOver = !$process->isRunning() || microtime(true) >= $deadline;
             $output .= $process->getOutput();
             $process->clearOutput();
 
@@ -662,18 +672,22 @@ class ServerTestCase extends LdapTestCase
                 return $output;
             }
 
-            if (microtime(true) >= $deadline) {
-                break;
-            }
-
             usleep(self::SERVER_POLL_INTERVAL_US);
-        }
+        } while (!$isOver);
 
         throw new Exception(sprintf(
-            'The expected output (%s) was not received after %d seconds. Received: %s',
+            'The expected output (%s) was not received %s. Received: %s',
             $marker,
-            $maxWaitSeconds,
-            PHP_EOL . $process->getErrorOutput(),
+            $process->isRunning()
+                ? sprintf(
+                    'after %d seconds',
+                    $maxWaitSeconds,
+                )
+                : sprintf(
+                    'before the server exited with code %s',
+                    $process->getExitCode() ?? 'unknown',
+                ),
+            PHP_EOL . $output . $process->getErrorOutput(),
         ));
     }
 }
