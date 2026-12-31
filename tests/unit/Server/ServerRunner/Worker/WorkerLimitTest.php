@@ -33,11 +33,16 @@ final class WorkerLimitTest extends TestCase
 
     private PhpRuntime&MockObject $php;
 
+    private bool $canFork = true;
+
     protected function setUp(): void
     {
-        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forSwoole(4));
+        $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forFiber(4));
         $this->resources = $this->createMock(SystemResources::class);
         $this->php = $this->createMock(PhpRuntime::class);
+        $this->php
+            ->method('hasFunction')
+            ->willReturnCallback(fn(): bool => $this->canFork);
     }
 
     public function test_the_forking_runner_accepts_on_one_process_without_a_limit(): void
@@ -68,6 +73,7 @@ final class WorkerLimitTest extends TestCase
 
     public function test_a_unix_socket_limits_the_workers_to_one(): void
     {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4));
         $this->options->getNetworkConfig()->setTransport('unix');
 
         self::assertSame(
@@ -78,6 +84,7 @@ final class WorkerLimitTest extends TestCase
 
     public function test_the_backend_is_named_when_it_and_a_unix_socket_both_limit_the_workers(): void
     {
+        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4));
         $this->options->getNetworkConfig()->setTransport('unix');
 
         self::assertSame(
@@ -92,11 +99,8 @@ final class WorkerLimitTest extends TestCase
         int $workers,
         ?SingleWorkerReason $reason,
     ): void {
-        $this->options->setRunnerConfig(RunnerConfig::forFiber()->setWorkers(4));
         $this->options->getNetworkConfig()->setTransport('unix');
-        $this->php
-            ->method('hasFunction')
-            ->willReturn($canFork);
+        $this->canFork = $canFork;
 
         self::assertSame(
             [$workers, $reason],
@@ -121,7 +125,7 @@ final class WorkerLimitTest extends TestCase
         int $cpus,
         int $workers,
     ): void {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole());
+        $this->options->setRunnerConfig(RunnerConfig::forFiber());
         $this->resources
             ->method('cpuCount')
             ->willReturn($cpus);
@@ -147,7 +151,7 @@ final class WorkerLimitTest extends TestCase
 
     public function test_a_configured_count_may_exceed_what_auto_detection_takes(): void
     {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(32));
+        $this->options->setRunnerConfig(RunnerConfig::forFiber(32));
 
         self::assertSame(
             [32, null],
@@ -160,7 +164,7 @@ final class WorkerLimitTest extends TestCase
         int $memoryLimit,
         int $workers,
     ): void {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit($memoryLimit));
+        $this->options->setRunnerConfig(RunnerConfig::forFiber()->setMemoryLimit($memoryLimit));
         $this->resources
             ->method('cpuCount')
             ->willReturn(8);
@@ -206,7 +210,7 @@ final class WorkerLimitTest extends TestCase
         ?int $maxHeldRequestSize,
         int $workers,
     ): void {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit($memoryLimit));
+        $this->options->setRunnerConfig(RunnerConfig::forFiber()->setMemoryLimit($memoryLimit));
         $network = $this->options->getNetworkConfig()->setMaxRequestSize(52_428_800);
         if ($maxHeldRequestSize !== null) {
             $network->setMaxHeldRequestSize($maxHeldRequestSize);
@@ -247,7 +251,7 @@ final class WorkerLimitTest extends TestCase
 
     public function test_a_configured_count_is_kept_when_its_workers_get_less_than_the_recommended_memory(): void
     {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(268_435_456));
+        $this->options->setRunnerConfig(RunnerConfig::forFiber(4)->setMemoryLimit(268_435_456));
 
         self::assertSame(
             [4, null],
@@ -261,9 +265,6 @@ final class WorkerLimitTest extends TestCase
         $this->resources
             ->method('cpuCount')
             ->willReturn(8);
-        $this->php
-            ->method('hasFunction')
-            ->willReturn(true);
 
         self::assertSame(
             [7, 5],

@@ -288,7 +288,7 @@ class LdapServerTest extends TestCase
     {
         return [
             'in-memory under pcntl' => [new InMemoryStorageConfig(), RunnerMode::Pcntl],
-            'in-memory under swoole' => [new InMemoryStorageConfig(), RunnerMode::Swoole],
+            'in-memory under fiber' => [new InMemoryStorageConfig(), RunnerMode::Fiber],
         ];
     }
 
@@ -915,9 +915,7 @@ class LdapServerTest extends TestCase
 
     private function requireRunnerExtensions(RunnerMode $runner): void
     {
-        if ($runner === RunnerMode::Swoole) {
-            $this->requireSwoole();
-
+        if ($runner === RunnerMode::Fiber) {
             return;
         }
 

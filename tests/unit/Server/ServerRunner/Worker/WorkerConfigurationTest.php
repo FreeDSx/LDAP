@@ -17,28 +17,32 @@ use FreeDSx\Ldap\Server\Configuration\ConfigReloaderInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
-use FreeDSx\Ldap\Server\ServerRunner\Swoole\Shared\ReloadState;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
+use FreeDSx\Ldap\Server\System\Files\SharedFile;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class WorkerConfigurationTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     private ConfigReloaderInterface&MockObject $reloader;
 
     private ServerOptions $startupOptions;
 
     private ServerOptions $reloadedOptions;
 
-    private ReloadState $reloadState;
+    /**
+     * @var non-empty-list<SharedFile>
+     */
+    private array $files;
+
+    private SharedReloadRounds $pool;
 
     private RecordingLogger $eventLog;
 
@@ -52,8 +56,6 @@ final class WorkerConfigurationTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->requireSwoole();
-
         $this->reloader = $this->createMock(ConfigReloaderInterface::class);
         $this->reloader
             ->method('reload')
@@ -72,9 +74,16 @@ final class WorkerConfigurationTest extends TestCase
             ->setConfigReloader($this->reloader)
             ->setLogger($this->eventLog);
         $this->reloadedOptions = TestServerOptions::defaults()->setConfigReloader($this->reloader);
-        $this->reloadState = new ReloadState();
-        $this->subject = $this->workerReloadingWith($this->startupOptions);
-        $this->sibling = $this->workerReloadingWith(TestServerOptions::defaults()->setConfigReloader($siblingReloader));
+        $this->files = SharedFile::openForEach(4);
+        $this->pool = new SharedReloadRounds(new ProcessCounters($this->files));
+        $this->subject = $this->workerReloadingWith(
+            0,
+            $this->startupOptions,
+        );
+        $this->sibling = $this->workerReloadingWith(
+            1,
+            TestServerOptions::defaults()->setConfigReloader($siblingReloader),
+        );
     }
 
     public function test_the_startup_configuration_is_served_when_no_reload_has_happened(): void
@@ -127,7 +136,7 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_worker_starting_while_a_round_is_open_adopts_it_on_start(): void
     {
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
 
         $this->subject->adoptOnStart([]);
 
@@ -140,10 +149,10 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_request_made_after_a_worker_read_on_start_reaches_that_worker_again(): void
     {
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->subject->adoptOnStart([]);
 
-        $this->sibling->requestReload();
+        $this->pool->request();
 
         self::assertTrue($this->subject->catchUp([]));
     }
@@ -151,7 +160,7 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_worker_failing_on_start_a_round_no_worker_applied_keeps_its_startup_configuration(): void
     {
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->subjectFails = true;
 
         $this->subject->adoptOnStart([]);
@@ -171,7 +180,7 @@ final class WorkerConfigurationTest extends TestCase
 
     public function test_a_worker_failing_on_start_a_round_another_started_with_is_not_current(): void
     {
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->sibling->adoptOnStart([]);
         $this->subjectFails = true;
 
@@ -192,7 +201,7 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_worker_failing_on_start_a_round_another_then_applies_falls_behind(): void
     {
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->subjectFails = true;
         $this->subject->adoptOnStart([]);
 
@@ -207,9 +216,12 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_worker_without_a_config_reloader_reads_nothing_on_start(): void
     {
         $eventLog = new RecordingLogger();
-        $worker = $this->workerReloadingWith(TestServerOptions::defaults()->setLogger($eventLog));
+        $worker = $this->workerReloadingWith(
+            2,
+            TestServerOptions::defaults()->setLogger($eventLog),
+        );
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
 
         $worker->adoptOnStart([]);
 
@@ -222,13 +234,13 @@ final class WorkerConfigurationTest extends TestCase
     public function test_adopting_a_reload_on_start_applies_no_round(): void
     {
         $this->siblingAppliesARound();
-        $this->sibling->requestReload();
+        $this->pool->request();
 
         $this->subject->adoptOnStart([]);
 
         self::assertSame(
             1,
-            $this->reloadState->applied(),
+            $this->pool->applied(),
         );
     }
 
@@ -270,17 +282,17 @@ final class WorkerConfigurationTest extends TestCase
 
         self::assertSame(
             1,
-            $this->reloadState->requested(),
+            $this->pool->requested(),
         );
     }
 
     public function test_a_request_made_after_a_worker_read_the_open_round_reaches_that_worker_again(): void
     {
         $this->startBoth();
-        $this->subject->requestReload();
+        $this->pool->request();
         $this->subject->catchUp([]);
 
-        $this->sibling->requestReload();
+        $this->pool->request();
 
         self::assertTrue($this->subject->catchUp([]));
     }
@@ -289,7 +301,7 @@ final class WorkerConfigurationTest extends TestCase
     {
         $this->startBoth();
         $this->subjectFails = true;
-        $this->subject->requestReload();
+        $this->pool->request();
 
         self::assertFalse($this->subject->catchUp([]));
         self::assertSame(
@@ -313,7 +325,7 @@ final class WorkerConfigurationTest extends TestCase
     {
         $this->startBoth();
         $this->subjectFails = true;
-        $this->subject->requestReload();
+        $this->pool->request();
         $this->subject->catchUp([]);
 
         self::assertFalse($this->subject->isBehind());
@@ -338,7 +350,7 @@ final class WorkerConfigurationTest extends TestCase
     public function test_a_worker_that_has_not_tried_a_round_is_not_behind(): void
     {
         $this->startBoth();
-        $this->subject->requestReload();
+        $this->pool->request();
         $this->sibling->catchUp([]);
 
         self::assertFalse($this->subject->isBehind());
@@ -377,7 +389,7 @@ final class WorkerConfigurationTest extends TestCase
         $this->subjectFails = true;
         $this->playRound();
 
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->sibling->catchUp([]);
 
         self::assertSame(
@@ -393,11 +405,11 @@ final class WorkerConfigurationTest extends TestCase
     }
 
     /**
-     * The subject asks for a round and both workers try it, the subject first.
+     * The pool asks for a round and both workers try it, the subject first.
      */
     private function playRound(): void
     {
-        $this->subject->requestReload();
+        $this->pool->request();
         $this->subject->catchUp([]);
         $this->sibling->catchUp([]);
     }
@@ -405,13 +417,17 @@ final class WorkerConfigurationTest extends TestCase
     private function siblingAppliesARound(): void
     {
         $this->sibling->adoptOnStart([]);
-        $this->sibling->requestReload();
+        $this->pool->request();
         $this->sibling->catchUp([]);
     }
 
-    private function workerReloadingWith(ServerOptions $options): WorkerConfiguration
-    {
+    private function workerReloadingWith(
+        int $workerId,
+        ServerOptions $options,
+    ): WorkerConfiguration {
         $factory = $this->createMock(ServerProtocolFactoryInterface::class);
+        $counters = new ProcessCounters($this->files);
+        $counters->claim($workerId);
 
         return new WorkerConfiguration(
             new RunnerConfiguration(
@@ -419,7 +435,7 @@ final class WorkerConfigurationTest extends TestCase
                 $factory,
                 static fn(): ServerProtocolFactoryInterface => $factory,
             ),
-            $this->reloadState,
+            new SharedReloadRounds($counters),
         );
     }
 }

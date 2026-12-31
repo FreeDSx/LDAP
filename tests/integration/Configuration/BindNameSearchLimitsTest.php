@@ -24,7 +24,7 @@ use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
 /**
  * In-memory storage under a lookthrough of one, where a bind by name examines only the entries holding that uid.
  */
-final class BindNameSearchLimitsSwooleTest extends ServerTestCase
+final class BindNameSearchLimitsTest extends ServerTestCase
 {
     private const USER_DN = 'cn=user,dc=foo,dc=bar';
 
@@ -34,7 +34,6 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
 
     public function setUp(): void
     {
-        $this->requireSwoole();
         $this->setServerMode('ldap-backend-storage');
 
         parent::setUp();
@@ -82,7 +81,7 @@ final class BindNameSearchLimitsSwooleTest extends ServerTestCase
         $this->createServerProcess(
             'tcp',
             [
-                '--runner=swoole',
+                '--runner=fiber',
                 '--storage=memory',
                 '--manager',
                 '--log',
