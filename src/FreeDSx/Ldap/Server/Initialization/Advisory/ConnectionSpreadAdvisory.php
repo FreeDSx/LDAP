@@ -41,7 +41,7 @@ readonly class ConnectionSpreadAdvisory implements AdvisoryInterface
         return [
             InitializationWarning::concurrencyLimited(
                 ConcurrencyLimitReason::ConnectionsNotSpread,
-                ['requested_workers' => $this->limit->requested()],
+                ['requested_workers' => $this->limit->workers()],
             ),
         ];
     }

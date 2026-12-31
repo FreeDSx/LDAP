@@ -21,21 +21,6 @@ namespace FreeDSx\Ldap\Server\Logging;
 enum ConcurrencyLimitReason: string
 {
     /**
-     * Several workers were configured, but the storage cannot be shared between processes, so one is used.
-     */
-    case StorageNotShareable = 'storage_not_shareable';
-
-    /**
-     * Several workers were configured for a unix socket that only one worker can bind.
-     */
-    case UnixSocket = 'unix_socket';
-
-    /**
-     * Several workers were configured where PHP cannot fork them, such as on Windows or without the pcntl extension.
-     */
-    case ForkUnavailable = 'fork_unavailable';
-
-    /**
      * Several workers share a port on a platform that gives every new connection to one of them.
      */
     case ConnectionsNotSpread = 'connections_not_spread';

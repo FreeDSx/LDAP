@@ -241,12 +241,15 @@ its own coroutine and requires the Swoole extension. `RunnerMode::Fiber` handles
 
 #### setWorkers
 
-Worker processes the Swoole runner accepts on. `1` runs a single process. `0` auto-detects, honouring container CPU
-limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
-since it already spans cores by forking. The Fiber runner always runs one process.
+Worker processes the Swoole and Fiber runners accept on. `1` runs a single process. `0` auto-detects, honouring container
+CPU limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
+since it already spans cores by forking.
+
+The server refuses to start when you set more than one and it can only run one. With `0` it runs a single process instead.
+See [When the server can use more than one worker](#when-the-server-can-use-more-than-one-worker).
 
 > [!NOTE]
-> Only Linux spreads new connections across several workers; elsewhere, such as on macOS, one worker receives
+> Only Linux spreads new connections across several Swoole workers; elsewhere, such as on macOS, one worker receives
 > them all.
 
 **Default**: `1`
@@ -341,32 +344,30 @@ accepts about half as many, since each client also has a connection to the serve
 
 On Windows before PHP 8.6, it accepts about 250 clients.
 
-### Which backends can use more than one worker
+### When the server can use more than one worker
 
 Workers are separate processes, so a directory can only be served by several of them when its entries live outside the
-process. Anything else is clamped back to a single worker with a logged warning.
+process.
 
 | Storage | Multiple workers | Why |
 | --- | --- | --- |
 | SQLite or MySQL (`DatabaseConfig::forSqlite()`, `forMysql()`) | Yes | The database is the shared state |
 | In-memory (`DatabaseConfig::inMemory()`) | No | Entries never leave the process that holds them |
 
-A proxy has no local directory. Only a unix socket limits its workers.
+A proxy has no local directory. These limits apply to a server and a proxy alike:
 
-A server or proxy listening on a unix socket is also clamped to a single worker, whatever its storage. Each worker binds
-its own listener, and only one can bind the socket's path.
+* **Swoole:** a unix socket allows a single worker. Each worker binds its own listener, and only one can bind the
+  socket's path.
+* **Fiber:** several workers need the `pcntl` and `posix` extensions, which are not available on Windows.
 
 ### Concurrency Limits
 
 The server logs `server.concurrency_limited` at startup when its configuration limits how many clients it serves at
 once. The `reason` says which of these applies.
 
-**Fewer workers than configured:**
+**Several workers do not share the clients:**
 
-* `storage_not_shareable`: the storage cannot be shared between processes, so one worker runs.
-* `unix_socket`: only one worker can bind the unix socket the server listens on.
-* `fork_unavailable`: PHP cannot fork, such as on Windows or without the `pcntl` extension.
-* `connections_not_spread`: outside Linux, one worker receives every new connection.
+* `connections_not_spread`: outside Linux, one Swoole worker receives every new connection.
 
 **A worker serving many clients in one process runs short before the connection limit:**
 

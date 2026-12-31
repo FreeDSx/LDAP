@@ -47,12 +47,12 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ServerMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WatchedStreamLimitAdvisory;
-use FreeDSx\Ldap\Server\Initialization\Advisory\WorkerClampAdvisory;
 use FreeDSx\Ldap\Server\Initialization\AdvisoryInterface;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ClientCertificatesRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\MemoryHeadroomRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\WorkersRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -710,6 +710,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $listenerChecks = new ConfigurationChecks(
             [
                 ...$container->get(RuntimeInterface::class)->requirements($options),
+                new WorkersRequirement(
+                    $options->getRunnerConfig(),
+                    $container->get(WorkerLimit::class),
+                ),
                 new ClientCertificatesRequirement($options->getNetworkConfig()),
             ],
             $this->makeListenerAdvisories($container),
@@ -762,7 +766,6 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $capacity,
                 $container->get(HeldRequestSize::class),
             ),
-            new WorkerClampAdvisory($container->get(WorkerLimit::class)),
             new ConnectionSpreadAdvisory(
                 $container->get(WorkerLimit::class),
                 $resources->spreadsSharedPortConnections(),
