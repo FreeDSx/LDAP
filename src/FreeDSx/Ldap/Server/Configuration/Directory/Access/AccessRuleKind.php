@@ -14,24 +14,29 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
+use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleKindInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryKindInterface;
 
 use function array_map;
 
 /**
- * The access rules as a kind of rule the directory stores.
+ * The access rules as a kind of entry the directory stores.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class AccessRuleKind implements RuleKindInterface
+readonly class AccessRuleKind implements InitialEntryKindInterface
 {
+    /**
+     * @param list<StoredAccessRule> $configured
+     */
     public function __construct(
         private StoredAccessRules $stored,
         private AccessRuleRegistrations $registrations,
+        private array $configured,
     ) {}
 
     public function container(): ConfigDn
@@ -44,8 +49,16 @@ readonly class AccessRuleKind implements RuleKindInterface
         return AccessRuleEntry::OBJECT_CLASS;
     }
 
+    public function configured(): array
+    {
+        return array_map(
+            AccessRuleEntry::build(...),
+            $this->configured,
+        );
+    }
+
     /**
-     * @throws UnreadableRuleException when a rule that may be a deny cannot be read
+     * @throws UnreadableEntryException when a rule that may be a deny cannot be read
      */
     public function hasStored(): bool
     {
@@ -53,7 +66,7 @@ readonly class AccessRuleKind implements RuleKindInterface
     }
 
     /**
-     * @throws UnreadableRuleException when a rule that may be a deny cannot be read
+     * @throws UnreadableEntryException when a rule that may be a deny cannot be read
      */
     public function stored(): array
     {

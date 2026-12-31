@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
@@ -34,7 +34,7 @@ readonly class StoredAccessRules
     /**
      * Leaves out an allow that cannot be read.
      *
-     * @throws UnreadableRuleException when a rule that may be a deny cannot be read
+     * @throws UnreadableEntryException when a rule that may be a deny cannot be read
      */
     public function read(): ReadAccessRules
     {
@@ -50,7 +50,7 @@ readonly class StoredAccessRules
             try {
                 $rules[] = AccessRuleEntry::read($entry);
             } catch (InvalidArgumentException $e) {
-                $unreadable = new UnreadableRuleException(
+                $unreadable = new UnreadableEntryException(
                     $entry->getDn(),
                     $e,
                 );

@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
 use function array_filter;
@@ -206,6 +207,32 @@ final class NamingContextKeysTest extends TestCase
                 count($this->recordedSuffixes()),
             ],
         );
+    }
+
+    public function test_minting_again_waits_for_no_write_of_another_connection(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        $database = ThrowawaySqliteDatabase::create();
+        $container = Container::forServer(new ServerOptions(new DatabaseConfig(
+            $database->config()->setSqliteBusyTimeout(0),
+            [self::EXAMPLE],
+        )));
+        $keys = $container->get(NamingContextKeyStoreInterface::class);
+        $keys->mint();
+        $writer = $database->connect();
+        $writer->exec('BEGIN IMMEDIATE');
+
+        try {
+            $keys->mint();
+        } finally {
+            unset(
+                $keys,
+                $container,
+                $writer,
+            );
+            $database->drop();
+        }
     }
 
     public function test_entries_under_a_context_no_longer_declared_are_refused_by_name(): void

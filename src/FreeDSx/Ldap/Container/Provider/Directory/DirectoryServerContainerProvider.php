@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Container\Provider\Directory;
 
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Container\CarriedServices;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
@@ -32,10 +33,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\SqliteHeapReading;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\NamingContext\NamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
@@ -148,55 +145,21 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     private function makeCarriedServices(Container $container): CarriedServices
     {
         $options = $container->get(ServerOptions::class);
-        $storage = $options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig
-            ? $this->carriedPdoStorage($container)
-            : $this->carriedInMemoryStorage($container);
         $carried = new CarriedServices([
-            ...$storage,
+            ...$container->get(OpenedStorage::class)->instances(),
             ReloadableAccessControl::class => $container->get(ReloadableAccessControl::class),
             // Kept only for tests that replace it.
             AccessPolicyFactory::class => $container->get(AccessPolicyFactory::class),
-            // Kept since a reload never changes the runner.
-            StorageRuntimeInterface::class => $container->get(StorageRuntimeInterface::class),
         ]);
+
+        if ($options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {
+            $carried = $carried->with([NamingContextKeys::class => $container->get(NamingContextKeys::class)]);
+        }
 
         // Kept so a reload never moves the scope a replica's data sync is checked against, as the sync keeps its own.
         return $options->getConsumerConfig() === null
             ? $carried
             : $carried->with([DataSyncReadiness::class => $container->get(DataSyncReadiness::class)]);
-    }
-
-    /**
-     * Shares the connection and writer so a reloaded generation never opens or starts another.
-     *
-     * @return array<class-string, object>
-     */
-    private function carriedPdoStorage(Container $container): array
-    {
-        return [
-            PdoConnection::class => $container->get(PdoConnection::class),
-            WriterQueueInterface::class => $container->get(WriterQueueInterface::class),
-            NamingContextKeys::class => $container->get(NamingContextKeys::class),
-            // Shared with the data sync, which holds parked links while a refresh runs.
-            PendingLinkWriter::class => $container->get(PendingLinkWriter::class),
-            // The substring index is chosen when the storage first connects, which a reloaded generation never does.
-            SubstringIndexSelection::class => $container->get(SubstringIndexSelection::class),
-        ];
-    }
-
-    /**
-     * The entries live in this instance and would be lost with it.
-     *
-     * @return array<class-string, object>
-     */
-    private function carriedInMemoryStorage(Container $container): array
-    {
-        $storage = [InMemoryStorage::class => $container->get(InMemoryStorage::class)];
-
-        // A reloaded generation keeps the journal's records and builds its own audit decorator around them.
-        return $container->get(ServerOptions::class)->getChangeJournalConfig() === null
-            ? $storage
-            : $storage + [InMemoryChangeJournal::class => $container->get(InMemoryChangeJournal::class)];
     }
 
     /**

@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RecordRefusedException;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\LdapServer;
 use FreeDSx\Ldap\Ldif\Loader\StringLdifLoader;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -176,7 +176,7 @@ final class OfflineStoredSettingsSqliteTest extends TestCase
         );
 
         self::assertInstanceOf(
-            UnreadableRuleException::class,
+            UnreadableEntryException::class,
             $refusal,
         );
         self::assertNull($this->stored($rule->getDn()->toString()));

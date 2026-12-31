@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
@@ -32,7 +33,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryLister;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\EntryReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SortKeyComparator;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DeferredLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\DnKeyRebuilder;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\EntryLinkWriter;
@@ -87,6 +90,8 @@ use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\ServerOptions;
 use Psr\Log\NullLogger;
@@ -145,7 +150,53 @@ final class StorageContainerProvider implements ContainerProviderInterface
             InMemoryChangeJournal::class => $this->makeInMemoryChangeJournal(...),
             ChangeJournalInterface::class => $this->makeChangeJournal(...),
             ChangeRecorderInterface::class => $this->makeChangeRecorder(...),
+            OpenedStorage::class => $this->makeOpenedStorage(...),
         ];
+    }
+
+    private function makeOpenedStorage(Container $container): OpenedStorage
+    {
+        $storage = $this->isPdo($container)
+            ? $this->openedPdoStorage($container)
+            : $this->openedInMemoryStorage($container);
+
+        return new OpenedStorage([
+            ...$storage,
+            StorageRuntimeInterface::class => $container->get(StorageRuntimeInterface::class),
+            RuntimeInterface::class => $container->get(RuntimeInterface::class),
+        ]);
+    }
+
+    /**
+     * Shares the connection and writer so another container never opens or starts its own.
+     *
+     * @return array<class-string, object>
+     */
+    private function openedPdoStorage(Container $container): array
+    {
+        return [
+            PdoConnection::class => $container->get(PdoConnection::class),
+            WriterQueueInterface::class => $container->get(WriterQueueInterface::class),
+            // The data sync holds parked links in it while a refresh runs.
+            PendingLinkWriter::class => $container->get(PendingLinkWriter::class),
+            // The substring index is only chosen when the storage first connects.
+            SubstringIndexSelection::class => $container->get(SubstringIndexSelection::class),
+        ];
+    }
+
+    /**
+     * The entries live in this instance and would be lost with it.
+     *
+     * @return array<class-string, object>
+     */
+    private function openedInMemoryStorage(Container $container): array
+    {
+        $storage = [InMemoryStorage::class => $container->get(InMemoryStorage::class)];
+
+        // Another container keeps the journal's records and builds its own audit decorator around them.
+        return $container->get(ServerOptions::class)->getChangeJournalConfig() === null
+            ? $storage
+            : $storage + [InMemoryChangeJournal::class => $container->get(InMemoryChangeJournal::class)];
     }
 
     private function makeReads(Container $container): ReadEntryInterface

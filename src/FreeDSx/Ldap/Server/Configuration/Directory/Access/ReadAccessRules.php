@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 
 /**
@@ -27,7 +27,7 @@ readonly class ReadAccessRules
 {
     /**
      * @param list<StoredAccessRule> $rules
-     * @param list<UnreadableRuleException> $skipped One for each rule left out.
+     * @param list<UnreadableEntryException> $skipped One for each rule left out.
      */
     public function __construct(
         public array $rules,

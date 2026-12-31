@@ -11,14 +11,13 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
+namespace FreeDSx\Ldap\Server\Configuration\Directory;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Entry\Rdn;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 
 use function array_map;
@@ -27,13 +26,13 @@ use function count;
 use function strtolower;
 
 /**
- * The name of a rule as the DN of its entry.
+ * The name of a rule or schema as the DN of its entry.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class RuleName
+readonly class EntryName
 {
     public static function toDn(
         string $name,
@@ -56,7 +55,7 @@ readonly class RuleName
             return $names[0];
         }
 
-        throw new InvalidArgumentException('A rule must have one name, the "cn" in its DN.');
+        throw new InvalidArgumentException('The entry must have one name, the "cn" in its DN.');
     }
 
     /**
@@ -75,7 +74,7 @@ readonly class RuleName
         );
 
         if (count(array_unique($entries)) !== count($entries)) {
-            throw new InvalidArgumentException('Each rule must have a name of its own.');
+            throw new InvalidArgumentException('Each entry must have a name of its own.');
         }
     }
 }

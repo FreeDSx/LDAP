@@ -25,9 +25,9 @@ use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\Access\PresetScope;
 use FreeDSx\Ldap\Server\Config\Stored\Access\StoredAccessRule;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleAttributes;
-use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleName;
 use FreeDSx\Ldap\Server\Configuration\Directory\StoredRule\RuleSubjectAttributes;
 
 use function array_column;
@@ -101,7 +101,7 @@ readonly class AccessRuleEntry
 
     public static function dnOf(StoredAccessRule $rule): Dn
     {
-        return RuleName::toDn(
+        return EntryName::toDn(
             $rule->name,
             ConfigDn::Access,
         );
@@ -128,7 +128,7 @@ readonly class AccessRuleEntry
         $values = new SettingValues($entry);
 
         return new StoredAccessRule(
-            RuleName::of($entry),
+            EntryName::of($entry),
             RuleAttributes::orderOf($values),
             self::effectOf($values),
             RuleSubjectAttributes::read($values),

@@ -14,9 +14,8 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Container\Provider\Directory;
 
 use FreeDSx\Ldap\Container;
-use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
-use FreeDSx\Ldap\Container\OfflineWrites;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
@@ -30,6 +29,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Write\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ReferenceGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
@@ -38,7 +38,6 @@ use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
-use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\OperationAuditor;
@@ -54,7 +53,6 @@ use FreeDSx\Ldap\Server\PasswordModify\PasswordModifyRequestReader;
 use FreeDSx\Ldap\Server\PasswordModify\Target\TargetLookup;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordChangeRecorder;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicyResolver;
-use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -115,12 +113,8 @@ final class OfflineContainerProvider implements ContainerProviderInterface
     {
         return new OfflineWrites(
             $container->get(ServerOptions::class),
-            $container->get(ServedSettingsReader::class),
             $container->get(ContainerReloadFactory::class),
-            $container->get(CarriedServices::class)->with([
-                // Kept since a change can also be applied from inside the running server.
-                RuntimeInterface::class => $container->get(RuntimeInterface::class),
-            ]),
+            $container->get(OpenedStorage::class),
         );
     }
 

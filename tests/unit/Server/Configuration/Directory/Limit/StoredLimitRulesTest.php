@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Limit;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Exception\UnreadableRuleException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
 use PHPUnit\Framework\TestCase;
@@ -50,7 +50,7 @@ final class StoredLimitRulesTest extends TestCase
 
     public function test_any_rule_that_cannot_be_read_is_refused_by_its_dn(): void
     {
-        $this->expectException(UnreadableRuleException::class);
+        $this->expectException(UnreadableEntryException::class);
         $this->expectExceptionMessage(LimitRuleFixture::dn('from a later version'));
 
         $this->rulesOf(

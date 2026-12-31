@@ -11,7 +11,7 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Server\Configuration\Directory\StoredRule;
+namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
@@ -20,8 +20,6 @@ use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\OverriddenSettings;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
@@ -31,44 +29,41 @@ use FreeDSx\Ldap\Server\Utility\Uuid;
 use function sprintf;
 
 /**
- * Stores the configured rules of one kind once, and reports any the directory later serves otherwise.
+ * Stores the configured entries of one kind once, and reports any the directory later serves otherwise.
  *
  * @internal
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-readonly class RuleInitializer implements DirectoryInitializerInterface
+readonly class InitialEntryInitializer implements DirectoryInitializerInterface
 {
-    /**
-     * @param list<Entry> $configured
-     */
     public function __construct(
         private ConfigEntryWriter $writes,
         private ReadEntryInterface $storage,
-        private RuleKindInterface $kind,
-        private array $configured,
+        private InitialEntryKindInterface $kind,
         private EventLogger $events,
     ) {}
 
     /**
-     * @throws RuntimeException when a configured rule names an attribute the schema does not define
-     * @throws InvalidArgumentException when a stored rule that may not be left out cannot be read
+     * @throws RuntimeException when a configured entry is not one the server can use
+     * @throws InvalidArgumentException when a stored one that may not be left out cannot be read
      */
     public function initialize(): void
     {
-        if ($this->configured === []) {
+        $configured = $this->kind->configured();
+        if ($configured === []) {
             return;
         }
 
-        if ($this->unmarkedSettings() !== null) {
-            // Storing only some of the rules could let in what the others keep out.
+        if ($this->unmarkedContainer() !== null) {
+            // Storing only some of the access rules could let in what the others keep out.
             $this->writes->whileHolding(
                 $this->kind->container()->dn(),
                 $this->store(...),
             );
         }
 
-        $this->reportOverridden();
+        $this->reportOverridden($configured);
     }
 
     /**
@@ -77,8 +72,8 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
     private function store(): void
     {
         // Another server starting on the same database may have stored its own by now.
-        $settings = $this->unmarkedSettings();
-        if ($settings === null) {
+        $container = $this->unmarkedContainer();
+        if ($container === null) {
             return;
         }
 
@@ -86,8 +81,8 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
             $this->insertConfigured();
         }
 
-        // Keeps the configured rules out once the manager deletes the last of its own.
-        $this->writes->store($settings->add(
+        // Keeps the configured ones out once the manager deletes the last of its own.
+        $this->writes->store($container->add(
             SeededEntryInitializer::SEEDED_SETTING,
             $this->kind->objectClass(),
         ));
@@ -98,7 +93,7 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
      */
     private function insertConfigured(): void
     {
-        foreach ($this->configured as $entry) {
+        foreach ($this->kind->configured() as $entry) {
             $this->assertValid($entry);
             $this->writes->insert((clone $entry)->set(
                 AttributeTypeOid::NAME_ENTRY_UUID,
@@ -117,7 +112,7 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
         } catch (OperationException $e) {
             throw new RuntimeException(
                 sprintf(
-                    'The rule "%s" cannot be stored: %s',
+                    'The entry "%s" cannot be stored: %s',
                     $entry->getDn()->toString(),
                     $e->getMessage(),
                 ),
@@ -127,12 +122,12 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * @return ?Entry The settings the rules are beneath, or null once the configured ones were stored or kept out.
+     * @return ?Entry The entry they are stored beneath, or null once the configured ones were stored or kept out.
      */
-    private function unmarkedSettings(): ?Entry
+    private function unmarkedContainer(): ?Entry
     {
-        $settings = $this->storage->find($this->kind->container()->dn()->normalize());
-        $isMarked = $settings
+        $container = $this->storage->find($this->kind->container()->dn()->normalize());
+        $isMarked = $container
             ?->get(SeededEntryInitializer::SEEDED_SETTING)
             ?->has(
                 $this->kind->objectClass(),
@@ -141,13 +136,15 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
 
         return $isMarked
             ? null
-            : $settings;
+            : $container;
     }
 
     /**
+     * @param list<Entry> $configuredEntries
+     *
      * @throws InvalidArgumentException
      */
-    private function reportOverridden(): void
+    private function reportOverridden(array $configuredEntries): void
     {
         $served = [];
 
@@ -155,7 +152,7 @@ readonly class RuleInitializer implements DirectoryInitializerInterface
             $served[$entry->getDn()->normalizedString()] = $entry;
         }
 
-        foreach ($this->configured as $configured) {
+        foreach ($configuredEntries as $configured) {
             $dn = $configured->getDn();
             $entry = $served[$dn->normalizedString()] ?? new Entry($dn);
             $overridden = OverriddenSettings::between(
