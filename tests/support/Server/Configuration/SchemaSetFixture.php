@@ -16,18 +16,26 @@ namespace Tests\Support\FreeDSx\Ldap\Server\Configuration;
 use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Schema;
+use FreeDSx\Ldap\Schema\SchemaSourceInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
+use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\EntryName;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\CheckedSchemaSet;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaAssembly;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSet;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSetChecks;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
+use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 
 use function array_values;
 
 /**
- * Builds schema sets from the descriptions of their definitions, and what checks and combines them.
+ * Builds schema sets from the descriptions of their definitions, and what serves them from storage.
  */
 final class SchemaSetFixture
 {
@@ -111,6 +119,32 @@ final class SchemaSetFixture
         return new SchemaAssembly(
             $shipped ?? TestServerOptions::defaults()->getSchema(),
             self::checks(),
+        );
+    }
+
+    /**
+     * @param array<string, SchemaSourceInterface> $sources
+     */
+    public static function servedFrom(
+        InMemoryStorage $storage,
+        array $sources = [],
+        ClockInterface $clock = new SystemClock(),
+        ?ReadEntryInterface $reads = null,
+    ): ServedSchemas {
+        $assembly = self::assembly();
+
+        return new ServedSchemas(
+            new StoredSchemas(
+                $reads ?? $storage,
+                $storage,
+            ),
+            new InitialSchemas(
+                $sources,
+                $assembly,
+                $clock,
+            ),
+            $assembly,
+            $clock,
         );
     }
 }

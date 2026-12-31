@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigEntryWriter;
@@ -50,12 +51,7 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
      */
     public function initialize(): void
     {
-        $configured = $this->kind->configured();
-        if ($configured === []) {
-            return;
-        }
-
-        if ($this->unmarkedContainer() !== null) {
+        if ($this->unmarkedContainer() !== null && $this->kind->configured() !== []) {
             // Storing only some of the access rules could let in what the others keep out.
             $this->writes->whileHolding(
                 $this->kind->container()->dn(),
@@ -63,7 +59,25 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
             );
         }
 
-        $this->reportOverridden($configured);
+        $configured = $this->comparable();
+        if ($configured !== []) {
+            $this->reportOverridden($configured);
+        }
+    }
+
+    /**
+     * Whether an earlier start stored the configured entries of a kind or kept them out.
+     */
+    public static function isMarked(
+        Entry $container,
+        string $objectClass,
+    ): bool {
+        return $container
+            ->get(SeededEntryInitializer::SEEDED_SETTING)
+            ?->has(
+                $objectClass,
+                caseSensitive: false,
+            ) === true;
     }
 
     /**
@@ -127,16 +141,42 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
     private function unmarkedContainer(): ?Entry
     {
         $container = $this->storage->find($this->kind->container()->dn()->normalize());
-        $isMarked = $container
-            ?->get(SeededEntryInitializer::SEEDED_SETTING)
-            ?->has(
-                $this->kind->objectClass(),
-                caseSensitive: false,
-            ) === true;
+
+        if ($container === null) {
+            return null;
+        }
+
+        $isMarked = self::isMarked(
+            $container,
+            $this->kind->objectClass(),
+        );
 
         return $isMarked
             ? null
             : $container;
+    }
+
+    /**
+     * The configured ones, or none when a file they came from is gone after the first start.
+     *
+     * @return list<Entry>
+     */
+    private function comparable(): array
+    {
+        try {
+            return $this->kind->configured();
+        } catch (UnreadableEntryException $e) {
+            $this->events->record(
+                ServerEvent::ConfigOverridden,
+                [
+                    EventContext::DN => $e->dn->toString(),
+                    EventContext::SETTINGS => [],
+                ],
+                cause: $e,
+            );
+
+            return [];
+        }
     }
 
     /**

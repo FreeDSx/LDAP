@@ -55,7 +55,7 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 | `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
 | `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 65        |
 | `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
-| `1.3.6.1.4.1.66207.1.4`   | Object classes      | 14        |
+| `1.3.6.1.4.1.66207.1.4`   | Object classes      | 15        |
 
 ## Assigned OIDs
 
@@ -64,12 +64,13 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 See [Directory Stored Configuration](Configuration.md#directory-stored-configuration),
 [Manager](Access-Control.md#manager) and [Subtree Delete](Access-Control.md#subtree-delete).
 
-| OID                       | Name                         | Purpose                                                                          |
-|---------------------------|------------------------------|----------------------------------------------------------------------------------|
-| `1.3.6.1.4.1.66207.1.4.1` | `freeDSxServerConfig`        | The object class every `cn=config` and `cn=shared` entry builds on.              |
-| `1.3.6.1.4.1.66207.1.2.4` | `freeDSxConfigSeededSetting` | Names each setting the server has stored in a seeded entry at least once.        |
-| `1.3.6.1.4.1.66207.1.4.2` | `freeDSxManager`             | The manager super-user.                                                          |
-| `1.3.6.1.4.1.66207.1.3.1` | Subtree delete progress      | A response control giving the number of entries a subtree delete removed.        |
+| OID                        | Name                         | Purpose                                                                          |
+|----------------------------|------------------------------|----------------------------------------------------------------------------------|
+| `1.3.6.1.4.1.66207.1.4.1`  | `freeDSxServerConfig`        | The object class every `cn=config` and `cn=shared` entry builds on.              |
+| `1.3.6.1.4.1.66207.1.2.4`  | `freeDSxConfigSeededSetting` | Names each setting the server has stored in a seeded entry at least once.        |
+| `1.3.6.1.4.1.66207.1.4.2`  | `freeDSxManager`             | The manager super-user.                                                          |
+| `1.3.6.1.4.1.66207.1.3.1`  | Subtree delete progress      | A response control giving the number of entries a subtree delete removed.        |
+| `1.3.6.1.4.1.66207.1.4.15` | `freeDSxSchema`              | The entry holding an [added schema](Schema.md#adding-a-schema).                  |
 
 ### Password Policy
 

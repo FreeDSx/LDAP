@@ -96,52 +96,6 @@ trait ReloadTestsTrait
         );
     }
 
-    public function testAnAttributeTypeAReloadAddsIsStoredAndFoundBySearch(): void
-    {
-        $flagFile = FlagFile::create();
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--reload-flag-file=' . $flagFile->path],
-        );
-        $session = $this->buildClient('tcp');
-        $session->bind(
-            'cn=user,dc=foo,dc=bar',
-            '12345',
-        );
-
-        try {
-            $flagFile->write('add-attribute');
-            $this->reloadServer();
-            $admin = $this->buildClient('tcp');
-            $admin->bind(
-                'cn=admin,dc=foo,dc=bar',
-                '12345',
-            );
-            $admin->create(Entry::fromArray(
-                'cn=reloaded,dc=foo,dc=bar',
-                [
-                    'objectClass' => ['top', 'person', 'extensibleObject'],
-                    'cn' => 'reloaded',
-                    'sn' => 'Reloaded',
-                    FileFlagConfigReloader::ADDED_ATTRIBUTE => 'Blue',
-                ],
-            ));
-
-            self::assertSame(
-                ['cn=reloaded,dc=foo,dc=bar'],
-                array_map(
-                    static fn(Entry $entry): string => $entry->getDn()->toString(),
-                    $admin->search(Operations::search(Filters::equal(
-                        FileFlagConfigReloader::ADDED_ATTRIBUTE,
-                        'blue',
-                    ))->base('dc=foo,dc=bar'))->toArray(),
-                ),
-            );
-        } finally {
-            $flagFile->remove();
-        }
-    }
-
     private function denySn(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create(AccessRuleFixture::deny(

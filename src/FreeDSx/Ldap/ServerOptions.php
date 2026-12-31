@@ -57,7 +57,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     /**
      * @param DatabaseConfig $databaseConfig The directory database and where it is stored.
      * @param NetworkConfig $networkConfig Listener and TLS settings; defaults to a plaintext listener on 0.0.0.0:389.
-     * @param SchemaConfig $schemaConfig Schema sources and validation; defaults to the schemas this package ships.
+     * @param SchemaConfig $schemaConfig How strictly the schema is enforced; defaults to refusing any violation.
      * @param ReplicationConfig $replicationConfig Replication role; defaults to playing none.
      * @param PasswordConfig $passwordConfig How passwords are checked and stored; defaults to argon2id.
      * @param InitialSettings $initialSettings What a first start stores, which the directory owns from then on.
@@ -189,7 +189,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
     }
 
     /**
-     * The schema every configured source resolves to; read once and reused.
+     * The schemas the server ships as one, without any the directory stores.
      *
      * @throws SchemaParseException
      */

@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Access;
 
+use FreeDSx\Ldap\Container;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
@@ -51,7 +52,7 @@ final class AdministratorGroupMembersTest extends TestCase
                 superTypeOid: AttributeTypeOid::OID_MEMBER,
             )),
         );
-        $this->schema = $options->getSchema();
+        $this->schema = Container::forServer($options)->get(Schema::class);
         $this->subject = $this->membersIn(
             EntryFixture::inMemoryStorageOn(
                 $options,

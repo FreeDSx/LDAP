@@ -40,6 +40,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\LimitRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\EntryFixture;
 
@@ -360,6 +361,39 @@ final class ReplicaDirectorySettingsTest extends TestCase
         );
     }
 
+    public function test_an_unreadable_schema_set_leaves_the_schemas_not_adopted_and_the_shipped_ones_served(): void
+    {
+        $this->storeLimits('4');
+        $this->storePassword();
+        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry(
+            'acme',
+            ['( broken'],
+        )));
+
+        $served = $this->subject->servedOver($this->options());
+
+        self::assertEquals(
+            [
+                [ConfigDn::Schemas->value],
+                [SchemaSetFixture::dn('acme')],
+                [SharedConfigNotAdoptedReason::Invalid->value],
+                $this->options()->getSchema(),
+            ],
+            [
+                self::unadoptedOf($served),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::DN,
+                ),
+                $this->logger->valuesOf(
+                    ServerEvent::SharedConfigNotAdopted,
+                    EventContext::REASON,
+                ),
+                $this->subject->servedSchema()->schema,
+            ],
+        );
+    }
+
     private function reading(ConfigSectionInterface ...$sections): ReplicaDirectorySettings
     {
         return new ReplicaDirectorySettings(
@@ -368,6 +402,7 @@ final class ReplicaDirectorySettingsTest extends TestCase
             $this->sync,
             new StoredAccessRules($this->storage),
             new StoredLimitRules($this->storage),
+            SchemaSetFixture::servedFrom($this->storage),
         );
     }
 

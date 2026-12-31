@@ -116,6 +116,7 @@ enum ServerEvent: string
     case ConfigRefusesCredentials       = 'server.config.refuses_credentials';
     case ConfigOverridden               = 'server.config.overridden';
     case SharedConfigNotAdopted         = 'server.config.not_adopted';
+    case ShippedSchemaReplaced          = 'server.config.schema_replaced';
     case AccessRuleChanged              = 'server.config.access_rule_changed';
     case LimitRuleChanged               = 'server.config.limit_rule_changed';
     case NodeTakenOver                  = 'server.config.node_taken_over';
@@ -161,6 +162,7 @@ enum ServerEvent: string
             self::ConcurrencyLimited,
             self::ConfigRefusesCredentials,
             self::SharedConfigNotAdopted,
+            self::ShippedSchemaReplaced,
             self::NodeTakenOver => LogLevel::WARNING,
             self::BindFailure,
             self::CertificateRefused,
@@ -285,6 +287,7 @@ enum ServerEvent: string
             self::ConfigRefusesCredentials => 'The configuration causes credentials to be refused.',
             self::ConfigOverridden => 'The directory serves other values than the initial settings give.',
             self::SharedConfigNotAdopted => 'The server could not adopt part of the shared configuration.',
+            self::ShippedSchemaReplaced => 'Stored schema definitions are used in place of the ones the server ships.',
             self::AccessRuleChanged => 'An access rule was added, changed or deleted.',
             self::LimitRuleChanged => 'A search limit rule was added, changed or deleted.',
             self::NodeTakenOver => 'The server took over a read-only node registered under its id, dropping its password.',

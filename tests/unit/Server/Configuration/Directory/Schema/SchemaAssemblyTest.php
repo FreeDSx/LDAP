@@ -70,6 +70,33 @@ final class SchemaAssemblyTest extends TestCase
         );
     }
 
+    public function test_shipped_definitions_that_refer_to_a_missing_name_are_reported_as_broken(): void
+    {
+        $subject = SchemaSetFixture::assembly(
+            TestServerOptions::defaults()
+                ->getSchema()
+                ->merge(SchemaSetFixture::set(
+                    'shipped later',
+                    [
+                        self::LATER_COLOR,
+                        "( 1.3.6.1.4.1.99999.20.3 NAME 'acmeShade' SUP acmeColour )",
+                    ],
+                    [
+                        "( 1.3.6.1.4.1.99999.20.8 NAME 'acmePaint' SUP top STRUCTURAL MUST acmeColour )",
+                        "( 1.3.6.1.4.1.99999.20.9 NAME 'acmeWidget' SUP top STRUCTURAL MUST acmeColor )",
+                    ],
+                )->definitions),
+        );
+
+        self::assertSame(
+            [
+                'acmeShade',
+                'acmePaint',
+            ],
+            $subject->brokenBy([SchemaSetFixture::set('acme')]),
+        );
+    }
+
     public function test_a_new_set_may_not_replace_a_shipped_definition_and_is_refused_by_its_dn(): void
     {
         $this->expectException(UnreadableEntryException::class);

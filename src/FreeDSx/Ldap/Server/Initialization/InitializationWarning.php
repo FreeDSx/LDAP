@@ -65,4 +65,21 @@ readonly class InitializationWarning
     {
         return new self(ServerEvent::CleartextBindsAllowed);
     }
+
+    /**
+     * @param list<string> $definitions
+     * @param list<string> $broken The other shipped definitions that refer to one no longer there.
+     */
+    public static function shippedSchemaReplaced(
+        array $definitions,
+        array $broken,
+    ): self {
+        return new self(
+            ServerEvent::ShippedSchemaReplaced,
+            [
+                EventContext::DEFINITIONS => $definitions,
+                EventContext::BROKEN_DEFINITIONS => $broken,
+            ],
+        );
+    }
 }

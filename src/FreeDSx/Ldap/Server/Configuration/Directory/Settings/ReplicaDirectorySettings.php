@@ -16,6 +16,7 @@ namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\UnreadableEntryException;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Limit\StoredSearchLimitRule;
@@ -23,6 +24,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Access\ReadAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Access\StoredAccessRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Limit\StoredLimitRules;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Logging\SharedConfigNotAdoptedReason;
@@ -44,6 +46,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
         private SharedSyncState $sync,
         private StoredAccessRules $accessRules,
         private StoredLimitRules $limitRules,
+        private ServedSchemas $schemas,
     ) {}
 
     /**
@@ -75,6 +78,11 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
             [ConfigDn::Shared->dn()],
             isCopyPartial: true,
         ));
+    }
+
+    public function servedSchema(): ResolvedSchema
+    {
+        return $this->schemas->readOrShipped();
     }
 
     public function ownsAny(): bool
@@ -118,6 +126,10 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
             $unadopted[] = ConfigDn::Limits->dn();
         }
 
+        if (!$this->isSchemaAdoptable($log)) {
+            $unadopted[] = ConfigDn::Schemas->dn();
+        }
+
         return $served->with(
             searchLimits: $served->searchLimits->withRules(...$limitRules ?? []),
             access: $served->access->withRules(...$accessRules->rules ?? []),
@@ -152,6 +164,19 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
 
             return null;
         }
+    }
+
+    private function isSchemaAdoptable(NotAdoptedLog $log): bool
+    {
+        try {
+            $this->schemas->read();
+        } catch (UnreadableEntryException $e) {
+            $log->recordUnreadable($e);
+
+            return false;
+        }
+
+        return true;
     }
 
     /**

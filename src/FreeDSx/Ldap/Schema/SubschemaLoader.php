@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Schema;
 
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\LdifParseException;
+use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Ldif\LdifParser;
 use FreeDSx\Ldap\Ldif\Loader\FileLdifLoader;
@@ -53,6 +54,7 @@ final readonly class SubschemaLoader
      *
      * @throws SchemaParseException
      * @throws LdifParseException
+     * @throws RuntimeException when the file is missing or unreadable
      */
     public function fromLdifFile(string $file): Schema
     {

@@ -34,8 +34,6 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
-use FreeDSx\Ldap\Schema\ResolvedSchema;
-use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer\PendingLinkWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
@@ -61,7 +59,6 @@ use FreeDSx\Ldap\Server\System\Process\BackgroundTask\PeriodicTasks;
 use FreeDSx\Ldap\Server\Config\NetworkConfig;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\SaslMechanism;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\InMemoryStorageConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\SubstringIndexMode;
@@ -265,7 +262,6 @@ use FreeDSx\Socket\SocketPool;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
-use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
@@ -326,25 +322,6 @@ class ContainerTest extends TestCase
                 $container->get(WriteEntryInterface::class),
                 $container->get(TransactionalWriteInterface::class),
             ],
-        );
-    }
-
-    public function test_the_schema_keeps_its_time_when_the_options_change_in_place(): void
-    {
-        $clock = FrozenClock::fromString('2026-10-12T10:00:00Z');
-        $options = TestServerOptions::defaults()->setSchemaConfig(new SchemaConfig($clock));
-        $container = Container::forServer($options);
-        $schema = $container->get(Schema::class);
-
-        $clock->setTo(new DateTimeImmutable('2026-10-12T11:00:00Z'));
-        $options->getSchemaConfig()->addSource(FixedSchemaSource::withAttributeTypes());
-
-        self::assertEquals(
-            new ResolvedSchema(
-                $schema,
-                new DateTimeImmutable('2026-10-12T10:00:00Z'),
-            ),
-            $container->get(ResolvedSchema::class),
         );
     }
 

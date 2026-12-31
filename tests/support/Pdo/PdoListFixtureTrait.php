@@ -153,6 +153,7 @@ trait PdoListFixtureTrait
                 'example',
             ),
         );
+        $this->pdo->forget();
     }
 
     /**

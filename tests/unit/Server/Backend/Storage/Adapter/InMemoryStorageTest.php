@@ -19,8 +19,10 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\MissingEntryUuidException;
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\AttributeUsage;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Definition\ObjectClassType;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
@@ -874,20 +876,25 @@ final class InMemoryStorageTest extends TestCase
                 '1.500.10',
                 ['teamMember', 'teamMemberAlias'],
                 equalityOid: 'distinguishedNameMatch',
+                syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                 extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
             ),
             new AttributeType(
                 '1.500.11',
                 ['memberOfPrimary'],
                 equalityOid: 'distinguishedNameMatch',
+                syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                 noUserModification: true,
+                usage: AttributeUsage::DsaOperation,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
             ),
             new AttributeType(
                 '1.500.12',
                 ['memberOfAlias'],
                 equalityOid: 'distinguishedNameMatch',
+                syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                 noUserModification: true,
+                usage: AttributeUsage::DsaOperation,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMemberAlias']],
             ),
         );
@@ -921,13 +928,16 @@ final class InMemoryStorageTest extends TestCase
                 '1.500.20',
                 ['teamMember', 'teamMemberAlias'],
                 equalityOid: 'distinguishedNameMatch',
+                syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                 extensions: [AttributeType::EXTENSION_LINKED => [AttributeType::EXTENSION_ENABLED_VALUE]],
             ),
             new AttributeType(
                 '1.500.21',
                 ['teamMemberOf'],
                 equalityOid: 'distinguishedNameMatch',
+                syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
                 noUserModification: true,
+                usage: AttributeUsage::DsaOperation,
                 extensions: [AttributeType::EXTENSION_LINKED_BY => ['teamMember']],
             ),
         );
@@ -970,7 +980,9 @@ final class InMemoryStorageTest extends TestCase
             '1.500.30',
             ['ownedBy'],
             equalityOid: 'distinguishedNameMatch',
+            syntaxOid: SyntaxOid::OID_DISTINGUISHED_NAME,
             noUserModification: true,
+            usage: AttributeUsage::DsaOperation,
             extensions: [AttributeType::EXTENSION_LINKED_BY => ['owner']],
         ));
         $subject->store(EntryFixture::withUuid(Entry::fromArray(

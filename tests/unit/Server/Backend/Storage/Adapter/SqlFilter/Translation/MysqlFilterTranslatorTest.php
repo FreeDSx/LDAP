@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Search\Filter\AndFilter;
 use FreeDSx\Ldap\Search\Filter\ApproximateFilter;
@@ -49,6 +51,8 @@ final class MysqlFilterTranslatorTest extends TestCase
 
     private ServerOptions $options;
 
+    private ResolvedSchema $schema;
+
     protected function setUp(): void
     {
         $this->options = TestServerOptions::validatedCore(SchemaValidationMode::Strict)->setDatabaseConfig(TestServerOptions::database(
@@ -58,7 +62,14 @@ final class MysqlFilterTranslatorTest extends TestCase
                 'root',
             )->setSubstringIndexMode(SubstringIndexMode::None),
         ));
-        $this->schemaContext = Container::forServer($this->options)->get(AttributeContextInterface::class);
+        $this->schema = new ResolvedSchema(
+            $this->options->getSchema(),
+            new DateTimeImmutable(),
+        );
+        $this->schemaContext = Container::forServer(
+            $this->options,
+            [ResolvedSchema::class => $this->schema],
+        )->get(AttributeContextInterface::class);
         $this->subject = $this->translator($this->attributeContext());
     }
 
@@ -1165,6 +1176,7 @@ final class MysqlFilterTranslatorTest extends TestCase
         return Container::forServer(
             $this->options,
             [
+                ResolvedSchema::class => $this->schema,
                 AttributeContextInterface::class => $context,
                 SubstringIndexInterface::class => $substringIndex,
             ],

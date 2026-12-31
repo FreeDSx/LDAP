@@ -703,7 +703,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $protocolFactory,
             self::makeReloadedProtocolFactoryProvider($buildGeneration),
             $container->get(FollowedConfigurationInterface::class),
-            new ReloadCoordinator($container->get(DirectorySettingsInterface::class)),
+            $container->get(ReloadCoordinator::class),
         );
     }
 

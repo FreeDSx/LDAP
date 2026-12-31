@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration;
 
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
-
 /**
  * For a server whose open connections keep the configuration they were accepted under.
  *
@@ -30,8 +28,6 @@ readonly class NoFollowedConfiguration implements FollowedConfigurationInterface
     {
         return 0;
     }
-
-    public function follow(ServerListenerOptionsInterface $options): void {}
 
     public function reread(): void {}
 }

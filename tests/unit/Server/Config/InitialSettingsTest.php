@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Config;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
 use FreeDSx\Ldap\Server\Config\Stored\EntryLimitSettings;
@@ -20,6 +22,7 @@ use FreeDSx\Ldap\Server\Config\Stored\PasswordSettings;
 use FreeDSx\Ldap\Server\Config\Stored\ReplicationSettings;
 use FreeDSx\Ldap\Server\Config\Stored\SearchLimitSettings;
 use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class InitialSettingsTest extends TestCase
@@ -113,6 +116,31 @@ final class InitialSettingsTest extends TestCase
             $groups,
             self::groupsOf($this->subject),
         );
+    }
+
+    #[DataProvider('refusedSchemaNameProvider')]
+    public function test_a_schema_is_refused_with(string $name): void
+    {
+        $this->subject->addSchema(
+            'acme',
+            SchemaResource::Core,
+        );
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->addSchema(
+            $name,
+            SchemaResource::Core,
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function refusedSchemaNameProvider(): iterable
+    {
+        yield 'no name' => [''];
+        yield 'the name of another in a different case' => ['ACME'];
     }
 
     /**

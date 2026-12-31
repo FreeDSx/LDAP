@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Operation\Response\SearchResultDone;
 use FreeDSx\Ldap\Operation\Response\SearchResultEntry;
@@ -21,7 +22,6 @@ use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\LdapMessageResponse;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerSubschemaHandler;
-use FreeDSx\Ldap\Schema\Definition\GeneralizedTime;
 use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Search\Filters;
@@ -54,7 +54,7 @@ final class ServerSubschemaHandlerTest extends TestCase
         $this->subject = new ServerSubschemaHandler(
             resolved: new ResolvedSchema(
                 $this->options->getSchema(),
-                $this->options->getSchemaConfig()->getChangedAt(),
+                new DateTimeImmutable('2026-10-12T10:00:00Z'),
             ),
             responder: $this->responder(),
         );
@@ -183,17 +183,17 @@ final class ServerSubschemaHandlerTest extends TestCase
 
     public function test_it_publishes_when_the_schema_took_its_shape_as_both_timestamps(): void
     {
-        $changedAt = GeneralizedTime::format($this->options->getSchemaConfig()->getChangedAt());
-
         $entry = $this->handleAndCaptureEntry('+');
 
         self::assertSame(
-            [$changedAt],
-            $entry->get('createTimestamp')?->getValues(),
-        );
-        self::assertSame(
-            [$changedAt],
-            $entry->get('modifyTimestamp')?->getValues(),
+            [
+                ['20261012100000Z'],
+                ['20261012100000Z'],
+            ],
+            [
+                $entry->get('createTimestamp')?->getValues(),
+                $entry->get('modifyTimestamp')?->getValues(),
+            ],
         );
     }
 

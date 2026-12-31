@@ -132,7 +132,7 @@ class RunnerConfiguration
             return false;
         }
 
-        $this->followed->follow($options);
+        $this->reread();
         $this->events->record(
             ServerEvent::ClientReloadFollowed,
             $context,

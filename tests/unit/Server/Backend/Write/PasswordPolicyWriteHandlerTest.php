@@ -21,8 +21,6 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
-use FreeDSx\Ldap\Schema\Definition\AttributeType;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\PasswordStorageService;
@@ -55,7 +53,6 @@ use FreeDSx\Ldap\Server\Token\BindToken;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Socket\Socket;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
@@ -300,11 +297,6 @@ final class PasswordPolicyWriteHandlerTest extends TestCase
     {
         $options = TestServerOptions::cheaplyHashed();
         $options->getInitialSettings()->setPasswords(new PasswordSettings(maxPasswordValues: 2));
-        $options->getSchemaConfig()->addSource(FixedSchemaSource::withAttributeTypes(new AttributeType(
-            oid: AttributeTypeOid::OID_USER_PASSWORD,
-            names: [AttributeTypeOid::NAME_USER_PASSWORD],
-            extensions: [AttributeType::EXTENSION_MAX_VALUES => ['2']],
-        )));
         $handler = $this->handler(
             new PasswordPolicy(
                 quality: new PasswordQualityRules(inHistory: 5),

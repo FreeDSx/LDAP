@@ -70,6 +70,10 @@ final class EventContext
 
     public const SETTINGS = 'settings';
 
+    public const DEFINITIONS = 'definitions';
+
+    public const BROKEN_DEFINITIONS = 'broken_definitions';
+
     public const MATCH = 'match';
 
     public const CONTROL_OIDS = 'control_oids';

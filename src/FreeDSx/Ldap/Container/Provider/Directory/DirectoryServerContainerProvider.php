@@ -20,6 +20,7 @@ use FreeDSx\Ldap\Container\Provider\ContainerProviderInterface;
 use FreeDSx\Ldap\Protocol\Factory\ServerProtocolHandlerFactory;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequestSize;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\Backend\Auth\PasswordStorage\CredentialHashFloor;
@@ -42,6 +43,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\ReplacedSchemaAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\SqliteHeapLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableConfidentialityAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\UnsatisfiableReplicationConfidentialityAdvisory;
@@ -187,6 +189,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $options->getReplicationConfig()->isProvider() && $settings->replication->isRequireConfidentiality(),
                 $protection,
             ),
+            new ReplacedSchemaAdvisory($container->get(ResolvedSchema::class)),
         ];
     }
 

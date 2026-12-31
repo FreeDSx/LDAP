@@ -59,6 +59,10 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Policy\SharedPolicyGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaKind;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSectionInterface;
@@ -70,6 +74,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryKindInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\ManagerEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SchemasEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SectionSeededEntry;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
@@ -81,6 +86,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ReplicaDirectorySetting
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredReplicationSettings;
+use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparation;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\CompleteSharedConfigRequirement;
@@ -200,8 +206,13 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                 $c->get(ConfigSections::class),
                 $c->get(StoredAccessRules::class),
                 $c->get(StoredLimitRules::class),
+                $c->get(ServedSchemas::class),
             ),
             DirectorySettingsInterface::class => $this->makeDirectorySettings(...),
+            ReloadCoordinator::class => static fn(Container $c): ReloadCoordinator => new ReloadCoordinator(
+                $c->get(DirectorySettingsInterface::class),
+                $c->get(AttributeTypeSpelling::class),
+            ),
             // A container built to serve is given the stored settings instead.
             ServedSettings::class => static fn(Container $c): ServedSettings => ServedSettings::ofOptions(
                 $c->get(ServerOptions::class),
@@ -238,6 +249,7 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
 
         if (!$isConsumer) {
             $shared[] = new SaslEntry();
+            $shared[] = new SchemasEntry();
         }
 
         return new SeededEntries([
@@ -263,6 +275,7 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
             $container->get(SharedSyncState::class),
             $container->get(StoredAccessRules::class),
             $container->get(StoredLimitRules::class),
+            $container->get(ServedSchemas::class),
         );
     }
 
@@ -312,6 +325,17 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
             new EventLogger(
                 $options->getLogger(),
                 $options->getEventLogPolicy(),
+            ),
+        );
+    }
+
+    private function makeSchemaInitializer(Container $container): InitialEntryInitializer
+    {
+        return $this->makeInitialEntryInitializer(
+            $container,
+            new SchemaKind(
+                $container->get(StoredSchemas::class),
+                $container->get(InitialSchemas::class),
             ),
         );
     }
@@ -420,10 +444,11 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                     ? []
                     : [$container->get(DefaultPolicyInitializer::class)]),
                 $container->get(SeededEntryInitializer::class),
-                // A replica only ever gets its rules from the provider.
+                // A replica only ever gets its schemas and rules from the provider.
                 ...($options->getReplicationConfig()->isConsumer()
                     ? []
                     : [
+                        $this->makeSchemaInitializer($container),
                         $this->makeAccessRuleInitializer($container),
                         $this->makeLimitRuleInitializer($container),
                     ]),

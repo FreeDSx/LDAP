@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\MatchingRuleComparatorInterface;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\UndefinedCause;
@@ -2559,7 +2560,8 @@ final class FilterEvaluatorTest extends TestCase
 
         return $this->fromContainer(
             FilterEvaluatorInterface::class,
-            options: RuleUnderTestSchema::options($comparator),
+            [ResolvedSchema::class => RuleUnderTestSchema::resolved($comparator)],
+            TestServerOptions::unvalidatedCore(),
         );
     }
 

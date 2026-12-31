@@ -13,19 +13,13 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Config;
 
-use DateTimeImmutable;
 use FreeDSx\Ldap\Exception\SchemaParseException;
 use FreeDSx\Ldap\Schema\Schema;
-use FreeDSx\Ldap\Schema\SchemaLoadMode;
 use FreeDSx\Ldap\Schema\SchemaResource;
-use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
-use FreeDSx\Ldap\Schema\Validation\SchemaReferenceValidator;
-use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
-use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 
 /**
- * The schema the server enforces and publishes, and where it is published.
+ * The schemas the server ships and how strictly it enforces the schema it serves.
  *
  * @api
  *
@@ -33,13 +27,7 @@ use FreeDSx\Ldap\Server\System\Clock\SystemClock;
  */
 final class SchemaConfig
 {
-    /**
-     * Sources merge in order, so a later one overrides an earlier one on OID or name collision. Vendor extensions
-     * an overriding definition omits are carried forward, so protections such as X-CONFIDENTIAL survive.
-     *
-     * @var list<SchemaSourceInterface>
-     */
-    private array $sources = [
+    private const SHIPPED = [
         SchemaResource::Core,
         SchemaResource::Nis,
         SchemaResource::PasswordPolicy,
@@ -48,37 +36,7 @@ final class SchemaConfig
 
     private SchemaValidationMode $validationMode = SchemaValidationMode::Strict;
 
-    private SchemaLoadMode $loadMode = SchemaLoadMode::Strict;
-
     private ?Schema $resolved = null;
-
-    private DateTimeImmutable $changedAt;
-
-    public function __construct(private readonly ClockInterface $clock = new SystemClock())
-    {
-        $this->changedAt = $this->clock->now();
-    }
-
-    /**
-     * @return list<SchemaSourceInterface>
-     */
-    public function getSources(): array
-    {
-        return $this->sources;
-    }
-
-    /**
-     * Appends to the shipped sources.
-     */
-    public function addSource(SchemaSourceInterface ...$sources): self
-    {
-        foreach ($sources as $source) {
-            $this->sources[] = $source;
-        }
-        $this->schemaChanged();
-
-        return $this;
-    }
 
     /**
      * How strictly entries are validated against the schema on add and modify.
@@ -96,65 +54,25 @@ final class SchemaConfig
     }
 
     /**
-     * Whether a definition referencing something no source provides fails the load.
-     */
-    public function getLoadMode(): SchemaLoadMode
-    {
-        return $this->loadMode;
-    }
-
-    public function setLoadMode(SchemaLoadMode $mode): self
-    {
-        $this->loadMode = $mode;
-        $this->schemaChanged();
-
-        return $this;
-    }
-
-    /**
-     * Merges every source into the schema the server runs on, reading each source once.
+     * The shipped schemas as one, read once.
      *
      * @throws SchemaParseException
      */
     public function resolve(): Schema
     {
-        return $this->resolved ??= $this->mergeSources();
-    }
-
-    /**
-     * When the schema took its current shape, which the subschema entry publishes for clients caching it.
-     */
-    public function getChangedAt(): DateTimeImmutable
-    {
-        return $this->changedAt;
-    }
-
-    /**
-     * Drops the merged schema so the next read rebuilds it, and records when its shape changed.
-     */
-    private function schemaChanged(): void
-    {
-        $this->resolved = null;
-        $this->changedAt = $this->clock->now();
+        return $this->resolved ??= self::mergeShipped();
     }
 
     /**
      * @throws SchemaParseException
      */
-    private function mergeSources(): Schema
+    private static function mergeShipped(): Schema
     {
         $schema = new Schema();
 
-        foreach ($this->sources as $source) {
+        foreach (self::SHIPPED as $source) {
             $schema = $schema->merge($source->load());
         }
-
-        // References are checked here rather than per source, since a source may reference another source. The
-        // merged schema stands alone, so there is nothing further to resolve against.
-        (new SchemaReferenceValidator(new Schema()))->validate(
-            $schema,
-            $this->loadMode,
-        );
 
         return $schema;
     }

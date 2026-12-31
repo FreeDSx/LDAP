@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\ServerOptions;
 
 /**
@@ -31,6 +32,13 @@ interface DirectorySettingsInterface
      * @throws InvalidArgumentException when a stored setting holds a value its section does not accept
      */
     public function servedOver(ServerOptions $options): ServedSettings;
+
+    /**
+     * The schema to serve, holding every definition the directory stores.
+     *
+     * @throws InvalidArgumentException when the server cannot use a stored definition
+     */
+    public function servedSchema(): ResolvedSchema;
 
     /**
      * Whether the directory owns any settings a reload can read without a config reloader.

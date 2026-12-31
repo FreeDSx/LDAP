@@ -155,12 +155,15 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `ldap.network.cleartext_binds`      | warning | At startup and on each reload, credential binds are accepted in the clear |
 | `server.config.refuses_credentials` | warning | At startup, and on each reload except for `hash_below_floor`, the configuration causes credentials to be refused, with the cause in `reason` |
 | `server.config.overridden`          | info    | At startup, the [initial settings](Configuration.md#initial-settings) give a value other than the default that the directory does not serve; the entry is in `dn` and the settings in `settings` |
+| `server.config.schema_replaced`     | warning | At startup and on each reload, an [added schema](Schema.md#adding-a-schema) is used in place of definitions the server ships |
 | `server.concurrency_limited`        | warning | At startup, the configuration limits how many clients the server can serve at once, with the cause in `reason` |
 
 | Event                               | Key                                                         | Notes                                                     |
 |-------------------------------------|-------------------------------------------------------------|-----------------------------------------------------------|
 | `server.config.refuses_credentials` | `reason`                                                    | `confidentiality_unsatisfiable` or `replication_confidentiality_unsatisfiable` when binds or replication require TLS that no listener offers, or `hash_below_floor` when the password scheme hashes below the manager and node minimum. |
 | `server.config.overridden`          | `dn`, `settings`                                            | The stored entry whose values are served instead, and the attributes that differ, never their values. |
+| `server.config.schema_replaced`     | `definitions`                                               | The names of the shipped definitions that are not used.   |
+| `server.config.schema_replaced`     | `broken_definitions`                                        | The names of the other shipped definitions that refer to one that is missing as a result. |
 | `server.concurrency_limited`        | `reason`                                                    | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits). |
 | `server.concurrency_limited`        | `requested_workers`                                         | The worker count that was configured.                     |
 | `server.concurrency_limited`        | `open_file_limit`, `descriptors_per_client`                 | The open-file limit, and the open files each client holds. |

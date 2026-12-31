@@ -24,7 +24,6 @@ use FreeDSx\Ldap\Server\AccessControl\Policy\ReloadableAccessControl;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\DirectReads;
-use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
@@ -37,7 +36,6 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\SharedConfigAdoption;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Token\BindToken;
-use FreeDSx\Ldap\ServerListenerOptionsInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
@@ -91,7 +89,7 @@ final class AccessControlReloaderTest extends TestCase
     {
         $this->serving(
             $this->allowing('reloadedAlias=user,dc=foo,dc=bar'),
-            $this->reloadedSchema()->getSchema(),
+            $this->reloadedSchema(),
         )->adopt();
 
         self::assertTrue($this->allowsTheOperation('reloadedName=user,dc=foo,dc=bar'));
@@ -112,14 +110,6 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_followed_options_decide_with_the_administrators_stored_now(): void
-    {
-        $this->store(new AccessSettings([self::USER]));
-        $this->subject->follow($this->options);
-
-        self::assertTrue($this->allowsTheOperation());
-    }
-
     public function test_a_reread_decides_with_the_administrators_stored_now(): void
     {
         $this->serving(new AccessSettings([self::USER]))->adopt();
@@ -138,12 +128,13 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    public function test_a_reread_uses_the_schema_followed_and_not_one_the_options_were_given_since(): void
+    public function test_a_reread_keeps_the_schema_adopted_since_the_start(): void
     {
-        $options = $this->reloadedSchema();
-        $this->subject->follow($options);
+        $this->serving(
+            new AccessSettings(),
+            $this->reloadedSchema(),
+        )->adopt();
         $this->store(new AccessSettings(['reloadedAlias=user,dc=foo,dc=bar']));
-        $options->setSchemaConfig(new SchemaConfig());
 
         $this->subject->reread();
 
@@ -180,18 +171,6 @@ final class AccessControlReloaderTest extends TestCase
         )->adopt();
 
         self::assertTrue($this->allowsTheOperation());
-    }
-
-    public function test_the_options_of_another_server_type_change_no_policy(): void
-    {
-        $generation = $this->accessControl->generation();
-
-        $this->subject->follow($this->createStub(ServerListenerOptionsInterface::class));
-
-        self::assertSame(
-            $generation,
-            $this->accessControl->generation(),
-        );
     }
 
     private function serving(
@@ -232,13 +211,9 @@ final class AccessControlReloaderTest extends TestCase
         );
     }
 
-    private function reloadedSchema(): ServerOptions
+    private function reloadedSchema(): Schema
     {
-        $options = clone $this->options;
-        $options->getSchemaConfig()
-            ->addSource(new LdifSchemaSource(self::RELOADED_SCHEMA));
-
-        return $options;
+        return $this->options->getSchema()->merge((new LdifSchemaSource(self::RELOADED_SCHEMA))->load());
     }
 
     private function store(AccessSettings $settings): void

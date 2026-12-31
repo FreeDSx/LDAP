@@ -15,7 +15,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
 
 /**
- * How strictly writes are held to the schema, what it is merged from and how much an attribute or entry may hold.
+ * How strictly writes are held to the schema, what is added to it and how much an attribute or entry may hold.
  */
 final class SchemaOptionGroup implements ServerOptionGroupInterface
 {
@@ -36,7 +36,7 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
                 'schema-ldif',
                 null,
                 InputOption::VALUE_REQUIRED,
-                'Path to a subschema LDIF file whose definitions are merged into the schema',
+                'Path to a subschema LDIF file stored as a schema set on the first start',
                 '',
             )
             ->addOption(
@@ -80,7 +80,7 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
                 'max-entry-bytes',
             ),
         ));
-        $schema = $options->getSchemaConfig()->setValidationMode($this->validationMode($input));
+        $options->getSchemaConfig()->setValidationMode($this->validationMode($input));
 
         $this->assertReadableWhenGiven(
             $input,
@@ -94,7 +94,10 @@ final class SchemaOptionGroup implements ServerOptionGroupInterface
             return;
         }
 
-        $schema->addSource(new LdifSchemaSource($schemaLdif));
+        $options->getInitialSettings()->addSchema(
+            'test',
+            new LdifSchemaSource($schemaLdif),
+        );
     }
 
     private function validationMode(InputInterface $input): SchemaValidationMode
