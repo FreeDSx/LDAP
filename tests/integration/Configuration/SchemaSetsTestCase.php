@@ -15,15 +15,19 @@ namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\UnsolicitedNotificationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\Request\RequestInterface;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Operations;
+use FreeDSx\Ldap\Protocol\Queue\ClientQueue;
 use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
+use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
 
 use function array_values;
 
@@ -33,6 +37,7 @@ use function array_values;
 abstract class SchemaSetsTestCase extends ServerTestCase
 {
     use ManagedServerTrait;
+    use RawClientQueueTrait;
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
@@ -48,21 +53,72 @@ abstract class SchemaSetsTestCase extends ServerTestCase
 
     public function test_an_added_set_is_used_by_new_connections_and_read_back_by_name(): void
     {
-        $alreadyOpen = $this->openConnection(self::ADMIN_DN);
         $this->addColors();
 
         self::assertSame(
             [
-                'already open' => ResultCode::UNDEFINED_ATTRIBUTE_TYPE,
                 'new' => ResultCode::SUCCESS,
                 'found' => [self::WIDGET_DN],
                 'definitions' => [SchemaSetFixture::COLOR],
             ],
             [
-                'already open' => self::resultOf(static fn() => $alreadyOpen->create(self::widget())),
                 'new' => $this->addResultOf(self::widget()),
                 'found' => $this->namesWithColor('BLUE'),
                 'definitions' => $this->storedDefinitions(),
+            ],
+        );
+    }
+
+    public function test_an_added_set_ends_the_open_connections_and_a_changed_description_does_not(): void
+    {
+        $beforeAdd = $this->boundRawQueue();
+        $this->addColors();
+        $endedWith = self::endOf($beforeAdd);
+
+        $beforeDescription = $this->openConnection(self::ADMIN_DN);
+        $this->changeSetting(
+            SchemaSetFixture::dn('acme'),
+            'description',
+            'Colors',
+        );
+
+        self::assertSame(
+            [
+                ResultCode::UNAVAILABLE,
+                'dn:' . self::ADMIN_DN,
+            ],
+            [
+                $endedWith,
+                $beforeDescription->whoami(),
+            ],
+        );
+    }
+
+    public function test_an_added_set_is_used_even_while_the_config_reloader_fails(): void
+    {
+        $flagFile = FlagFile::create('invalid');
+
+        try {
+            $this->startServer(
+                '--log',
+                '--reload-flag-file=' . $flagFile->path,
+            );
+            $alreadyOpen = $this->boundRawQueue();
+            $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry('acme')));
+            $endedWith = self::endOf($alreadyOpen);
+            $addResult = $this->addResultOf(self::widget());
+        } finally {
+            $flagFile->remove();
+        }
+
+        self::assertSame(
+            [
+                ResultCode::UNAVAILABLE,
+                ResultCode::SUCCESS,
+            ],
+            [
+                $endedWith,
+                $addResult,
             ],
         );
     }
@@ -205,13 +261,7 @@ abstract class SchemaSetsTestCase extends ServerTestCase
         );
     }
 
-    private function addColors(): void
-    {
-        $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry('acme')));
-        $this->waitForReload();
-    }
-
-    private function addResultOf(Entry $entry): int
+    protected function addResultOf(Entry $entry): int
     {
         $admin = $this->openConnection(self::ADMIN_DN);
 
@@ -219,6 +269,29 @@ abstract class SchemaSetsTestCase extends ServerTestCase
             return self::resultOf(static fn() => $admin->create($entry));
         } finally {
             $admin->unbind();
+        }
+    }
+
+    private function addColors(): void
+    {
+        $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry('acme')));
+        $this->waitForReload();
+    }
+
+    /**
+     * Waits for the server to end the session and returns the result code it gives.
+     */
+    private static function endOf(ClientQueue $session): int
+    {
+        try {
+            $session->getMessage();
+            self::fail('The server answered a request it was not sent.');
+        } catch (UnsolicitedNotificationException $e) {
+            self::assertTrue($e->isNoticeOfDisconnection());
+
+            return $e->getCode();
+        } finally {
+            $session->close();
         }
     }
 

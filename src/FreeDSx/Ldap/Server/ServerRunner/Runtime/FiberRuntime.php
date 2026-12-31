@@ -33,8 +33,6 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
-use function posix_getpid;
-
 /**
  * Suits a process with a fiber per client that lets the others run while it waits.
  *
@@ -81,7 +79,7 @@ class FiberRuntime implements RuntimeInterface
     public function reloadRequester(): ReloadRequesterInterface
     {
         return $this->workers > 1
-            ? $this->ownerReloads ??= new OwnerReloadRequester(posix_getpid())
+            ? $this->ownerReloads ??= new OwnerReloadRequester()
             : $this->reloadRequester;
     }
 

@@ -35,6 +35,7 @@ use const SIGHUP;
 use const SIGINT;
 use const SIGQUIT;
 use const SIGTERM;
+use const SIGURG;
 use const SIGUSR1;
 use const SIGUSR2;
 
@@ -57,6 +58,7 @@ class ChildForker
         SIGHUP,
         SIGUSR1,
         SIGUSR2,
+        SIGURG,
     ];
 
     public function __construct(private readonly ProcessTitle $title = new ProcessTitle()) {}

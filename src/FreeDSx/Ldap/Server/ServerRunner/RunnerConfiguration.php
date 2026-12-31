@@ -22,6 +22,8 @@ use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
+use function time;
+
 /**
  * The configuration a runner process serves under.
  *
@@ -31,9 +33,16 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 class RunnerConfiguration
 {
+    /**
+     * How long a failed reload holds back the ones clients cause.
+     */
+    private const CLIENT_RELOAD_SECONDS = 10;
+
     private EventLogger $events;
 
     private bool $isFollowed = false;
+
+    private ?int $failedAt = null;
 
     /**
      * @param Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface $protocolFactoryProvider
@@ -75,6 +84,15 @@ class RunnerConfiguration
     }
 
     /**
+     * Clients can cause a reload at will, and one that just failed would most likely fail again.
+     */
+    public function canReloadForClient(): bool
+    {
+        return $this->failedAt === null
+            || time() - $this->failedAt >= self::CLIENT_RELOAD_SECONDS;
+    }
+
+    /**
      * Whether the last reload left the connections of other processes something to follow.
      */
     public function isFollowed(): bool
@@ -83,7 +101,7 @@ class RunnerConfiguration
     }
 
     /**
-     * Replaces what connections are served under; a failure keeps it, though what the directory stores still applies.
+     * Replaces what connections are served under; a failure keeps the options but applies what the directory stores.
      *
      * @param array<string, mixed> $context
      * @return bool whether a new configuration was adopted
@@ -98,12 +116,15 @@ class RunnerConfiguration
         );
 
         if ($result === null) {
+            $this->adoptStoredSchema($context);
             $this->reread();
             $this->isFollowed = $this->followed->revision() !== $revision;
+            $this->failedAt = time();
 
             return false;
         }
 
+        $this->failedAt = null;
         $this->options = $result->options;
         $this->protocolFactory = $result->protocolFactory;
         $this->events = self::eventLoggerFor($this->options);
@@ -147,6 +168,29 @@ class RunnerConfiguration
     public function reread(): void
     {
         $this->followed->reread();
+    }
+
+    /**
+     * Uses a changed schema with the options already running, for a reloader that failed.
+     *
+     * @param array<string, mixed> $context
+     */
+    private function adoptStoredSchema(array $context): void
+    {
+        // Without a reloader the same options would fail again.
+        if (!$this->coordinator->hasReloader($this->options)) {
+            return;
+        }
+        if ($this->followed->isStoredSchema($this->protocolFactory->schemaFingerprint())) {
+            return;
+        }
+
+        $this->protocolFactory = $this->coordinator->rebuild(
+            $this->options,
+            $this->protocolFactoryProvider,
+            $context,
+            $this->events,
+        ) ?? $this->protocolFactory;
     }
 
     private static function eventLoggerFor(ServerListenerOptionsInterface $options): EventLogger

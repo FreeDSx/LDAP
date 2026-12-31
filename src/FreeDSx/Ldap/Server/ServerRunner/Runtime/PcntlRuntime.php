@@ -26,8 +26,6 @@ use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\StoppableSleeperInterface;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
-use function posix_getpid;
-
 /**
  * Suits a process per client that may block while it waits.
  *
@@ -59,7 +57,7 @@ class PcntlRuntime implements RuntimeInterface
      */
     public function reloadRequester(): ReloadRequesterInterface
     {
-        return $this->reloadRequester ??= new OwnerReloadRequester(posix_getpid());
+        return $this->reloadRequester ??= new OwnerReloadRequester();
     }
 
     public function metricsStore(): MetricsStoreInterface

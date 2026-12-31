@@ -114,7 +114,10 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
 
     private function makeServerProtocolFactory(Container $container): ServerProtocolFactory
     {
-        return new ServerProtocolFactory($container);
+        return new ServerProtocolFactory(
+            $container,
+            $container->get(ResolvedSchema::class)->fingerprint,
+        );
     }
 
     private function makeServerProtocolHandlerFactory(Container $container): ServerProtocolHandlerFactory

@@ -28,11 +28,13 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionSweeper;
 use FreeDSx\Ldap\Server\Backend\Storage\Link\ServerOwnedLinkTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaTransaction;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
@@ -342,7 +344,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
             $container->get(ListEntryInterface::class),
             $container->get(WriteEntryInterface::class),
             $container->get(ReadEntryInterface::class),
-            $container->get(TransactionalWriteInterface::class),
+            $container->get(CurrentSchemaTransaction::class),
             new ReplicaMoves(
                 $container->get(ReadEntryInterface::class),
                 $container->get(ListEntryInterface::class),
@@ -403,6 +405,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
                         $container->get(ReadEntryInterface::class),
                         $container->get(TransactionalWriteInterface::class),
                         $container->get(DeferredLinksInterface::class),
+                        $container->get(SchemaFingerprintRecorder::class),
                     ),
                     $container->get(ConfigSections::class),
                     $reloads,

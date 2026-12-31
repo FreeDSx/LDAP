@@ -62,6 +62,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaAssembly;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintInitializer;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemaGuard;
@@ -167,7 +169,6 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                 $c->get(StoredSchemas::class),
                 $c->get(SchemaAssembly::class),
                 $c->get(SchemaAdoptionInterface::class),
-                $c->get(RowLockableInterface::class),
             ),
             ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
                 => new ServerOwnedEntryRules(
@@ -295,7 +296,6 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
     private function makeConfigEntryWriter(Container $container): ConfigEntryWriter
     {
         $writes = $container->get(WriteEntryInterface::class);
-        $transaction = $container->get(TransactionalWriteInterface::class);
         $locks = $container->get(RowLockableInterface::class);
 
         // Startup has no concurrent writes to serialise, so skip the serializer, which a worker's coroutine drives.
@@ -304,14 +304,21 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                 ? $container->get(EntryWriter::class)
                 : $writes,
             $container->get(ReadEntryInterface::class),
-            $transaction instanceof SerializedEntryWriter
-                ? $container->get(PdoConnection::class)
-                : $transaction,
+            $this->startupTransaction($container),
             $locks instanceof SerializedEntryWriter
                 ? $container->get(EntryWriter::class)
                 : $locks,
             $container->get(ChangeRecorderInterface::class),
         );
+    }
+
+    private function startupTransaction(Container $container): TransactionalWriteInterface
+    {
+        $transaction = $container->get(TransactionalWriteInterface::class);
+
+        return $transaction instanceof SerializedEntryWriter
+            ? $container->get(PdoConnection::class)
+            : $transaction;
     }
 
     private function makeConfigContextInitializer(Container $container): ConfigContextInitializer
@@ -339,14 +346,29 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
         );
     }
 
-    private function makeSchemaInitializer(Container $container): InitialEntryInitializer
+    /**
+     * A replica only ever gets its schemas from the provider.
+     */
+    private function makeSchemaInitializer(Container $container): SchemaFingerprintInitializer
     {
-        return $this->makeInitialEntryInitializer(
-            $container,
-            new SchemaKind(
-                $container->get(StoredSchemas::class),
-                $container->get(InitialSchemas::class),
-            ),
+        $stored = $container->get(StoredSchemas::class);
+        $options = $container->get(ServerOptions::class);
+        $storesNone = $options->getReplicationConfig()->isConsumer()
+            || $options->getInitialSettings()->getSchemas() === [];
+
+        return new SchemaFingerprintInitializer(
+            $container->get(SchemaFingerprintRecorder::class),
+            $stored,
+            $this->startupTransaction($container),
+            $storesNone
+                ? null
+                : $this->makeInitialEntryInitializer(
+                    $container,
+                    new SchemaKind(
+                        $stored,
+                        $container->get(InitialSchemas::class),
+                    ),
+                ),
         );
     }
 
@@ -454,11 +476,11 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                     ? []
                     : [$container->get(DefaultPolicyInitializer::class)]),
                 $container->get(SeededEntryInitializer::class),
-                // A replica only ever gets its schemas and rules from the provider.
+                $this->makeSchemaInitializer($container),
+                // A replica only ever gets its rules from the provider.
                 ...($options->getReplicationConfig()->isConsumer()
                     ? []
                     : [
-                        $this->makeSchemaInitializer($container),
                         $this->makeAccessRuleInitializer($container),
                         $this->makeLimitRuleInitializer($container),
                     ]),

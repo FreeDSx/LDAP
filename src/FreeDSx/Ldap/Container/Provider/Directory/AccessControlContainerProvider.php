@@ -38,9 +38,11 @@ use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\BindNameResolverInterface;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\DnBindNameResolver;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
+use FreeDSx\Ldap\Server\Configuration\Directory\FollowedDirectoryConfiguration;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\StoredAccessSettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
@@ -64,12 +66,15 @@ final class AccessControlContainerProvider implements ContainerProviderInterface
             AccessPolicyFactory::class => static fn(): AccessPolicyFactory => new AccessPolicyFactory(),
             ReloadableAccessControl::class => $this->makeReloadableAccessControl(...),
             FollowedConfigurationInterface::class => static fn(Container $c): FollowedConfigurationInterface
-                => new AccessControlReloader(
-                    $c->get(ReloadableAccessControl::class),
-                    $c->get(AccessPolicyFactory::class),
-                    $c->get(StoredAccessSettings::class),
-                    $c->get(Schema::class),
-                    $c->get(ServedSettings::class),
+                => new FollowedDirectoryConfiguration(
+                    new AccessControlReloader(
+                        $c->get(ReloadableAccessControl::class),
+                        $c->get(AccessPolicyFactory::class),
+                        $c->get(StoredAccessSettings::class),
+                        $c->get(Schema::class),
+                        $c->get(ServedSettings::class),
+                    ),
+                    $c->get(SchemaFingerprintStoreInterface::class),
                 ),
             AccessControlInterface::class => $this->makeAccessControl(...),
             ProxyGrant::class => static fn(Container $c): ProxyGrant => new ProxyGrant(

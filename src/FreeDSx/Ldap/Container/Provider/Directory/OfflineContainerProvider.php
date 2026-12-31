@@ -23,7 +23,6 @@ use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Directory\SubtreeEnumerator;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
@@ -36,6 +35,7 @@ use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayWriteHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\WriteRequestReplayer;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaTransaction;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntries;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
@@ -95,7 +95,7 @@ final class OfflineContainerProvider implements ContainerProviderInterface
 
         return new LdapImporter(
             $container->get(ReadEntryInterface::class),
-            $container->get(TransactionalWriteInterface::class),
+            $container->get(CurrentSchemaTransaction::class),
             new WriteRequestRouter(
                 $container->get(WriteOperationDispatcher::class),
                 $container->get(WriteCommandFactory::class),

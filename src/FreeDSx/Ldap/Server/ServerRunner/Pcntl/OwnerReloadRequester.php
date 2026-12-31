@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Pcntl;
 
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 
+use function posix_getpid;
 use function posix_getppid;
 use function posix_kill;
 
@@ -29,7 +30,17 @@ use const SIGHUP;
  */
 readonly class OwnerReloadRequester implements ReloadRequesterInterface
 {
-    public function __construct(private int $ownerPid) {}
+    private int $ownerPid;
+
+    /**
+     * @param ?int $ownerPid The process this is made in when null.
+     */
+    public function __construct(
+        ?int $ownerPid = null,
+        private int $signal = SIGHUP,
+    ) {
+        $this->ownerPid = $ownerPid ?? posix_getpid();
+    }
 
     public function request(): void
     {
@@ -40,7 +51,7 @@ readonly class OwnerReloadRequester implements ReloadRequesterInterface
 
         posix_kill(
             $this->ownerPid,
-            SIGHUP,
+            $this->signal,
         );
     }
 }

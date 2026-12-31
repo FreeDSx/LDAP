@@ -13,10 +13,15 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
+use Closure;
 use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\BindException;
+use FreeDSx\Ldap\Exception\ConnectionException;
+use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operations;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 
 /**
  * Group member values on the replica following the entries they name through renames and recreation.
@@ -65,6 +70,64 @@ trait ReplicaLinkedValueTestsTrait
         self::assertSame(
             [$renamed],
             array_values($this->tryReadFromReplica($group, ['member'])?->get('member')?->getValues() ?? []),
+        );
+    }
+
+    public function test_a_link_of_a_schema_added_while_the_replica_runs_follows_a_rename(): void
+    {
+        $owner = 'cn=owner,ou=people,dc=foo,dc=bar';
+        $renamed = 'cn=renamedowner,ou=people,dc=foo,dc=bar';
+        $widget = 'cn=ownedwidget,ou=people,dc=foo,dc=bar';
+        $this->asProviderManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry(
+            'links',
+            [SchemaSetFixture::LINKED],
+        )));
+        self::assertTrue($this->succeedsOnceSchemaIsUsed(
+            fn() => self::assertNotNull($this->waitForReplicaConfig(SchemaSetFixture::dn('links'))),
+        ));
+        self::assertTrue($this->succeedsOnceSchemaIsUsed(
+            fn() => $this->writeToProvider(static function (LdapClient $provider) use ($owner): void {
+                $provider->create(Entry::fromArray(
+                    $owner,
+                    [
+                        'objectClass' => 'inetOrgPerson',
+                        'cn' => 'owner',
+                        'sn' => 'Owner',
+                    ],
+                ));
+            }),
+        ));
+
+        $this->writeToProvider(static function (LdapClient $provider) use ($owner, $widget): void {
+            $provider->create(Entry::fromArray(
+                $widget,
+                [
+                    'objectClass' => [
+                        'device',
+                        'extensibleObject',
+                    ],
+                    'cn' => 'ownedwidget',
+                    'acmeOwner' => $owner,
+                ],
+            ));
+        });
+        self::assertNotNull($this->waitForReplica($widget));
+
+        $this->writeToProvider(static function (LdapClient $provider) use ($owner): void {
+            $provider->rename(
+                $owner,
+                'cn=renamedowner',
+            );
+        });
+        self::assertNotNull($this->waitForReplica($renamed));
+        $replicated = $this->tryReadFromReplica(
+            $widget,
+            ['acmeOwner'],
+        );
+
+        self::assertSame(
+            [$renamed],
+            array_values($replicated?->get('acmeOwner')?->getValues() ?? []),
         );
     }
 
@@ -283,6 +346,24 @@ trait ReplicaLinkedValueTestsTrait
                 [$member . "#'0101'B"],
             ),
         );
+    }
+
+    /**
+     * Repeats the work while a server closes its connections or refuses writes to use an added schema.
+     *
+     * @param Closure(): void $work
+     */
+    private function succeedsOnceSchemaIsUsed(Closure $work): bool
+    {
+        return $this->pollUntil(static function () use ($work): bool {
+            try {
+                $work();
+
+                return true;
+            } catch (BindException|ConnectionException|OperationException) {
+                return false;
+            }
+        });
     }
 
     /**

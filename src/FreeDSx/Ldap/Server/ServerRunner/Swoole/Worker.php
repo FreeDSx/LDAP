@@ -257,12 +257,15 @@ class Worker
      */
     private function followReload(array $context): void
     {
-        if ($this->configuration->catchUp($context)) {
+        $isAdopted = $this->configuration->catchUp($context);
+        // A failed reload may still have adopted a changed schema.
+        $this->acceptor?->useConfiguration($this->servedConfiguration());
+
+        if ($isAdopted) {
             $this->metricsRecorder->record(new ServerObservation(
                 ServerTransition::Reloaded,
                 time(),
             ));
-            $this->acceptor?->useConfiguration($this->servedConfiguration());
             $this->wake($this->servable);
         }
 

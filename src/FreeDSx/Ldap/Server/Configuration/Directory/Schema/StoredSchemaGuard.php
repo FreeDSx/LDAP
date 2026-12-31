@@ -19,9 +19,7 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadableEntryException;
 use FreeDSx\Ldap\Operation\ResultCode;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaAdoptionInterface;
-use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 
 /**
  * Keeps the stored schema sets ones the server can use together, inside a write's transaction.
@@ -36,20 +34,7 @@ readonly class StoredSchemaGuard
         private StoredSchemas $stored,
         private SchemaAssembly $assembly,
         private SchemaAdoptionInterface $storage,
-        private RowLockableInterface $locks,
     ) {}
-
-    /**
-     * Lets one set be added at a time, and must run before the add reads anything.
-     */
-    public function lockToAdd(Dn $dn): void
-    {
-        if (!SchemaEntry::isSchema($dn)) {
-            return;
-        }
-
-        $this->locks->lockForWrite([ConfigDn::Schemas->dn()->normalize()]);
-    }
 
     /**
      * @throws OperationException when the entry is a set the server could not use beside those it stores

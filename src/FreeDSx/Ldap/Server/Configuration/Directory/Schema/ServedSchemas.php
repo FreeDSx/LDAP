@@ -59,7 +59,7 @@ class ServedSchemas
         }
         $content = self::contentOf($sets);
 
-        if ($this->served !== null && $content === $this->servedContent) {
+        if ($this->served?->isStored === $isStored && $content === $this->servedContent) {
             return $this->served;
         }
         $served = new ResolvedSchema(
@@ -69,6 +69,8 @@ class ServedSchemas
             $this->clock->now(),
             $this->assembly->replacedBy($sets),
             $this->assembly->brokenBy($sets),
+            SchemaFingerprint::of($sets),
+            $isStored,
         );
         $this->servedContent = $content;
 
@@ -86,6 +88,7 @@ class ServedSchemas
             return $this->served ??= new ResolvedSchema(
                 $this->assembly->shipped,
                 $this->clock->now(),
+                fingerprint: SchemaFingerprint::of([]),
             );
         }
     }

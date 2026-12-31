@@ -104,9 +104,9 @@ class ServerRunner implements ServerRunnerInterface
         if ($this->isShuttingDown || $this->acceptor->isRetired()) {
             return;
         }
-        if ($this->configuration->reload()) {
-            $this->acceptor->useConfiguration($this->configuration->served());
-        }
+        $this->configuration->reload();
+        // A failed reload may still have adopted a changed schema.
+        $this->acceptor->useConfiguration($this->configuration->served());
         if ($this->configuration->isBehind()) {
             $this->retire();
         }

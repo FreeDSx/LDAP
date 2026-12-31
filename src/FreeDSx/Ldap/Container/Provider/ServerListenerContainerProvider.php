@@ -38,6 +38,7 @@ use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Server\Configuration\ThrottledReloadRequester;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ConnectionSpreadAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
@@ -123,6 +124,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\PcntlServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ServerSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\WindowsServerSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Pcntl\MetricsRelay;
+use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
@@ -154,6 +156,8 @@ use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 use function array_fill;
+
+use const SIGURG;
 
 /**
  * Registers the listener services shared by every server type: the socket, runner, reload, and metrics.
@@ -214,6 +218,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(ServerListenerOptionsInterface::class)->getNetworkConfig(),
             ),
             ReloadRequesterInterface::class => static fn(): ReloadRequesterInterface => new NoReloadRequester(),
+            ThrottledReloadRequester::class => static fn(Container $c): ThrottledReloadRequester
+                => new ThrottledReloadRequester(
+                    $c->get(ReloadRequesterInterface::class),
+                    $c->get(ClockInterface::class),
+                ),
             RequestBudget::class => static fn(Container $c): RequestBudget => new RequestBudget(
                 $c->get(SleeperInterface::class),
                 $c->get(SystemResources::class),
@@ -898,6 +907,13 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         if ($this->runnerMode($container) === RunnerMode::Fiber) {
             $instances[EventLoop::class] = $container->get(EventLoop::class);
             $instances[EventLoopTaskSpawner::class] = $container->get(EventLoopTaskSpawner::class);
+        }
+        // Each client has a process of its own, and only their owner can hold back the reloads they all ask for.
+        if ($this->runnerMode($container) === RunnerMode::Pcntl) {
+            $instances[ThrottledReloadRequester::class] = new ThrottledReloadRequester(
+                new OwnerReloadRequester(signal: SIGURG),
+                $container->get(ClockInterface::class),
+            );
         }
 
         return $container->get(CarriedServices::class)->with($instances);

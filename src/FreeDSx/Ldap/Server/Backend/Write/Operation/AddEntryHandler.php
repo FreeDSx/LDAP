@@ -49,6 +49,7 @@ readonly class AddEntryHandler
         WriteContext $context,
     ): void {
         $this->writes->add(
+            $command->entry->getDn(),
             $context,
             fn(): Entry => $this->prepared(
                 $command,
@@ -64,7 +65,6 @@ readonly class AddEntryHandler
         AddCommand $command,
         WriteContext $context,
     ): Entry {
-        $this->settings->lockToAdd($command->entry->getDn());
         // Answered ahead of the schema: a schema error is no answer for an entry the server could never hold.
         $this->placement->assertAddContext($command->entry->getDn());
         // Worked on a copy, so a retried attempt never sees what an earlier one merged or stamped.

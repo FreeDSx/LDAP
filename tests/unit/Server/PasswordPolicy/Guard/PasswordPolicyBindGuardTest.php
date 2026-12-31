@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\UnreadablePasswordPolicyException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutdatedSchemaException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageResourceExhaustedException;
@@ -737,6 +738,11 @@ final class PasswordPolicyBindGuardTest extends TestCase
             'resources exhausted' => [
                 new StorageResourceExhaustedException(new RuntimeException('out of memory')),
                 ResultCode::BUSY,
+                $rolledBack,
+            ],
+            'schema changed' => [
+                new OutdatedSchemaException(),
+                ResultCode::UNAVAILABLE,
                 $rolledBack,
             ],
             'connection lost' => [

@@ -36,4 +36,9 @@ interface FollowedConfigurationInterface
      * Has the connections of this process keep their schema and decide by what the directory stores now.
      */
     public function reread(): void;
+
+    /**
+     * Whether the directory stores the schema with the fingerprint, which counts as true when it cannot be read.
+     */
+    public function isStoredSchema(string $fingerprint): bool;
 }

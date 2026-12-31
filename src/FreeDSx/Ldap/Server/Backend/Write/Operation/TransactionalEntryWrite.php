@@ -18,7 +18,6 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteUpdateTargetInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
@@ -36,7 +35,6 @@ final readonly class TransactionalEntryWrite
 {
     public function __construct(
         private WriteEntryInterface $writes,
-        private TransactionalWriteInterface $transaction,
         private LockedEntryAccess $locked,
         private ReferenceGuard $references,
         private AddedLinkGuard $addedLinks,
@@ -51,28 +49,33 @@ final readonly class TransactionalEntryWrite
      * @throws OperationException
      */
     public function add(
+        Dn $dn,
         WriteContext $context,
         Closure $produce,
     ): Entry {
-        return $this->transaction->atomic(function () use ($produce, $context): Entry {
-            $entry = $produce();
+        return $this->locked->withNewEntry(
+            $dn,
+            $context,
+            function () use ($produce, $context): Entry {
+                $entry = $produce();
 
-            $this->addedLinks->assertAddable(
-                $entry,
-                $context,
-            );
-            $this->writes->insert($entry);
-            $this->resolved($entry, $context);
-            $context->controlEvaluator()?->captureResult($entry);
+                $this->addedLinks->assertAddable(
+                    $entry,
+                    $context,
+                );
+                $this->writes->insert($entry);
+                $this->resolved($entry, $context);
+                $context->controlEvaluator()?->captureResult($entry);
 
-            // Journaled within the same transaction, so a record can never outlive the write it describes.
-            $this->changeRecorder->recordAdd(
-                $entry,
-                $context,
-            );
+                // Journaled within the same transaction, so a record can never outlive the write it describes.
+                $this->changeRecorder->recordAdd(
+                    $entry,
+                    $context,
+                );
 
-            return $entry;
-        });
+                return $entry;
+            },
+        );
     }
 
     /**

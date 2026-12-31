@@ -183,17 +183,27 @@ class ConnectionAcceptor
         }
 
         $this->isRetired = true;
-        $this->stop(static function (ServerProtocolHandler $handler): void {
-            $handler->endAsUnavailable();
-        });
+        $this->stop(self::endAsUnavailable(...));
     }
 
     /**
-     * Adopts a reloaded configuration, which subsequent connections are accepted and handled under.
+     * Adopts a reloaded configuration for new connections and ends the open ones when its schema differs.
      */
     public function useConfiguration(ServedConfiguration $configuration): void
     {
+        $previous = $this->configuration;
         $this->configuration = $configuration;
+
+        if ($this->isShuttingDown || $configuration->hasSameSchema($previous)) {
+            return;
+        }
+
+        $this->endSessions(self::endAsUnavailable(...));
+    }
+
+    private static function endAsUnavailable(ServerProtocolHandler $handler): void
+    {
+        $handler->endAsUnavailable();
     }
 
     private function acquireConnectionSlot(SocketInterface $socket): bool
@@ -299,10 +309,17 @@ class ConnectionAcceptor
                 return;
             }
 
-            $handler = $this->configuration->makeHandler(
+            $configuration = $this->configuration;
+            $handler = $configuration->makeHandler(
                 $socket,
                 $connection,
             );
+
+            // The schema may change while the handler is built.
+            if (!$configuration->hasSameSchema($this->configuration)) {
+                return;
+            }
+
             $this->activeHandlers[$socketId] = $handler;
             $closeReason = $handler->handle();
 
@@ -372,7 +389,7 @@ class ConnectionAcceptor
     {
         foreach ($this->activeHandlers as $socketId => $handler) {
             // A session may end while the ones before it wait for memory.
-            if (!isset($this->activeHandlers[$socketId])) {
+            if (($this->activeHandlers[$socketId] ?? null) !== $handler) {
                 continue;
             }
 
@@ -383,8 +400,23 @@ class ConnectionAcceptor
                 ));
             } catch (TaskNotStartedException $e) {
                 $this->recordNotifyFailed($e);
-                ($this->activeSockets[$socketId] ?? null)?->close();
+                $this->closeIfStillServed(
+                    $socketId,
+                    $handler,
+                );
             }
+        }
+    }
+
+    /**
+     * A new connection may have taken the id of one that ended.
+     */
+    private function closeIfStillServed(
+        int $socketId,
+        ServerProtocolHandler $handler,
+    ): void {
+        if (($this->activeHandlers[$socketId] ?? null) === $handler) {
+            ($this->activeSockets[$socketId] ?? null)?->close();
         }
     }
 

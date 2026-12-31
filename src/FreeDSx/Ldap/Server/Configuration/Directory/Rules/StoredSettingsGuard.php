@@ -38,14 +38,6 @@ readonly class StoredSettingsGuard
     ) {}
 
     /**
-     * Takes what an add of the entry must lock before it reads anything.
-     */
-    public function lockToAdd(Dn $dn): void
-    {
-        $this->schemas->lockToAdd($dn);
-    }
-
-    /**
      * Expects the caller to hold the locks the add needs.
      *
      * @throws OperationException

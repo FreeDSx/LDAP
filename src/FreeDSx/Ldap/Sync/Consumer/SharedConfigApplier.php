@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Sync\Consumer;
 
+use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OutsideSharedConfigurationException;
@@ -26,6 +27,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Derived\DerivedAttributeTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
@@ -54,6 +56,7 @@ class SharedConfigApplier implements ChangeApplierInterface
         private readonly ReadEntryInterface $reader,
         private readonly TransactionalWriteInterface $transaction,
         private readonly DeferredLinksInterface $links,
+        private readonly SchemaFingerprintRecorder $schema,
     ) {}
 
     public function beginRefresh(): void
@@ -91,12 +94,13 @@ class SharedConfigApplier implements ChangeApplierInterface
             $uuid,
         );
 
-        $this->transaction->atomic(function () use ($entry, $uuid): void {
-            $this->place(
+        $this->change(
+            [$entry->getDn()],
+            fn() => $this->place(
                 $uuid,
                 $entry,
-            );
-        });
+            ),
+        );
     }
 
     public function applyIdSet(
@@ -224,12 +228,31 @@ class SharedConfigApplier implements ChangeApplierInterface
             return;
         }
 
-        $this->transaction->atomic(function () use ($removed): void {
-            foreach ($removed as $dn) {
-                $this->links->parkLinksTo($dn);
-            }
+        $this->change(
+            $removed,
+            function () use ($removed): void {
+                foreach ($removed as $dn) {
+                    $this->links->parkLinksTo($dn);
+                }
 
-            $this->writer->removeAll($removed);
+                $this->writer->removeAll($removed);
+            },
+        );
+    }
+
+    /**
+     * @param list<Dn> $targets
+     * @param Closure(): void $change
+     */
+    private function change(
+        array $targets,
+        Closure $change,
+    ): void {
+        $this->transaction->atomic(function () use ($targets, $change): void {
+            $this->schema->around(
+                $targets,
+                $change,
+            );
         });
     }
 

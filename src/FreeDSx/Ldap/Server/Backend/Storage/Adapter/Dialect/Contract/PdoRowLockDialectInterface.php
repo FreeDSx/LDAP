@@ -44,4 +44,9 @@ interface PdoRowLockDialectInterface
         LockableTable $table,
         string|int $key,
     ): bool;
+
+    /**
+     * The query that reads a storage setting by its name and share-locks it.
+     */
+    public function queryHoldSetting(): string;
 }

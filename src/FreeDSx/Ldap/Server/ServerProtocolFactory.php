@@ -27,6 +27,7 @@ readonly class ServerProtocolFactory implements ServerProtocolFactoryInterface
 {
     public function __construct(
         private Container $container,
+        private string $schemaFingerprint = '',
     ) {}
 
     public function make(
@@ -39,5 +40,10 @@ readonly class ServerProtocolFactory implements ServerProtocolFactoryInterface
                 $context,
             )
             ->get(ServerProtocolHandler::class);
+    }
+
+    public function schemaFingerprint(): string
+    {
+        return $this->schemaFingerprint;
     }
 }

@@ -30,4 +30,9 @@ readonly class NoFollowedConfiguration implements FollowedConfigurationInterface
     }
 
     public function reread(): void {}
+
+    public function isStoredSchema(string $fingerprint): bool
+    {
+        return true;
+    }
 }

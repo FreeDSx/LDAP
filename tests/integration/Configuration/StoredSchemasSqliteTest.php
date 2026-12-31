@@ -13,8 +13,11 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
+use Closure;
 use DateTimeImmutable;
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Control\ControlBag;
+use FreeDSx\Ldap\Entry\Change;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\UnreadableEntryException;
@@ -30,23 +33,35 @@ use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutdatedSchemaException;
+use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Backend\Write\Command\AddCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Command\UpdateCommand;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\AddEntryHandler;
+use FreeDSx\Ldap\Server\Backend\Write\Operation\UpdateEntryHandler;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayOptions;
+use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRight;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessRule;
 use FreeDSx\Ldap\Server\Config\Stored\Access\AccessTarget;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\Rule\RuleSubject;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
+use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use FreeDSx\Ldap\Server\Token\SystemToken;
 use FreeDSx\Ldap\ServerOptions;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\StoredConfigurationTrait;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use Tests\Support\FreeDSx\Ldap\Schema\FixedSchemaSource;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\AccessRuleFixture;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\RecordingReloadRequester;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -62,10 +77,14 @@ final class StoredSchemasSqliteTest extends TestCase
 
     private const WIDGET_DN = 'cn=widget,dc=foo,dc=bar';
 
-    private const CONTENT = <<<LDIF
+    private const DOMAIN = <<<LDIF
         dn: dc=foo,dc=bar
         objectClass: domain
         dc: foo
+        LDIF;
+
+    private const CONTENT = self::DOMAIN . <<<LDIF
+
 
         dn: cn=widget,dc=foo,dc=bar
         objectClass: device
@@ -175,6 +194,106 @@ final class StoredSchemasSqliteTest extends TestCase
         self::assertNull($this->stored(SchemaSetFixture::dn('acme')));
     }
 
+    public function test_servers_that_each_added_a_set_store_no_other_entry_until_they_use_both_sets(): void
+    {
+        $this->start();
+        $first = $this->startedServer();
+        $second = $this->startedServer();
+        self::add(
+            $first,
+            SchemaSetFixture::entry('acme'),
+        );
+        self::add(
+            $second,
+            SchemaSetFixture::entry(
+                'badges',
+                [SchemaSetFixture::BADGE],
+            ),
+        );
+
+        self::assertSame(
+            [
+                'first' => false,
+                'second' => false,
+                'started since' => true,
+            ],
+            [
+                'first' => $this->storesTheDomain($first),
+                'second' => $this->storesTheDomain($second),
+                'started since' => $this->storesTheDomain($this->startedServer()),
+            ],
+        );
+    }
+
+    /**
+     * @param Closure(Container): void $write
+     */
+    #[DataProvider('outdatedWriteProvider')]
+    public function test_a_server_that_started_before_a_set_was_added_refuses(Closure $write): void
+    {
+        $this->start();
+        $this->server()->seed(new StringLdifLoader(self::DOMAIN));
+        $outdated = $this->containerInUse();
+        self::add(
+            $this->startedServer(),
+            SchemaSetFixture::entry('acme'),
+        );
+
+        $this->expectException(OutdatedSchemaException::class);
+
+        $write($outdated);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(Container): void}>
+     */
+    public static function outdatedWriteProvider(): iterable
+    {
+        yield 'a modify' => [
+            static function (Container $server): void {
+                $server->get(UpdateEntryHandler::class)->handle(
+                    new UpdateCommand(
+                        new Dn('dc=foo,dc=bar'),
+                        [Change::replace(
+                            'description',
+                            'Changed',
+                        )],
+                    ),
+                    self::writeContext(),
+                );
+            },
+        ];
+        yield 'an import' => [
+            static function (Container $server): void {
+                $server->get(LdapImporter::class)->importEntries([Entry::fromArray(
+                    self::WIDGET_DN,
+                    [
+                        'objectClass' => ['device'],
+                        'cn' => ['widget'],
+                    ],
+                )]);
+            },
+        ];
+        yield 'a reindex' => [
+            static function (Container $server): void {
+                $server->get(EntryIndexReindexer::class)->reindex();
+            },
+        ];
+    }
+
+    public function test_a_seed_may_use_a_set_configured_after_the_first_start_and_not_stored_yet(): void
+    {
+        $this->start();
+
+        (new LdapServer($this->optionsWith()))->seed(new StringLdifLoader(self::CONTENT));
+        $this->start($this->optionsWith());
+
+        self::assertSame(
+            [self::WIDGET_DN],
+            $this->namesWithColor('BLUE'),
+        );
+    }
+
     public function test_a_replica_neither_stores_nor_serves_a_set_of_its_own(): void
     {
         $options = $this->optionsWith()->setReplicationConfig(TestServerOptions::replicaRole());
@@ -277,6 +396,63 @@ final class StoredSchemasSqliteTest extends TestCase
         $this->start();
 
         self::assertNull($this->servedColor());
+    }
+
+    /**
+     * The add handler of a server that keeps using the schema stored at this moment.
+     */
+    private function startedServer(): AddEntryHandler
+    {
+        return $this->containerInUse()->get(AddEntryHandler::class);
+    }
+
+    private function containerInUse(): Container
+    {
+        $container = Container::forServer(
+            $this->defaultOptions(),
+            [ReloadRequesterInterface::class => new RecordingReloadRequester()],
+        );
+        // Read here, or the schema would be the one stored when it is first needed.
+        $container->get(ResolvedSchema::class);
+
+        return $container;
+    }
+
+    private static function writeContext(): WriteContext
+    {
+        return new WriteContext(
+            new SystemToken(),
+            new ControlBag(),
+        );
+    }
+
+    private static function add(
+        AddEntryHandler $server,
+        Entry $entry,
+    ): void {
+        $server->handle(
+            new AddCommand($entry),
+            self::writeContext(),
+        );
+    }
+
+    private function storesTheDomain(AddEntryHandler $server): bool
+    {
+        try {
+            self::add(
+                $server,
+                Entry::fromArray(
+                    'dc=foo,dc=bar',
+                    [
+                        'objectClass' => ['domain'],
+                        'dc' => ['foo'],
+                    ],
+                ),
+            );
+        } catch (OutdatedSchemaException) {
+        }
+
+        return $this->stored('dc=foo,dc=bar') !== null;
     }
 
     private function server(): LdapServer

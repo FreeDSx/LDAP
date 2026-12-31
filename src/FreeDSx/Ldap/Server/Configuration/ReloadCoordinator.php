@@ -64,15 +64,13 @@ final class ReloadCoordinator
             return null;
         }
 
-        try {
-            $protocolFactory = $protocolFactoryProvider($newOptions);
-        } catch (Throwable $e) {
-            self::events($current)->record(
-                ServerEvent::ReloadFailed,
-                $context,
-                cause: $e,
-            );
-
+        $protocolFactory = $this->rebuild(
+            $newOptions,
+            $protocolFactoryProvider,
+            $context,
+            self::events($current),
+        );
+        if ($protocolFactory === null) {
             return null;
         }
 
@@ -85,6 +83,31 @@ final class ReloadCoordinator
             $newOptions,
             $protocolFactory,
         );
+    }
+
+    /**
+     * Returns a factory of the options and what the directory stores now, or null on a failure.
+     *
+     * @param Closure(ServerListenerOptionsInterface): ServerProtocolFactoryInterface $protocolFactoryProvider
+     * @param array<string, mixed> $context
+     */
+    public function rebuild(
+        ServerListenerOptionsInterface $options,
+        Closure $protocolFactoryProvider,
+        array $context,
+        EventLogger $events,
+    ): ?ServerProtocolFactoryInterface {
+        try {
+            return $protocolFactoryProvider($options);
+        } catch (Throwable $e) {
+            $events->record(
+                ServerEvent::ReloadFailed,
+                $context,
+                cause: $e,
+            );
+
+            return null;
+        }
     }
 
     /**

@@ -30,6 +30,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKe
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\DefaultHasChildrenTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Support\SubtreeRename;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\LinkedValueLookupInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenerList;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
@@ -68,7 +69,8 @@ final class InMemoryStorage implements
     WriteEntryInterface,
     TransactionalWriteInterface,
     TransactionListenersInterface,
-    LinkedValueLookupInterface
+    LinkedValueLookupInterface,
+    SchemaFingerprintStoreInterface
 {
     use DefaultHasChildrenTrait;
 
@@ -101,6 +103,8 @@ final class InMemoryStorage implements
     private MemoryLinkIndex $linkIndex;
 
     private MemoryEqualityIndex $equalityIndex;
+
+    private ?string $schemaFingerprint = null;
 
     private int $atomicDepth = 0;
 
@@ -431,6 +435,7 @@ final class InMemoryStorage implements
         $childrenOf = $this->childrenOf;
         $linkIndex = clone $this->linkIndex;
         $equalityIndex = clone $this->equalityIndex;
+        $schemaFingerprint = $this->schemaFingerprint;
         $this->atomicDepth = 1;
 
         try {
@@ -444,6 +449,7 @@ final class InMemoryStorage implements
             $this->childrenOf = $childrenOf;
             $this->linkIndex = $linkIndex;
             $this->equalityIndex = $equalityIndex;
+            $this->schemaFingerprint = $schemaFingerprint;
             $this->atomicDepth = 0;
             $this->listeners->afterRollback();
 
@@ -469,6 +475,18 @@ final class InMemoryStorage implements
         );
 
         return true;
+    }
+
+    public function holdSchemaFingerprint(): ?string
+    {
+        return $this->schemaFingerprint;
+    }
+
+    public function lockSchemaFingerprint(): void {}
+
+    public function recordSchemaFingerprint(string $fingerprint): void
+    {
+        $this->schemaFingerprint = $fingerprint;
     }
 
     public function rootDnList(): array

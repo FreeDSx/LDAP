@@ -43,6 +43,8 @@ final class RunnerConfigurationTest extends TestCase
      */
     private int $revision = 0;
 
+    private bool $isStoredSchema = true;
+
     private RunnerConfiguration $subject;
 
     protected function setUp(): void
@@ -82,6 +84,20 @@ final class RunnerConfigurationTest extends TestCase
         );
     }
 
+    public function test_a_failed_reload_still_serves_a_changed_schema_with_the_options_already_running(): void
+    {
+        $this->isStoredSchema = false;
+        $this->reloader
+            ->method('reload')
+            ->willThrowException(new RuntimeException('invalid'));
+
+        self::assertFalse($this->subject->reload([]));
+        self::assertSame(
+            [$this->startupOptions, $this->reloadedFactory],
+            [$this->subject->options(), $this->subject->protocolFactory()],
+        );
+    }
+
     public function test_a_failed_reload_still_has_every_connection_follow_what_the_directory_stores(): void
     {
         $this->reloader
@@ -93,6 +109,30 @@ final class RunnerConfigurationTest extends TestCase
         self::assertSame(
             [1, true],
             [$this->revision, $this->subject->isFollowed()],
+        );
+    }
+
+    public function test_a_failed_reload_holds_back_the_ones_clients_cause_until_another_succeeds(): void
+    {
+        $this->reloader
+            ->method('reload')
+            ->willReturnOnConsecutiveCalls(
+                self::throwException(new RuntimeException('invalid')),
+                $this->reloadedOptions,
+            );
+        $beforeAny = $this->subject->canReloadForClient();
+
+        $this->subject->reload([]);
+        $afterFailure = $this->subject->canReloadForClient();
+        $this->subject->reload([]);
+
+        self::assertSame(
+            [true, false, true],
+            [
+                $beforeAny,
+                $afterFailure,
+                $this->subject->canReloadForClient(),
+            ],
         );
     }
 
@@ -216,6 +256,9 @@ final class RunnerConfigurationTest extends TestCase
             ->willReturnCallback(function (): void {
                 $this->revision++;
             });
+        $followed
+            ->method('isStoredSchema')
+            ->willReturnCallback(fn(): bool => $this->isStoredSchema);
 
         return new RunnerConfiguration(
             $options,
