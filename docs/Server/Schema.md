@@ -221,8 +221,25 @@ $initialSettings->addSchema(
 );
 ```
 
-The first start stores it as `cn=acme,cn=schema,cn=shared`, and the stored schema wins from then on. The server does
-not start with a new schema that:
+The first start stores it as `cn=acme,cn=schema,cn=shared`, and the stored schema wins from then on.
+
+The [manager](Access-Control.md#manager) can also add one while the server runs:
+
+```ldif
+dn: cn=acme,cn=schema,cn=shared
+changetype: add
+objectClass: freeDSxSchema
+cn: acme
+attributeTypes: ( 1.3.6.1.4.1.99999.1.1 NAME 'acmeBadge' EQUALITY 2.5.13.2
+  SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 SINGLE-VALUE )
+objectClasses: ( 1.3.6.1.4.1.99999.2.1 NAME 'acmePerson' SUP top AUXILIARY
+  MAY acmeBadge )
+```
+
+New connections use it without a restart. To read the definitions back, request `attributeTypes`, `objectClasses` and
+`ldapSyntaxes` by name.
+
+A new schema is refused when it:
 
 - Defines a name or OID the server already defines
 - Uses a name that starts with `freeDSx`, or an OID beneath `1.3.6.1.4.1.66207`
@@ -230,6 +247,7 @@ not start with a new schema that:
 - Has a subtype or a [back-link](#back-links) of a password attribute, a
   [confidential attribute](#confidential-attributes), a `freeDSx` attribute or an attribute only the server can write
 - Defines a name or OID differently from another added schema
+- Adds a [linked attribute](#linked-attributes) or a back-link while the server runs on in-memory storage
 
 ### Custom Sources
 

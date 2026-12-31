@@ -26,6 +26,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\SerializedEntryWriter;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\CommittedReads\CommittedReadsInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\NamingContextKeyStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaAdoptionInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ListEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -60,8 +61,10 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Rules\ServerOwnedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\SharedEntryRules;
 use FreeDSx\Ldap\Server\Configuration\Directory\Rules\StoredSettingsGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\InitialSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaAssembly;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaKind;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemaGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AccessSection;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\AuthSection;
@@ -158,6 +161,13 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
                 $c->get(SharedEntryRules::class),
                 $c->get(SharedPolicyGuard::class),
                 $c->get(AdministratorEntryGuard::class),
+                $c->get(StoredSchemaGuard::class),
+            ),
+            StoredSchemaGuard::class => static fn(Container $c): StoredSchemaGuard => new StoredSchemaGuard(
+                $c->get(StoredSchemas::class),
+                $c->get(SchemaAssembly::class),
+                $c->get(SchemaAdoptionInterface::class),
+                $c->get(RowLockableInterface::class),
             ),
             ServerOwnedEntryRules::class => static fn(Container $c): ServerOwnedEntryRules
                 => new ServerOwnedEntryRules(

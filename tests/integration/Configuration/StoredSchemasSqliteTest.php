@@ -262,6 +262,23 @@ final class StoredSchemasSqliteTest extends TestCase
         );
     }
 
+    public function test_a_replay_ignoring_the_stored_settings_can_delete_a_set_that_cannot_be_read(): void
+    {
+        $this->start($this->optionsWith());
+        $this->breakTheStoredSet();
+
+        $this->server()->applyChanges(
+            new StringLdifLoader(<<<LDIF
+                dn: cn=acme,cn=schema,cn=shared
+                changetype: delete
+                LDIF),
+            new ReplayOptions(ignoreStoredSettings: true),
+        );
+        $this->start();
+
+        self::assertNull($this->servedColor());
+    }
+
     private function server(): LdapServer
     {
         return new LdapServer($this->defaultOptions());

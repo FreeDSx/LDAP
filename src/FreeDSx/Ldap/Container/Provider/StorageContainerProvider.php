@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkApplier;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Link\MemoryLinkProjector;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryCandidateNarrower;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryEntryLister;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemorySchemaAdoption;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\MemoryStoreReader;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Memory\Equality\MemoryEqualityKeys;
 use FreeDSx\Ldap\Server\Backend\Auth\NameResolver\AttributeSearchBindNameResolver;
@@ -63,6 +64,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\NoNamingContextKeys;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ReferenceIntegrityInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\ResolvedReferences;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\AnySchemaAdoption;
+use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaAdoptionInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\TransactionListener\TransactionListenersInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
@@ -123,6 +126,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
             WriteEntryInterface::class => $this->makeWrites(...),
             TransactionalWriteInterface::class => $this->makeTransaction(...),
             RowLockableInterface::class => $this->makeRowLocks(...),
+            SchemaAdoptionInterface::class => $this->makeSchemaAdoption(...),
             ReferenceIntegrityInterface::class => $this->makeReferenceIntegrity(...),
             LinkedValueLookupInterface::class => $this->makeLinkedValueLookup(...),
             LinkReachInterface::class => fn(Container $container): LinkReachInterface => $this->isPdo($container)
@@ -420,15 +424,33 @@ final class StorageContainerProvider implements ContainerProviderInterface
      */
     private function makeMemoryEqualityKeys(Container $container): MemoryEqualityKeys
     {
-        $resolver = $container->get(ServerOptions::class)->getIdentityResolver();
-
         return new MemoryEqualityKeys(
             $container->get(Schema::class),
             $container->get(AttributeIndexForms::class),
-            $resolver instanceof AttributeSearchBindNameResolver
-                ? [$resolver->attribute()]
-                : [],
+            self::memoryKeyedAttributes($container),
         );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function memoryKeyedAttributes(Container $container): array
+    {
+        $resolver = $container->get(ServerOptions::class)->getIdentityResolver();
+
+        return $resolver instanceof AttributeSearchBindNameResolver
+            ? [$resolver->attribute()]
+            : [];
+    }
+
+    private function makeSchemaAdoption(Container $container): SchemaAdoptionInterface
+    {
+        return $this->isPdo($container)
+            ? new AnySchemaAdoption()
+            : new MemorySchemaAdoption(
+                $container->get(InMemoryStorage::class)->indexShape(),
+                self::memoryKeyedAttributes($container),
+            );
     }
 
     private function makeMemoryEntryLister(Container $container): MemoryEntryLister

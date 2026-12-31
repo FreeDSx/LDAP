@@ -32,6 +32,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 
+use function array_filter;
 use function array_values;
 
 /**
@@ -42,6 +43,10 @@ final class SchemaSetFixture
     public const COLOR = "( 1.3.6.1.4.1.99999.20.1 NAME 'acmeColor' EQUALITY 2.5.13.2 SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )";
 
     public const BADGE = "( 1.3.6.1.4.1.99999.20.2 NAME 'acmeBadge' EQUALITY 2.5.13.2 SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )";
+
+    public const LINKED = "( 1.3.6.1.4.1.99999.20.3 NAME 'acmeOwner' EQUALITY 2.5.13.1 SYNTAX 1.3.6.1.4.1.1466.115.121.1.12 X-LINKED 'TRUE' )";
+
+    public const PHONE = "( 1.3.6.1.4.1.99999.20.4 NAME 'acmePhone' EQUALITY 2.5.13.20 SYNTAX 1.3.6.1.4.1.1466.115.121.1.50 )";
 
     private function __construct() {}
 
@@ -64,13 +69,31 @@ final class SchemaSetFixture
     ): Entry {
         return Entry::fromArray(
             self::dn($name),
-            [
-                'objectClass' => [SchemaEntry::OBJECT_CLASS],
-                'cn' => [$name],
-                'attributeTypes' => $attributeTypes,
-                'objectClasses' => $objectClasses,
-            ],
+            self::attributes(
+                $name,
+                $attributeTypes,
+                $objectClasses,
+            ),
         );
+    }
+
+    /**
+     * @param list<string> $attributeTypes
+     * @param list<string> $objectClasses
+     *
+     * @return array<string, list<string>>
+     */
+    public static function attributes(
+        string $name,
+        array $attributeTypes,
+        array $objectClasses = [],
+    ): array {
+        return array_filter([
+            'objectClass' => [SchemaEntry::OBJECT_CLASS],
+            'cn' => [$name],
+            'attributeTypes' => $attributeTypes,
+            'objectClasses' => $objectClasses,
+        ]);
     }
 
     /**

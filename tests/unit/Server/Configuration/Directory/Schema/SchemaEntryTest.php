@@ -64,5 +64,11 @@ final class SchemaEntryTest extends TestCase
                 ['( broken'],
             ),
         ];
+        yield 'a definition under an option' => [
+            SchemaSetFixture::entry('acme')->set(
+                'attributeTypes;x-later',
+                SchemaSetFixture::BADGE,
+            ),
+        ];
     }
 }

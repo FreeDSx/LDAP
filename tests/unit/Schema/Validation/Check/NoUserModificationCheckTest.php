@@ -28,6 +28,7 @@ use FreeDSx\Ldap\Schema\Validation\SchemaWrite;
 use Generator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 
 final class NoUserModificationCheckTest extends TestCase
 {
@@ -176,6 +177,54 @@ final class NoUserModificationCheckTest extends TestCase
                 ),
             ],
             $this->check($write),
+        );
+    }
+
+    public function test_an_add_of_a_schema_set_may_supply_its_definitions(): void
+    {
+        self::assertSame(
+            [],
+            $this->check(SchemaWrite::add(SchemaSetFixture::entry('acme'))),
+        );
+    }
+
+    public function test_an_add_of_a_schema_set_may_supply_no_other_attribute_only_the_server_can_write(): void
+    {
+        $set = SchemaSetFixture::entry('acme');
+        $set->add(new Attribute(
+            'structuralObjectClass',
+            'device',
+        ));
+
+        self::assertEquals(
+            [
+                self::violation(
+                    SchemaRule::NoUserModification,
+                    self::SET_BY_USERS,
+                    'structuralObjectClass',
+                ),
+            ],
+            $this->check(SchemaWrite::add($set)),
+        );
+    }
+
+    public function test_an_add_of_another_entry_may_not_supply_definitions(): void
+    {
+        $entry = $this->personEntry();
+        $entry->add(new Attribute(
+            'attributeTypes',
+            SchemaSetFixture::COLOR,
+        ));
+
+        self::assertEquals(
+            [
+                self::violation(
+                    SchemaRule::NoUserModification,
+                    self::SET_BY_USERS,
+                    'attributeTypes',
+                ),
+            ],
+            $this->check(SchemaWrite::add($entry)),
         );
     }
 

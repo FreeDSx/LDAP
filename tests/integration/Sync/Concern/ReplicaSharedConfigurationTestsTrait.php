@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\AddedSchemaScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\InterruptedSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\OutsideSharedConfigurationScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\ResumedRefreshScenario;
@@ -325,6 +326,20 @@ trait ReplicaSharedConfigurationTestsTrait
         );
     }
 
+    public function test_a_schema_a_replica_receives_is_used_from_its_next_data_sync(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . AddedSchemaScenario::class,
+                '--idle-timeout=1',
+            ],
+        );
+
+        self::assertTrue($this->pollUntil($this->findsAPhoneByAnotherSpelling(...)));
+    }
+
     /**
      * @param class-string $scenario
      */
@@ -442,6 +457,27 @@ trait ReplicaSharedConfigurationTestsTrait
                 '4321',
             ),
         )));
+    }
+
+    /**
+     * Finds one only when its number was indexed under the rule its schema names.
+     */
+    private function findsAPhoneByAnotherSpelling(): bool
+    {
+        $isFound = false;
+
+        $this->resultCodeOf(static function (LdapClient $client) use (&$isFound): void {
+            $client->bind(
+                'cn=user,dc=foo,dc=bar',
+                '12345',
+            );
+            $isFound = $client->search(Operations::search(Filters::equal(
+                'acmePhone',
+                '555-1234',
+            ))->base('dc=foo,dc=bar'))->count() > 0;
+        });
+
+        return $isFound;
     }
 
     /**

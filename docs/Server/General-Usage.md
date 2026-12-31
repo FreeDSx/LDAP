@@ -279,7 +279,7 @@ the running options untouched until the reload succeeds.
 * The naming contexts, the replication role, the client certificate mode and its CA file and, with in-memory storage, the
   linked, back-link and bind name attributes; a reload that changes any of them is refused
 * The other TLS settings
-* A replica's consumer settings and the schema its data sync writes with
+* A replica's consumer settings
 
 A certificate file replaced at the same path is used for new connections without a reload.
 

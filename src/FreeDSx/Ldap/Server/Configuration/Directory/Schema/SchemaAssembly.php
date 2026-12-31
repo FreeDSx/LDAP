@@ -65,6 +65,31 @@ readonly class SchemaAssembly
     }
 
     /**
+     * The schema with a new set beside the stored ones.
+     *
+     * @param list<SchemaSet> $stored
+     *
+     * @throws UnreadableEntryException when a set cannot be used
+     */
+    public function withAdded(
+        SchemaSet $added,
+        array $stored,
+    ): Schema {
+        $sets = [
+            ...$stored,
+            $added,
+        ];
+        $this->check(
+            $added,
+            $stored,
+            $this->complete($sets),
+            $this->checks->assertNew(...),
+        );
+
+        return $this->withStored($sets);
+    }
+
+    /**
      * The schema with stored sets in place of any definitions a later release came to ship.
      *
      * @param list<SchemaSet> $sets
@@ -281,28 +306,46 @@ readonly class SchemaAssembly
         Closure $check,
     ): void {
         foreach ($sets as $position => $set) {
-            $checked = new CheckedSchemaSet(
+            $this->check(
                 $set,
-                $this->shipped,
-                $complete,
                 array_slice(
                     $sets,
                     0,
                     $position,
                 ),
+                $complete,
+                $check,
             );
+        }
+    }
 
-            try {
-                $check($checked);
-            } catch (InvalidArgumentException $e) {
-                throw new UnreadableEntryException(
-                    EntryName::toDn(
-                        $set->name,
-                        ConfigDn::Schemas,
-                    ),
-                    $e,
-                );
-            }
+    /**
+     * @param list<SchemaSet> $earlier
+     * @param Closure(CheckedSchemaSet): void $check
+     *
+     * @throws UnreadableEntryException naming the set when it cannot be used
+     */
+    private function check(
+        SchemaSet $set,
+        array $earlier,
+        Schema $complete,
+        Closure $check,
+    ): void {
+        try {
+            $check(new CheckedSchemaSet(
+                $set,
+                $this->shipped,
+                $complete,
+                $earlier,
+            ));
+        } catch (InvalidArgumentException $e) {
+            throw new UnreadableEntryException(
+                EntryName::toDn(
+                    $set->name,
+                    ConfigDn::Schemas,
+                ),
+                $e,
+            );
         }
     }
 

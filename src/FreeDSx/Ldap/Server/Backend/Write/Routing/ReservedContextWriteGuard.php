@@ -40,7 +40,7 @@ readonly class ReservedContextWriteGuard
     ) {}
 
     /**
-     * @param bool $isBulkLoad Whether content is being loaded, which holds no nodes, policies or rules of the server.
+     * @param bool $isBulkLoad Whether content is being loaded, which holds no shared entries of the server.
      *
      * @throws OperationException
      */

@@ -82,7 +82,7 @@ readonly class ReplicaDirectorySettings implements DirectorySettingsInterface
 
     public function servedSchema(): ResolvedSchema
     {
-        return $this->schemas->readOrShipped();
+        return $this->schemas->readOrLastUsable();
     }
 
     public function ownsAny(): bool

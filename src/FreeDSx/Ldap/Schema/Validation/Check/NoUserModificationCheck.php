@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Schema\Validation\Check;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
@@ -21,6 +22,7 @@ use FreeDSx\Ldap\Schema\Validation\ObjectClassChain;
 use FreeDSx\Ldap\Schema\Validation\RuleViolation;
 use FreeDSx\Ldap\Schema\Validation\SchemaRule;
 use FreeDSx\Ldap\Schema\Validation\SchemaWrite;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaEntry;
 
 use function in_array;
 use function sprintf;
@@ -104,11 +106,16 @@ readonly class NoUserModificationCheck implements SchemaCheckInterface
     ): ?string {
         $wantSettable = $rule === SchemaRule::SettableOperationalAttribute;
         $settable = $this->settableOn($write->operation);
+        $isSchema = SchemaEntry::isSchema($write->entry->getDn());
 
         foreach ($write->suppliedNames() as $name) {
             $attrType = $this->schema->getAttributeType($name);
 
             if ($attrType === null || !$attrType->noUserModification) {
+                continue;
+            }
+            // Only the entry of a schema set takes definitions from a client.
+            if ($isSchema && SchemaEntry::holdsDefinitions(new Attribute($name))) {
                 continue;
             }
             if (in_array($attrType->primaryName(), $settable, true) !== $wantSettable) {
