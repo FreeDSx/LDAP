@@ -1105,12 +1105,12 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_workers_clamped_to_one_process_leave_it_all_of_the_server_memory(): void
+    public function test_auto_detection_that_runs_one_process_leaves_it_all_of_the_server_memory(): void
     {
         self::assertSame(
             1_000_000_000,
             $this->containerFor(TestServerOptions::defaults()
-                ->setRunnerConfig(RunnerConfig::forSwoole(4)->setMemoryLimit(1_000_000_000)))
+                ->setRunnerConfig(RunnerConfig::forSwoole()->setMemoryLimit(1_000_000_000)))
                 ->get(ServerMemory::class)
                 ->processShare(),
         );
@@ -2317,7 +2317,7 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_several_workers_are_clamped_to_one_process_for_in_memory_storage(): void
+    public function test_auto_detection_runs_one_process_for_in_memory_storage_without_a_warning(): void
     {
         $this->requireSwoole();
         $logger = new RecordingLogger();
@@ -2325,10 +2325,7 @@ class ContainerTest extends TestCase
         $container = $this->containerFor(
             (TestServerOptions::defaults())
                 ->setLogger($logger)
-                ->setRunnerConfig(new RunnerConfig(
-                    RunnerMode::Swoole,
-                    4,
-                )),
+                ->setRunnerConfig(RunnerConfig::forSwoole()),
         );
         $container->get(ServerInitialization::class)->start();
 
@@ -2337,36 +2334,8 @@ class ContainerTest extends TestCase
             $container->get(ServerRunnerInterface::class),
         );
         self::assertSame(
-            [[LogLevel::WARNING, ConcurrencyLimitReason::StorageNotShareable->value]],
+            [],
             $this->concurrencyLimitsRecorded($logger),
-        );
-        self::assertSame(
-            [4],
-            array_column(
-                array_column(
-                    $logger->records,
-                    'context',
-                ),
-                'requested_workers',
-            ),
-        );
-    }
-
-    public function test_several_workers_are_clamped_to_one_process_on_a_unix_socket(): void
-    {
-        $this->requireSwoole();
-
-        $container = $this->containerFor(
-            new ServerOptions(
-                TestServerOptions::database($this->sharedStorage()),
-                (new NetworkConfig())->setTransport('unix'),
-                runnerConfig: RunnerConfig::forSwoole(4),
-            ),
-        );
-
-        self::assertInstanceOf(
-            SwooleServerRunner::class,
-            $container->get(ServerRunnerInterface::class),
         );
     }
 
@@ -2402,32 +2371,18 @@ class ContainerTest extends TestCase
         );
     }
 
-    public function test_a_proxy_on_a_unix_socket_is_clamped_to_one_process_and_says_why(): void
+    public function test_several_workers_on_a_unix_socket_refuse_to_start(): void
     {
         $this->requireSwoole();
-        $logger = new RecordingLogger();
+        $container = $this->proxyContainerFor(new ProxyServerOptions(
+            (new NetworkConfig())->setTransport('unix'),
+            RunnerConfig::forSwoole(4),
+        ));
 
-        $container = $this->proxyContainerFor(
-            (new ProxyServerOptions(
-                (new NetworkConfig())->setTransport('unix'),
-                RunnerConfig::forSwoole(4),
-            ))->setLogger($logger),
-        );
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The server cannot run 4 workers: only one Swoole worker');
+
         $container->get(ServerInitialization::class)->start();
-
-        self::assertSame(
-            [
-                [
-                    LogLevel::WARNING,
-                    ConcurrencyLimitReason::UnixSocket->value,
-                ],
-            ],
-            $this->concurrencyLimitsRecorded($logger),
-        );
-        self::assertInstanceOf(
-            SwooleServerRunner::class,
-            $container->get(ServerRunnerInterface::class),
-        );
     }
 
     public function test_swoole_on_sqlite_warns_when_swoole_was_built_without_the_sqlite_hook(): void

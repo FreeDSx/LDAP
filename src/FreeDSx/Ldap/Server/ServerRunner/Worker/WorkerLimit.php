@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Worker;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
@@ -28,7 +27,7 @@ use function max;
 use function min;
 
 /**
- * How many workers a server accepts on, and what limits it to one when several are configured.
+ * How many workers a server accepts on, and what keeps it to one.
  *
  * @internal
  *
@@ -46,15 +45,18 @@ readonly class WorkerLimit
     ) {}
 
     /**
-     * The configured count with auto-detection applied, or one when something limits it.
+     * The configured count with auto-detection applied, or one when the server can run no more.
      */
     public function workers(): int
     {
-        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->reason() !== null) {
+        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->singleWorkerReason() !== null) {
             return 1;
         }
+        $workers = $this->options->getRunnerConfig()->getWorkers();
 
-        return $this->requested();
+        return $workers === RunnerConfig::AUTO_DETECT_WORKERS
+            ? $this->autoDetected()
+            : $workers;
     }
 
     /**
@@ -66,39 +68,31 @@ readonly class WorkerLimit
     }
 
     /**
-     * What limits several configured workers to one, with the storage taking precedence.
+     * What keeps the server from running several workers, with the storage taking precedence.
      */
-    public function reason(): ?ConcurrencyLimitReason
+    public function singleWorkerReason(): ?SingleWorkerReason
     {
-        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->requested() === 1) {
+        if ($this->options->isRunnerMode(RunnerMode::Pcntl)) {
             return null;
         }
         if (!$this->backendSupportsMultipleWorkers) {
-            return ConcurrencyLimitReason::StorageNotShareable;
+            return SingleWorkerReason::StorageNotShareable;
         }
         if ($this->options->isRunnerMode(RunnerMode::Fiber)) {
             return $this->canFork()
                 ? null
-                : ConcurrencyLimitReason::ForkUnavailable;
+                : SingleWorkerReason::ForkUnavailable;
         }
         // Each worker binds the path anew, leaving only the last worker's socket reachable.
         if ($this->options->getNetworkConfig()->isUnixSocket()) {
-            return ConcurrencyLimitReason::UnixSocket;
+            return SingleWorkerReason::UnixSocket;
         }
 
         return null;
     }
 
-    /**
-     * The configured count with auto-detection applied.
-     */
-    public function requested(): int
+    private function autoDetected(): int
     {
-        $workers = $this->options->getRunnerConfig()->getWorkers();
-        if ($workers !== RunnerConfig::AUTO_DETECT_WORKERS) {
-            return $workers;
-        }
-
         return min(
             $this->resources->cpuCount(),
             self::MAX_AUTO_DETECTED,

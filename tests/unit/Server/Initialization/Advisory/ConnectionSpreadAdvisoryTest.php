@@ -28,7 +28,7 @@ final class ConnectionSpreadAdvisoryTest extends TestCase
     {
         $this->limit = $this->createMock(WorkerLimit::class);
         $this->limit
-            ->method('requested')
+            ->method('workers')
             ->willReturn(4);
     }
 

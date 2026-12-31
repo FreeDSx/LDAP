@@ -19,6 +19,11 @@ final class RunnerConnectionSwoolePooledTest extends RunnerConnectionTestCase
 {
     use SwooleRunnerTrait;
 
+    public function testUnbindingFromAServerThatHasShutDownClosesTheClient(): void
+    {
+        self::markTestSkipped('Several Swoole workers cannot share a unix socket.');
+    }
+
     protected static function runnerArgs(): array
     {
         return [

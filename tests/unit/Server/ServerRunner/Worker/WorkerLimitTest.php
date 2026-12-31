@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
-use FreeDSx\Ldap\Server\Logging\ConcurrencyLimitReason;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\SingleWorkerReason;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\SystemResources;
@@ -49,16 +49,6 @@ final class WorkerLimitTest extends TestCase
         );
     }
 
-    public function test_one_configured_worker_is_not_limited(): void
-    {
-        $this->options->setRunnerConfig(RunnerConfig::forSwoole(1));
-
-        self::assertSame(
-            [1, null],
-            $this->workersAndReason(false),
-        );
-    }
-
     public function test_several_workers_are_kept_when_the_backend_and_the_listener_can_be_shared(): void
     {
         self::assertSame(
@@ -70,7 +60,7 @@ final class WorkerLimitTest extends TestCase
     public function test_a_backend_that_cannot_be_shared_limits_the_workers_to_one(): void
     {
         self::assertSame(
-            [1, ConcurrencyLimitReason::StorageNotShareable],
+            [1, SingleWorkerReason::StorageNotShareable],
             $this->workersAndReason(false),
         );
     }
@@ -80,7 +70,7 @@ final class WorkerLimitTest extends TestCase
         $this->options->getNetworkConfig()->setTransport('unix');
 
         self::assertSame(
-            [1, ConcurrencyLimitReason::UnixSocket],
+            [1, SingleWorkerReason::UnixSocket],
             $this->workersAndReason(true),
         );
     }
@@ -90,16 +80,8 @@ final class WorkerLimitTest extends TestCase
         $this->options->getNetworkConfig()->setTransport('unix');
 
         self::assertSame(
-            [1, ConcurrencyLimitReason::StorageNotShareable],
+            [1, SingleWorkerReason::StorageNotShareable],
             $this->workersAndReason(false),
-        );
-    }
-
-    public function test_it_reports_the_configured_count_even_when_limited(): void
-    {
-        self::assertSame(
-            4,
-            $this->limit(false)->requested(),
         );
     }
 
@@ -107,7 +89,7 @@ final class WorkerLimitTest extends TestCase
     public function test_fiber_workers_share_one_listener_where_php_can_fork_them(
         bool $canFork,
         int $workers,
-        ?ConcurrencyLimitReason $reason,
+        ?SingleWorkerReason $reason,
     ): void {
         $this->options->setRunnerConfig(RunnerConfig::forFiber()->setWorkers(4));
         $this->options->getNetworkConfig()->setTransport('unix');
@@ -123,13 +105,13 @@ final class WorkerLimitTest extends TestCase
     }
 
     /**
-     * @return array<string, array{bool, int, ?ConcurrencyLimitReason}>
+     * @return array<string, array{bool, int, ?SingleWorkerReason}>
      */
     public static function fiberWorkersProvider(): array
     {
         return [
             'with fork' => [true, 4, null],
-            'without fork' => [false, 1, ConcurrencyLimitReason::ForkUnavailable],
+            'without fork' => [false, 1, SingleWorkerReason::ForkUnavailable],
         ];
     }
 
@@ -273,7 +255,7 @@ final class WorkerLimitTest extends TestCase
     }
 
     /**
-     * @return array{int, ?ConcurrencyLimitReason}
+     * @return array{int, ?SingleWorkerReason}
      */
     private function workersAndReason(bool $backendSupportsMultipleWorkers): array
     {
@@ -281,7 +263,7 @@ final class WorkerLimitTest extends TestCase
 
         return [
             $limit->workers(),
-            $limit->reason(),
+            $limit->singleWorkerReason(),
         ];
     }
 

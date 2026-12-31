@@ -50,7 +50,7 @@ final class SyncReplSwoolePersistTest extends SyncReplPersistTestCase
         parent::setUp();
     }
 
-    public function testAnInMemoryServerSetToSeveralWorkersServesAPersist(): void
+    public function testAnInMemoryServerThatDetectsItsWorkersServesAPersist(): void
     {
         $this->createServerProcess(
             'tcp',
@@ -59,7 +59,7 @@ final class SyncReplSwoolePersistTest extends SyncReplPersistTestCase
                 '--seed=' . self::SEED_LDIF,
                 '--allow-sync',
                 '--runner=swoole',
-                '--workers=2',
+                '--workers=0',
             ],
         );
         $refreshed = false;

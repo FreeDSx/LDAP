@@ -106,7 +106,7 @@ final class RunnerConfig
     }
 
     /**
-     * Worker processes for the Swoole and Fiber runners, clamped to one where they cannot share the storage or listener.
+     * Worker processes for the Swoole and Fiber runners, refused at startup if they cannot run, or 0 to detect a count.
      */
     public function setWorkers(int $workers): self
     {
