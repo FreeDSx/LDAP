@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Settings;
 
-use Closure;
 use DateTimeImmutable;
 use FreeDSx\Ldap\ProxyServerOptions;
 use FreeDSx\Ldap\Schema\ResolvedSchema;
@@ -21,8 +20,6 @@ use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
@@ -43,10 +40,7 @@ final class ServedSettingsReaderTest extends TestCase
 
     public function test_the_settings_and_schema_the_directory_serves_are_given_as_instances(): void
     {
-        $subject = new ServedSettingsReader(
-            $this->settingsOwning(true),
-            new BlockingStartupTaskRunner(),
-        );
+        $subject = new ServedSettingsReader($this->settingsOwning(true));
 
         self::assertSame(
             [
@@ -57,30 +51,9 @@ final class ServedSettingsReaderTest extends TestCase
         );
     }
 
-    public function test_the_settings_are_read_in_the_runtime_context_of_the_startup_task_runner(): void
-    {
-        $runner = $this->createMock(StartupTaskRunnerInterface::class);
-        $runner
-            ->expects(self::once())
-            ->method('run')
-            ->willReturnCallback(static fn(Closure $task): mixed => $task());
-        $subject = new ServedSettingsReader(
-            $this->settingsOwning(true),
-            $runner,
-        );
-
-        self::assertNotSame(
-            [],
-            $subject->instancesFor(TestServerOptions::defaults()),
-        );
-    }
-
     public function test_a_server_whose_directory_owns_no_settings_is_given_none(): void
     {
-        $subject = new ServedSettingsReader(
-            $this->settingsOwning(false),
-            new BlockingStartupTaskRunner(),
-        );
+        $subject = new ServedSettingsReader($this->settingsOwning(false));
 
         self::assertSame(
             [],
@@ -90,10 +63,7 @@ final class ServedSettingsReaderTest extends TestCase
 
     public function test_a_proxy_is_given_no_settings(): void
     {
-        $subject = new ServedSettingsReader(
-            $this->settingsOwning(true),
-            new BlockingStartupTaskRunner(),
-        );
+        $subject = new ServedSettingsReader($this->settingsOwning(true));
 
         self::assertSame(
             [],

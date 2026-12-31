@@ -205,7 +205,6 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
     {
         $options = $container->get(ServerOptions::class);
         $advisories = [
-            ...$container->get(StorageRuntimeInterface::class)->checks($options)->startupAdvisories(),
             new CleartextPasswordStorageAdvisory($options->getPasswordConfig()->getStorage()),
             new CredentialHashFloorAdvisory(
                 $options->getPasswordConfig()->getStorage(),
@@ -237,7 +236,7 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $container->get(CredentialHashFloor::class),
             ),
             new ReplicaStorageRequirement($options),
-            ...$container->get(StorageRuntimeInterface::class)->checks($options)->requirements(),
+            ...$container->get(StorageRuntimeInterface::class)->requirements($options),
         ];
 
         if (!$options->getDatabaseConfig()->getStorageConfig() instanceof PdoConfig) {

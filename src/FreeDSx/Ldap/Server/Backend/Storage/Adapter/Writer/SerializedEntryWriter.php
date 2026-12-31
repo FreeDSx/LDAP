@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer;
 use Closure;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\EntryUpdateTarget;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
@@ -33,19 +32,13 @@ final readonly class SerializedEntryWriter implements
     WriteEntryInterface,
     WriteUpdateTargetInterface,
     TransactionalWriteInterface,
-    RowLockableInterface,
-    DrainableWritesInterface
+    RowLockableInterface
 {
     public function __construct(
         private WriteEntryInterface&RowLockableInterface $writes,
         private TransactionalWriteInterface $transaction,
         private WriterQueueInterface $queue,
     ) {}
-
-    public function drainWrites(): void
-    {
-        $this->queue->drain();
-    }
 
     public function insert(Entry $entry): void
     {

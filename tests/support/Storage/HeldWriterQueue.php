@@ -56,6 +56,4 @@ final class HeldWriterQueue implements WriterQueueInterface
     {
         return false;
     }
-
-    public function drain(): void {}
 }

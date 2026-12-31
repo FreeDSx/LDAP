@@ -39,8 +39,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\EntryIndexReindexer;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\PdoSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexChooser;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SubstringIndex\SubstringIndexSelection;
-use FreeDSx\Ldap\Server\Backend\Storage\Capability\DrainableWritesInterface;
-use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DumpOptions;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\SeedOptions;
@@ -211,11 +209,7 @@ class LdapServer
         $reindexer = $this->container->get(EntryIndexReindexer::class);
         $this->prepareToRead();
 
-        try {
-            $reindexer->reindex();
-        } finally {
-            $this->drainWrites();
-        }
+        $reindexer->reindex();
 
         return $this;
     }
@@ -250,20 +244,6 @@ class LdapServer
             );
 
             throw $e;
-        }
-    }
-
-    /**
-     * Releases whatever the write path keeps between writes once a reindex finishes.
-     *
-     * Under Swoole that helper is a coroutine, and one still waiting for work holds open the scope it was spawned in.
-     */
-    private function drainWrites(): void
-    {
-        $writes = $this->container->get(WriteEntryInterface::class);
-
-        if ($writes instanceof DrainableWritesInterface) {
-            $writes->drainWrites();
         }
     }
 

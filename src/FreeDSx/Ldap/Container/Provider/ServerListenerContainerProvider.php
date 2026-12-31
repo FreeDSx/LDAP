@@ -53,7 +53,6 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\ClientCertificatesRequirement
 use FreeDSx\Ldap\Server\Initialization\Requirement\MemoryHeadroomRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\WorkersRequirement;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotProvider;
 use FreeDSx\Ldap\Server\Metrics\File\FileSnapshotWriter;
@@ -190,12 +189,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             WorkerPdoFactory::class => $this->makeWorkerPdoFactory(...),
             SleeperInterface::class => static fn(Container $c): SleeperInterface => $c->get(RuntimeInterface::class)
                 ->sleeper(),
-            StartupTaskRunnerInterface::class => static fn(Container $c): StartupTaskRunnerInterface => $c
-                ->get(RuntimeInterface::class)
-                ->startupTaskRunner(),
             ServedSettingsReader::class => static fn(Container $c): ServedSettingsReader => new ServedSettingsReader(
                 $c->get(DirectorySettingsInterface::class),
-                $c->get(StartupTaskRunnerInterface::class),
             ),
             OfferedSaslMechanisms::class => static fn(Container $c): OfferedSaslMechanisms => OfferedSaslMechanisms::of(
                 $c->get(AuthSettings::class),

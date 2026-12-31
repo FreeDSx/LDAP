@@ -26,7 +26,7 @@ interface LongLivedRunnableInterface
     public function run(): void;
 
     /**
-     * Ends the run; safe to call from a signal handler or another coroutine.
+     * Ends the run; safe to call from a signal handler or another task.
      */
     public function stop(): void;
 }

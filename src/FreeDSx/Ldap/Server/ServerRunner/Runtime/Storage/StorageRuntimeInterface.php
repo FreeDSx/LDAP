@@ -18,7 +18,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\StorageConnection
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
+use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\ServerOptions;
 use PDO;
 
@@ -53,7 +53,9 @@ interface StorageRuntimeInterface
     ): WriterQueueInterface;
 
     /**
-     * What the runner needs of the storage and warns about.
+     * What the runner needs of the storage.
+     *
+     * @return list<RequirementInterface>
      */
-    public function checks(ServerOptions $options): ConfigurationChecks;
+    public function requirements(ServerOptions $options): array;
 }

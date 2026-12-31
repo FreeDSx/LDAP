@@ -61,9 +61,6 @@ final class AppendOnlyFile
      */
     private bool $hasGivenUp = false;
 
-    /**
-     * @param ExponentialBackoff $pauses Starts where the jitter still leaves a millisecond, the least a coroutine sleeps.
-     */
     private function __construct(
         private readonly string $path,
         private readonly SleeperInterface $sleeper,
@@ -128,7 +125,7 @@ final class AppendOnlyFile
     }
 
     /**
-     * Reopens the file on every attempt, since it may rotate or another coroutine close it during a pause.
+     * Reopens the file on every attempt, since it may rotate or another task close it during a pause.
      *
      * @return resource
      */

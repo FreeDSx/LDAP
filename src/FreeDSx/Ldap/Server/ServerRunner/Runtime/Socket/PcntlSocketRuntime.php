@@ -37,11 +37,6 @@ class PcntlSocketRuntime implements SocketRuntimeInterface
         return null;
     }
 
-    public function capturesPeerCertificates(): bool
-    {
-        return true;
-    }
-
     public function backlog(): ?int
     {
         return null;

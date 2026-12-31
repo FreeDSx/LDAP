@@ -22,7 +22,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriterQueueInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Writer\WriteScope;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
-use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\Requirement\QueryWorkerRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\SeveralConnectionsStorageRequirement;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\FiberStorageRuntime;
@@ -55,8 +54,8 @@ final class FiberStorageRuntimeTest extends TestCase
         $options = TestServerOptions::defaults();
 
         self::assertEquals(
-            new ConfigurationChecks([new SeveralConnectionsStorageRequirement($options)]),
-            $this->subject->checks($options),
+            [new SeveralConnectionsStorageRequirement($options)],
+            $this->subject->requirements($options),
         );
     }
 
@@ -69,11 +68,11 @@ final class FiberStorageRuntimeTest extends TestCase
         ));
 
         self::assertEquals(
-            new ConfigurationChecks([
+            [
                 new SeveralConnectionsStorageRequirement($options),
                 new QueryWorkerRequirement($this->php),
-            ]),
-            $subject->checks($options),
+            ],
+            $subject->requirements($options),
         );
     }
 

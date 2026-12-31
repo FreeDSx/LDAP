@@ -31,6 +31,4 @@ final class ImmediateWriterQueue implements WriterQueueInterface
     {
         return false;
     }
-
-    public function drain(): void {}
 }

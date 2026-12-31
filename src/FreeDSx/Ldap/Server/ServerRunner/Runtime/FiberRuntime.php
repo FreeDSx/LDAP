@@ -16,8 +16,6 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\BlockingStartupTaskRunner;
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
 use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
 use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
@@ -66,11 +64,6 @@ class FiberRuntime implements RuntimeInterface
     public function stoppableSleeper(): StoppableSleeperInterface
     {
         return new EventLoopStoppableSleeper($this->loop);
-    }
-
-    public function startupTaskRunner(): StartupTaskRunnerInterface
-    {
-        return new BlockingStartupTaskRunner();
     }
 
     /**

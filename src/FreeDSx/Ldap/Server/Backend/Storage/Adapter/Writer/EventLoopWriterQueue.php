@@ -75,11 +75,6 @@ class EventLoopWriterQueue implements WriterQueueInterface
         return $this->scope->isActive();
     }
 
-    /**
-     * Each write is carried out by a task that waits for it, and none is left behind.
-     */
-    public function drain(): void {}
-
     private function writeNextBatch(): void
     {
         $this->isWriting = true;

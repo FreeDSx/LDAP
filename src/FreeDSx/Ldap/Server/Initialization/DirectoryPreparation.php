@@ -13,8 +13,6 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Initialization;
 
-use FreeDSx\Ldap\Server\Initialization\TaskRunner\StartupTaskRunnerInterface;
-
 /**
  * Readies the directory a server holds, whether the process serves it or only seeds, replays, dumps or rebuilds it.
  *
@@ -39,7 +37,6 @@ class DirectoryPreparation implements DirectoryPreparationInterface
         private readonly array $writePreconditions,
         private readonly array $serverContent,
         private readonly array $reloadRequirements,
-        private readonly StartupTaskRunnerInterface $startupTasks,
     ) {}
 
     public function prepareToRead(): void
@@ -53,14 +50,14 @@ class DirectoryPreparation implements DirectoryPreparationInterface
             return;
         }
         $this->assertRequirementsMet();
-        $this->initialize($this->writePreconditions);
+        self::initialize($this->writePreconditions);
         $this->preparedToWrite = true;
     }
 
     public function prepareToServe(): void
     {
         $this->prepareToWrite();
-        $this->initialize($this->serverContent);
+        self::initialize($this->serverContent);
     }
 
     public function prepareToReload(): void
@@ -78,18 +75,11 @@ class DirectoryPreparation implements DirectoryPreparationInterface
     /**
      * @param list<DirectoryInitializerInterface> $initializers
      */
-    private function initialize(array $initializers): void
+    private static function initialize(array $initializers): void
     {
-        if ($initializers === []) {
-            return;
+        foreach ($initializers as $initializer) {
+            $initializer->initialize();
         }
-
-        // The runner provides the runtime context the storage writes need, such as a coroutine under Swoole.
-        $this->startupTasks->run(static function () use ($initializers): void {
-            foreach ($initializers as $initializer) {
-                $initializer->initialize();
-            }
-        });
     }
 
     /**

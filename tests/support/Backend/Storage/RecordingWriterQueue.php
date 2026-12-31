@@ -45,9 +45,4 @@ final class RecordingWriterQueue implements WriterQueueInterface
     {
         return $this->running;
     }
-
-    /**
-     * Nothing is kept between jobs here, so there is nothing to release.
-     */
-    public function drain(): void {}
 }

@@ -45,11 +45,6 @@ class FiberSocketRuntime implements SocketRuntimeInterface
         return new EventLoopWaiter($this->loop);
     }
 
-    public function capturesPeerCertificates(): bool
-    {
-        return true;
-    }
-
     public function backlog(): ?int
     {
         return self::BACKLOG;

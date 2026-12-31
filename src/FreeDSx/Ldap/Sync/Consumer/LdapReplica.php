@@ -99,7 +99,7 @@ final class LdapReplica implements LongLivedRunnableInterface
     }
 
     /**
-     * Stop the daemon and break any in-progress listen; safe to call from a signal handler or another coroutine.
+     * Stop the daemon and break any in-progress listen; safe to call from a signal handler or another task.
      */
     public function stop(): void
     {
