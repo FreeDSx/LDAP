@@ -91,6 +91,7 @@ final class ConfigEntryUuidSqliteTest extends TestCase
                         ConfigDn::Sync,
                         ConfigDn::DataSync,
                         ConfigDn::NodeCredential,
+                        ConfigDn::Schemas,
                     ],
                     true,
                 ),

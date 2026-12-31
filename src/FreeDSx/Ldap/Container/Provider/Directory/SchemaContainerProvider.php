@@ -40,6 +40,21 @@ use FreeDSx\Ldap\Schema\Validation\Syntax\AttributeSyntaxResolver;
 use FreeDSx\Ldap\Schema\Validation\ValueSizeLimits;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\LinkedAttributes;
 use FreeDSx\Ldap\Server\Backend\Storage\Schema\UndefinedAttributeTypes;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\AttributeTypesCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\AttributeUsageCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\DistinctDefinitionsCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\NotReservedCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\NotShippedCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ObjectClassNamesCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\OwnParentCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ParentKindCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ParentUsageCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ReferencesCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\ServerMatchingRulesCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\UnrestrictedBackLinkCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\UnrestrictedParentCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\WellFormedOIDsCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSetChecks;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
 use FreeDSx\Ldap\ServerOptions;
 
@@ -58,6 +73,7 @@ final class SchemaContainerProvider implements ContainerProviderInterface
                 $c->get(ServerOptions::class)->getSchema(),
                 $c->get(ServerOptions::class)->getSchemaConfig()->getChangedAt(),
             ),
+            SchemaSetChecks::class => $this->makeSchemaSetChecks(...),
             Schema::class => static fn(Container $c): Schema => $c->get(ResolvedSchema::class)->schema,
             AttributeTypeSpelling::class => static fn(Container $c): AttributeTypeSpelling => new AttributeTypeSpelling(
                 $c->get(Schema::class),
@@ -71,6 +87,30 @@ final class SchemaContainerProvider implements ContainerProviderInterface
             AttributeSyntaxResolver::class => $this->makeAttributeSyntaxResolver(...),
             EqualityComparatorResolver::class => $this->makeEqualityComparatorResolver(...),
         ];
+    }
+
+    private function makeSchemaSetChecks(): SchemaSetChecks
+    {
+        return new SchemaSetChecks(
+            forNew: [
+                new WellFormedOIDsCheck(),
+                new NotShippedCheck(),
+                new NotReservedCheck(),
+                new ServerMatchingRulesCheck(),
+                new UnrestrictedParentCheck(),
+                new UnrestrictedBackLinkCheck(),
+                new AttributeUsageCheck(),
+                new ParentUsageCheck(),
+                new ParentKindCheck(),
+            ],
+            forEvery: [
+                new DistinctDefinitionsCheck(),
+                new ReferencesCheck(),
+                new AttributeTypesCheck(),
+                new ObjectClassNamesCheck(),
+                new OwnParentCheck(),
+            ],
+        );
     }
 
     private function makeUndefinedAttributeTypes(Container $container): UndefinedAttributeTypes

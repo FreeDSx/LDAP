@@ -34,7 +34,7 @@ readonly class CoveredAttributes
     /**
      * The attributes a rule allowing every one does not reach.
      */
-    private const PROTECTED = [
+    public const PROTECTED = [
         AttributeTypeOid::NAME_USER_PASSWORD,
         PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
         PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,

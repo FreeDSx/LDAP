@@ -177,6 +177,72 @@ final class SubschemaEntryParserTest extends TestCase
         );
     }
 
+    public function test_strict_rejects_two_different_definitions_of_one_attribute(): void
+    {
+        $this->expectException(SchemaParseException::class);
+        $this->expectExceptionMessage('The name or OID "1.3.6.1.4.1.99999.1.1" is used by two different definitions.');
+
+        $this->subject->parse(
+            $this->entry([
+                'attributeTypes' => [
+                    "( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' SUP name X-CONFIDENTIAL 'TRUE' )",
+                    "( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' SUP name )",
+                ],
+            ]),
+            SchemaLoadMode::Strict,
+        );
+    }
+
+    public function test_strict_accepts_the_same_definition_twice(): void
+    {
+        $schema = $this->subject->parse(
+            $this->entry([
+                'attributeTypes' => [
+                    "( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' SUP name )",
+                    "(  1.3.6.1.4.1.99999.1.1  NAME 'vendorTicket'  SUP name )",
+                ],
+            ]),
+            SchemaLoadMode::Strict,
+        );
+
+        self::assertCount(
+            1,
+            $schema->getAttributeTypes(),
+        );
+    }
+
+    public function test_strict_accepts_an_attribute_and_an_object_class_with_one_oid(): void
+    {
+        $schema = $this->subject->parse(
+            $this->entry([
+                'attributeTypes' => ["( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' SUP name )"],
+                'objectClasses' => ["( 1.3.6.1.4.1.99999.1.1 NAME 'vendorRecord' SUP top )"],
+            ]),
+            SchemaLoadMode::Strict,
+        );
+
+        self::assertNotNull($schema->getAttributeType('vendorTicket'));
+        self::assertNotNull($schema->getObjectClass('vendorRecord'));
+    }
+
+    public function test_lenient_keeps_the_last_of_two_different_definitions(): void
+    {
+        $schema = $this->subject->parse(
+            $this->entry([
+                'attributeTypes' => [
+                    "( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' DESC 'first' SUP name )",
+                    "( 1.3.6.1.4.1.99999.1.1 NAME 'vendorTicket' DESC 'last' SUP name )",
+                ],
+            ]),
+            SchemaLoadMode::Lenient,
+        );
+
+        self::assertSame(
+            'last',
+            $schema->getAttributeType('vendorTicket')?->desc,
+        );
+    }
+
     public function test_lenient_skips_only_the_malformed_definition(): void
     {
         $schema = $this->subject->parse(
