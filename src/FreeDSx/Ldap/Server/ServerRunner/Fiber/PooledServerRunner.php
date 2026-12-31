@@ -26,7 +26,6 @@ use function ceil;
 use function pcntl_signal_dispatch;
 
 use const SIGHUP;
-use const SIGTERM;
 
 /**
  * Has several processes serve the clients of one listener, and serves none itself.
@@ -121,7 +120,7 @@ class PooledServerRunner implements ServerRunnerInterface
 
     private function stop(SocketServerInterface $listener): void
     {
-        $this->processes->signal(SIGTERM);
+        $this->processes->stop();
         // Shutting the listener down fails an accept that still waits on it.
         $this->sleeper->sleep(self::POLL_SECONDS);
         $listener->close();

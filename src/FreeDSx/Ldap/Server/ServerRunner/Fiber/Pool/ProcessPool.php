@@ -29,6 +29,7 @@ use Throwable;
 use function array_keys;
 
 use const SIGKILL;
+use const SIGTERM;
 
 /**
  * Starts the processes of a pool, and replaces each one that ends.
@@ -43,6 +44,8 @@ class ProcessPool
      * What a forked process ends with once it has reported an error.
      */
     private const EXITED_ON_ERROR = 1;
+
+    private bool $isStopping = false;
 
     /**
      * @param list<ProcessSlot> $slots
@@ -78,6 +81,15 @@ class ProcessPool
         foreach ($this->slots as $slot) {
             $slot->skipDelay();
         }
+    }
+
+    /**
+     * Has every process finish its work and end.
+     */
+    public function stop(): void
+    {
+        $this->isStopping = true;
+        $this->signal(SIGTERM);
     }
 
     public function signal(int $signal): void
@@ -232,6 +244,11 @@ class ProcessPool
         ProcessSlot $slot,
         ChildExit $exit,
     ): void {
+        // An exiting process has no signal handlers left and dies from the signal.
+        if ($this->isStopping && $exit->signal === SIGTERM) {
+            return;
+        }
+
         if ($exit->signal !== null) {
             $this->reportLost(
                 $slot,
