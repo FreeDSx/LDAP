@@ -50,6 +50,16 @@ interface ChangeRecorderInterface
     ): void;
 
     /**
+     * Hold back what a bulk load adds from here on, without any adds that an earlier attempt left.
+     */
+    public function holdAdds(): void;
+
+    /**
+     * Record the adds held back, in the order they were made.
+     */
+    public function appendHeldAdds(): void;
+
+    /**
      * Whether anything is kept at all.
      */
     public function records(): bool;

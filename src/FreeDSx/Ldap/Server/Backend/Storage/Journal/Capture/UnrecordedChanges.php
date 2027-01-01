@@ -43,6 +43,10 @@ final readonly class UnrecordedChanges implements ChangeRecorderInterface
         WriteContext $context,
     ): void {}
 
+    public function holdAdds(): void {}
+
+    public function appendHeldAdds(): void {}
+
     public function records(): bool
     {
         return false;

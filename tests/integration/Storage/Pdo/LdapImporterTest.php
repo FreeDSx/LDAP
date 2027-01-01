@@ -20,7 +20,10 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalConfig;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Storage\KeyedNamingContexts;
 
@@ -36,9 +39,14 @@ final class LdapImporterTest extends TestCase
 
     private ReadEntryInterface $reader;
 
+    private CapturingAuditSink $sink;
+
     protected function setUp(): void
     {
-        $container = KeyedNamingContexts::in(Container::forServer(TestServerOptions::sqlite()));
+        $this->sink = new CapturingAuditSink();
+        $container = KeyedNamingContexts::in(Container::forServer(
+            TestServerOptions::sqlite()->setChangeJournalConfig(new ChangeJournalConfig($this->sink)),
+        ));
         $this->subject = $container->get(LdapImporter::class);
         $this->reader = $container->get(ReadEntryInterface::class);
     }
@@ -62,19 +70,49 @@ final class LdapImporterTest extends TestCase
         $this->subject->importEntries([
             $this->base(),
             $this->team(self::ALICE . "#'0101'B"),
-            Entry::fromArray(
-                self::ALICE,
-                [
-                    'objectClass' => ['person'],
-                    'cn' => ['Alice'],
-                    'sn' => ['Alice'],
-                ],
-            ),
+            $this->alice(),
         ]);
 
         self::assertSame(
             [self::ALICE . "#'0101'B"],
             $this->reader->find(new Dn(self::TEAM))?->get('uniqueMember')?->getValues(),
+        );
+    }
+
+    public function test_only_the_entries_of_a_stored_load_are_audited_each_of_them_once(): void
+    {
+        try {
+            $this->subject->importEntries([
+                $this->base(),
+                $this->team('cn=Ghost,dc=example,dc=com'),
+            ]);
+            self::fail('The load names an entry that it never stores.');
+        } catch (OperationException) {
+        }
+
+        $this->subject->importEntries([
+            $this->base(),
+            $this->alice(),
+        ]);
+
+        self::assertSame(
+            [self::BASE, self::ALICE],
+            array_map(
+                static fn(ChangeRecord $record): string => $record->change->dn->toString(),
+                $this->sink->written,
+            ),
+        );
+    }
+
+    private function alice(): Entry
+    {
+        return Entry::fromArray(
+            self::ALICE,
+            [
+                'objectClass' => ['person'],
+                'cn' => ['Alice'],
+                'sn' => ['Alice'],
+            ],
         );
     }
 

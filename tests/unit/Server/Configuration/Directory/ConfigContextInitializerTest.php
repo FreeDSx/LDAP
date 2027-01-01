@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\UnlockedRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\HeldAdds;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigContextBuilder;
@@ -132,6 +133,7 @@ final class ConfigContextInitializerTest extends TestCase
                 new ChangeRecorder(
                     $this->journal,
                     NamingContextRegistry::forServer(),
+                    new HeldAdds(),
                 ),
             ),
             $this->storage,
