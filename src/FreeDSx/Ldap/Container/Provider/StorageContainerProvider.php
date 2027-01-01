@@ -81,6 +81,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditingChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\HeldAdds;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\UnrecordedChanges;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
@@ -537,6 +538,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
         return new ChangeRecorder(
             $container->get(ChangeJournalInterface::class),
             $container->get(NamingContextRegistry::class),
+            new HeldAdds(),
             $options->getLogger() ?? new NullLogger(),
         );
     }

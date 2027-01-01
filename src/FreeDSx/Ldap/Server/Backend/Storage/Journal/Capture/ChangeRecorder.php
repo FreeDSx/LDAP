@@ -35,12 +35,23 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
     public function __construct(
         private ChangeJournalInterface $journal,
         private NamingContextRegistry $namingContexts,
+        private HeldAdds $heldAdds,
         private LoggerInterface $logger = new NullLogger(),
     ) {}
 
     public function records(): bool
     {
         return true;
+    }
+
+    public function holdAdds(): void
+    {
+        $this->heldAdds->start();
+    }
+
+    public function appendHeldAdds(): void
+    {
+        $this->heldAdds->appendTo($this->journal);
     }
 
     public function recordAdd(
@@ -110,7 +121,19 @@ final readonly class ChangeRecorder implements ChangeRecorderInterface
             return;
         }
 
+        if ($type === ChangeType::Add && $this->isHeld($context)) {
+            $this->heldAdds->hold($change);
+
+            return;
+        }
+
         $this->journal->append($change);
+    }
+
+    private function isHeld(WriteContext $context): bool
+    {
+        return $context->bulkLoadOptions() !== null
+            && $this->heldAdds->isHolding();
     }
 
     /**

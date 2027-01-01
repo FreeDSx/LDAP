@@ -27,7 +27,9 @@ use FreeDSx\Ldap\Server\Backend\Storage\Directory\SubtreeEnumerator;
 use FreeDSx\Ldap\Server\Backend\Storage\Export\DirectoryDumper;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\FilterEvaluatorInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\LinkedLeafWitness;
+use FreeDSx\Ldap\Server\Backend\Storage\Import\BulkLoadTransaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Write\OfflineWrites;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ReferenceGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Replay\ReplayedPasswordResetHandler;
@@ -95,7 +97,10 @@ final class OfflineContainerProvider implements ContainerProviderInterface
 
         return new LdapImporter(
             $container->get(ReadEntryInterface::class),
-            $container->get(CurrentSchemaTransaction::class),
+            new BulkLoadTransaction(
+                $container->get(CurrentSchemaTransaction::class),
+                $container->get(ChangeRecorderInterface::class),
+            ),
             new WriteRequestRouter(
                 $container->get(WriteOperationDispatcher::class),
                 $container->get(WriteCommandFactory::class),

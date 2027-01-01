@@ -19,10 +19,12 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\HeldAdds;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\MovedEntry;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Write\BulkLoadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\WriteContext;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
@@ -46,6 +48,7 @@ final class ChangeRecorderTest extends TestCase
         $this->subject = new ChangeRecorder(
             $this->journal,
             NamingContextRegistry::forServer(),
+            new HeldAdds(),
         );
         $this->context = new WriteContext(
             BindToken::fromDn('cn=admin,dc=example,dc=com'),
@@ -72,6 +75,53 @@ final class ChangeRecorderTest extends TestCase
         self::assertSame(
             'cn=admin,dc=example,dc=com',
             $record->change->authzId->getValue(),
+        );
+    }
+
+    public function test_only_the_held_adds_of_a_bulk_load_are_journaled_later(): void
+    {
+        $this->subject->holdAdds();
+        $this->subject->recordAdd(
+            $this->entry('cn=a,dc=example,dc=com'),
+            $this->bulkLoad(),
+        );
+        $this->subject->recordAdd(
+            $this->entry('cn=other,dc=example,dc=com'),
+            $this->context,
+        );
+        $this->subject->recordAdd(
+            $this->entry('cn=b,dc=example,dc=com'),
+            $this->bulkLoad(),
+        );
+        $this->subject->appendHeldAdds();
+
+        self::assertSame(
+            [
+                'cn=other,dc=example,dc=com',
+                'cn=a,dc=example,dc=com',
+                'cn=b,dc=example,dc=com',
+            ],
+            $this->journaledDNs(),
+        );
+    }
+
+    public function test_adds_held_by_an_earlier_attempt_are_not_journaled(): void
+    {
+        $this->subject->holdAdds();
+        $this->subject->recordAdd(
+            $this->entry('cn=a,dc=example,dc=com'),
+            $this->bulkLoad(),
+        );
+        $this->subject->holdAdds();
+        $this->subject->recordAdd(
+            $this->entry('cn=b,dc=example,dc=com'),
+            $this->bulkLoad(),
+        );
+        $this->subject->appendHeldAdds();
+
+        self::assertSame(
+            ['cn=b,dc=example,dc=com'],
+            $this->journaledDNs(),
         );
     }
 
@@ -196,6 +246,7 @@ final class ChangeRecorderTest extends TestCase
         $recorder = new ChangeRecorder(
             $this->journal,
             NamingContextRegistry::forServer(),
+            new HeldAdds(),
             $logger,
         );
 
@@ -298,6 +349,7 @@ final class ChangeRecorderTest extends TestCase
         $recorder = new ChangeRecorder(
             $this->journal,
             NamingContextRegistry::forServer(),
+            new HeldAdds(),
             $logger,
         );
 
@@ -332,6 +384,29 @@ final class ChangeRecorderTest extends TestCase
         return WriteContext::bookkeeping(
             new SystemToken(),
             new ControlBag(),
+        );
+    }
+
+    private function bulkLoad(): WriteContext
+    {
+        return WriteContext::bulkLoad(
+            new SystemToken(),
+            new ControlBag(),
+            new BulkLoadOptions(),
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function journaledDNs(): array
+    {
+        return array_map(
+            static fn(ChangeRecord $record): string => $record->change->dn->toString(),
+            iterator_to_array(
+                $this->journal->read(),
+                preserve_keys: false,
+            ),
         );
     }
 
