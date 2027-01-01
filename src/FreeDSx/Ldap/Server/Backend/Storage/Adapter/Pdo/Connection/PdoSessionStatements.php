@@ -62,6 +62,9 @@ readonly class PdoSessionStatements
             'PRAGMA synchronous = ' . ($this->config->getSqliteDurableCommits() ? 'FULL' : 'NORMAL'),
             'PRAGMA mmap_size = ' . $this->config->getSqliteMmapSize(),
             'PRAGMA journal_mode = WAL',
+            // The storage cleans up the log itself.
+            'PRAGMA wal_autocheckpoint = 0',
+            'PRAGMA journal_size_limit = 0',
             'PRAGMA foreign_keys = ON',
             'PRAGMA temp_store = MEMORY',
             // SQLite only ever lowers this limit of the whole process, and repeating it changes nothing.

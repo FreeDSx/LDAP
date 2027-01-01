@@ -27,6 +27,9 @@ use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\ServerContainerTrait;
 
+use function clearstatcache;
+use function filesize;
+
 final class PdoStorageContainerProviderTest extends TestCase
 {
     use ServerContainerTrait;
@@ -105,5 +108,38 @@ final class PdoStorageContainerProviderTest extends TestCase
             $this->tableNames($this->database->connect()),
         );
         unset($connection);
+    }
+
+    public function test_the_log_of_a_large_write_does_not_stay_behind(): void
+    {
+        $connection = Container::forServer(TestServerOptions::forStorage($this->database->config()))
+            ->get(PdoConnection::class);
+
+        $this->write(
+            $connection,
+            'CREATE TABLE large AS SELECT zeroblob(70000000)',
+        );
+        $this->write(
+            $connection,
+            'CREATE TABLE small (id INTEGER)',
+        );
+        clearstatcache();
+
+        self::assertLessThan(
+            1_000_000,
+            filesize($this->database->path . '-wal'),
+        );
+        unset($connection);
+    }
+
+    private function write(
+        PdoConnection $connection,
+        string $statement,
+    ): void {
+        $connection->atomic(
+            static fn(): int => $connection->usingPdo(
+                static fn(PDO $pdo): int => (int) $pdo->exec($statement),
+            ),
+        );
     }
 }
