@@ -17,16 +17,20 @@ use function count;
 use function fopen;
 use function fread;
 use function fseek;
+use function fstat;
 use function fwrite;
 use function sprintf;
+use function str_repeat;
+use function stream_get_meta_data;
 use function stream_set_read_buffer;
 use function stream_set_write_buffer;
 use function strlen;
 use function sys_get_temp_dir;
+use function tmpfile;
 use function unlink;
 
 /**
- * One process's handle on a file it shares with the processes it was forked with.
+ * One process's handle on a file it shares with other processes.
  *
  * @internal
  *
@@ -42,7 +46,7 @@ class SharedFile
     private function __construct(private $handle) {}
 
     /**
-     * Opens a new file once for each process since a handle they share would have one position for all.
+     * Opens a new file once for each process to fork since a handle they share would have one position for all.
      *
      * @return non-empty-list<self>
      * @throws FileException
@@ -65,6 +69,67 @@ class SharedFile
         }
 
         return $files;
+    }
+
+    /**
+     * Creates a file that other processes open by its path and that is deleted when this process closes it.
+     *
+     * @throws FileException
+     */
+    public static function create(): self
+    {
+        $handle = @tmpfile();
+        if ($handle === false) {
+            throw new FileException('Unable to create a file to share between processes.');
+        }
+
+        return new self(self::unbuffered($handle));
+    }
+
+    /**
+     * @throws FileException
+     */
+    public static function open(string $path): self
+    {
+        $handle = @fopen(
+            $path,
+            'r+b',
+        );
+        if ($handle === false) {
+            throw new FileException(sprintf(
+                'Unable to open "%s" to share it between processes.',
+                $path,
+            ));
+        }
+
+        return new self(self::unbuffered($handle));
+    }
+
+    public function path(): string
+    {
+        return stream_get_meta_data($this->handle)['uri'] ?? '';
+    }
+
+    /**
+     * Makes the file at least this long with zeros, and keeps what it holds.
+     *
+     * @throws FileException
+     */
+    public function fillTo(int $length): void
+    {
+        $size = fstat($this->handle)['size']
+            ?? throw new FileException('Unable to read the size of a file shared between processes.');
+        if ($size >= $length) {
+            return;
+        }
+
+        $this->write(
+            $size,
+            str_repeat(
+                "\0",
+                $length - $size,
+            ),
+        );
     }
 
     /**
@@ -107,20 +172,11 @@ class SharedFile
     }
 
     /**
-     * @throws FileException
+     * @param resource $handle
+     * @return resource
      */
-    private static function open(string $path): self
+    private static function unbuffered($handle)
     {
-        $handle = @fopen(
-            $path,
-            'r+b',
-        );
-        if ($handle === false) {
-            throw new FileException(sprintf(
-                'Unable to open "%s" to share it between processes.',
-                $path,
-            ));
-        }
         // A buffer would hide what the other processes wrote since.
         stream_set_read_buffer(
             $handle,
@@ -131,6 +187,6 @@ class SharedFile
             0,
         );
 
-        return new self($handle);
+        return $handle;
     }
 }
