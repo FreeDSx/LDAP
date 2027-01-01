@@ -28,8 +28,6 @@ use function array_filter;
 use function microtime;
 use function usleep;
 
-use const SIGTERM;
-
 /**
  * Runs each background task in a process of its own, and tells when and how those processes end.
  *
@@ -84,8 +82,7 @@ class TaskProcesses
                 $reporter,
             ),
             $onStarted,
-            static function (): void {},
-            $reporter,
+            reporter: $reporter,
         );
     }
 
@@ -109,7 +106,7 @@ class TaskProcesses
     public function end(array $children): void
     {
         foreach ($children as $child) {
-            $child->signal(SIGTERM);
+            $child->stop();
         }
 
         $deadline = microtime(true) + $this->gracefulStopSeconds;
@@ -126,6 +123,7 @@ class TaskProcesses
 
         foreach ($pending as $child) {
             $child->kill();
+            $child->awaitEnd();
         }
     }
 

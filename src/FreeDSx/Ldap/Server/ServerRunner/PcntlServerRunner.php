@@ -396,7 +396,7 @@ class PcntlServerRunner implements ServerRunnerInterface
 
         // Ask nicely first...
         $this->backgroundTasks->stop();
-        $this->childProcesses->signal(SIGTERM);
+        $this->childProcesses->stop();
         $this->events()->record(ServerEvent::ShutdownDraining);
 
         $waitTime = 0;

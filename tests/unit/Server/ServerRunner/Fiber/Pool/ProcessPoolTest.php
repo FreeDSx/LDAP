@@ -22,6 +22,7 @@ use FreeDSx\Ldap\Server\Metrics\Observation\ReplicaState;
 use FreeDSx\Ldap\Server\Metrics\Recorder\StoredMetricsRecorder;
 use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Forked\ForkedProcessStarter;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PooledProcessInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
@@ -231,19 +232,26 @@ final class ProcessPoolTest extends TestCase
         UnforkedChildForker $forker,
         LoggerInterface $logger,
     ): ProcessPool {
+        $process = $this->createStub(PooledProcessInterface::class);
+        $events = new EventLogger(
+            $logger,
+            EventLogPolicy::default(),
+        );
+
         return new ProcessPool(
             [$this->slot(0), $this->slot(1)],
-            $forker,
+            new ForkedProcessStarter(
+                [$process, $process],
+                $forker,
+                $events,
+            ),
             $this->counters,
             new ProcessMetrics(
                 new StoredMetricsRecorder($this->storeOfPool),
                 $this->storeOfPool,
             ),
             $this->clock,
-            new EventLogger(
-                $logger,
-                EventLogPolicy::default(),
-            ),
+            $events,
         );
     }
 
@@ -251,7 +259,6 @@ final class ProcessPoolTest extends TestCase
     {
         return new ProcessSlot(
             $id,
-            $this->createStub(PooledProcessInterface::class),
             new RestartTracker(new RestartPolicy(
                 new ExponentialBackoff(
                     base: 0.5,

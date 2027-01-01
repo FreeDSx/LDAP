@@ -22,15 +22,10 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Socket\SocketServerInterface;
 use Throwable;
 
 use function array_keys;
-
-use const SIGKILL;
-use const SIGTERM;
 
 /**
  * Starts the processes of a pool, and replaces each one that ends.
@@ -42,19 +37,12 @@ use const SIGTERM;
 class ProcessPool
 {
     /**
-     * What a forked process ends with once it has reported an error.
-     */
-    private const EXITED_ON_ERROR = 1;
-
-    private bool $isStopping = false;
-
-    /**
      * @param list<ProcessSlot> $slots
      * @param ?ProcessMetrics $metrics What cn=monitor reads of the processes, or null when it is disabled.
      */
     public function __construct(
         private readonly array $slots,
-        private readonly ChildForker $forker,
+        private readonly ProcessStarterInterface $starter,
         private readonly ProcessCounters $counters,
         private readonly ?ProcessMetrics $metrics,
         private readonly ClockInterface $clock,
@@ -91,14 +79,15 @@ class ProcessPool
      */
     public function stop(): void
     {
-        $this->isStopping = true;
-        $this->signal(SIGTERM);
+        foreach ($this->running() as $process) {
+            $process->stop();
+        }
     }
 
-    public function signal(int $signal): void
+    public function reload(): void
     {
-        foreach ($this->running() as $child) {
-            $child->signal($signal);
+        foreach ($this->running() as $process) {
+            $process->reload();
         }
     }
 
@@ -112,8 +101,8 @@ class ProcessPool
      */
     public function reap(): void
     {
-        foreach ($this->running() as $index => $child) {
-            $exit = $child->reap();
+        foreach ($this->running() as $index => $process) {
+            $exit = $process->reap();
             if ($exit !== null) {
                 $this->end(
                     $this->slots[$index],
@@ -129,11 +118,13 @@ class ProcessPool
     public function kill(): void
     {
         $running = $this->running();
-        // One that is slow to end must not keep the others from the signal.
-        $this->signal(SIGKILL);
+        // Waiting for one that is slow to end must not keep the others running.
+        foreach ($running as $process) {
+            $process->kill();
+        }
 
-        foreach ($running as $index => $child) {
-            $child->kill();
+        foreach ($running as $index => $process) {
+            $process->awaitEnd();
             $this->slots[$index]->ended(
                 $this->now(),
                 wasLost: true,
@@ -150,15 +141,15 @@ class ProcessPool
     }
 
     /**
-     * @return array<int, ChildProcess> By the index of their slot.
+     * @return array<int, RunningProcessInterface> By the index of their slot.
      */
     private function running(): array
     {
         $running = [];
         foreach ($this->slots as $index => $slot) {
-            $child = $slot->child();
-            if ($child !== null) {
-                $running[$index] = $child;
+            $process = $slot->process();
+            if ($process !== null) {
+                $running[$index] = $process;
             }
         }
 
@@ -170,17 +161,10 @@ class ProcessPool
         SocketServerInterface $listener,
     ): void {
         try {
-            $this->forker->start(
-                $slot->name(),
-                fn() => $this->runForked(
-                    $slot,
-                    $listener,
-                ),
-                fn(ChildProcess $child) => $slot->started(
-                    $child,
-                    $this->now(),
-                ),
-                fn() => $this->reportDelay($slot),
+            $process = $this->starter->start(
+                $slot->id,
+                $listener,
+                $slot->wasLost(),
             );
         } catch (ForkFailedException $e) {
             $slot->notStarted($this->now());
@@ -189,26 +173,15 @@ class ProcessPool
                 ProcessLostReason::NotStarted,
                 cause: $e,
             );
-        }
-    }
 
-    private function runForked(
-        ProcessSlot $slot,
-        SocketServerInterface $listener,
-    ): void {
-        try {
-            $slot->run($listener);
-        } catch (Throwable $e) {
-            $this->reportLost(
-                $slot,
-                ProcessLostReason::Error,
-                cause: $e,
-            );
-
-            exit(self::EXITED_ON_ERROR);
+            return;
         }
 
-        exit(0);
+        $slot->started(
+            $process,
+            $this->now(),
+        );
+        $this->reportDelay($slot);
     }
 
     private function end(
@@ -217,7 +190,7 @@ class ProcessPool
     ): void {
         $slot->ended(
             $this->now(),
-            wasLost: $exit->exitCode !== 0,
+            wasLost: !$exit->isClean(),
         );
         $this->reportEnd(
             $slot,
@@ -249,12 +222,7 @@ class ProcessPool
         ProcessSlot $slot,
         ChildExit $exit,
     ): void {
-        // An exiting process has no signal handlers left and dies from the signal.
-        if ($this->isStopping && $exit->signal === SIGTERM) {
-            return;
-        }
-
-        if ($exit->signal !== null) {
+        if ($exit->isFromSignal()) {
             $this->reportLost(
                 $slot,
                 ProcessLostReason::Killed,
@@ -264,7 +232,7 @@ class ProcessPool
             return;
         }
 
-        if ($exit->exitCode > self::EXITED_ON_ERROR) {
+        if ($exit->exitCode > ProcessStarterInterface::REPORTED_ERROR_EXIT_CODE) {
             $this->reportLost(
                 $slot,
                 ProcessLostReason::Exited,

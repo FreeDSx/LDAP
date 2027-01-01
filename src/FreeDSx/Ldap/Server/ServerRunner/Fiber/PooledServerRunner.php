@@ -25,8 +25,6 @@ use FreeDSx\Socket\SocketServerInterface;
 use function ceil;
 use function pcntl_signal_dispatch;
 
-use const SIGHUP;
-
 /**
  * Has several processes serve the clients of one listener, and serves none itself.
  *
@@ -110,10 +108,10 @@ class PooledServerRunner implements ServerRunnerInterface
             $this->isReloadRequested = false;
             $this->reloadRounds->request();
             $this->processes->skipDelays();
-            $this->processes->signal(SIGHUP);
+            $this->processes->reload();
         } elseif ($applied > $this->appliedRound) {
             // A process that failed the reload before now cannot know that it worked in another.
-            $this->processes->signal(SIGHUP);
+            $this->processes->reload();
         }
         $this->appliedRound = $applied;
     }

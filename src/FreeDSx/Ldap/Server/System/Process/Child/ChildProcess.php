@@ -18,6 +18,7 @@ use function pcntl_waitpid;
 use function posix_kill;
 
 use const SIGKILL;
+use const SIGTERM;
 use const WNOHANG;
 
 /**
@@ -71,11 +72,23 @@ class ChildProcess
     }
 
     /**
-     * Ends the child at once, and returns when it is gone.
+     * Asks the child to finish its work and end.
+     */
+    public function stop(): void
+    {
+        $this->signal(SIGTERM);
+    }
+
+    /**
+     * Ends the child whatever it does, without waiting until it is gone.
      */
     public function kill(): void
     {
         $this->signal(SIGKILL);
+    }
+
+    public function awaitEnd(): void
+    {
         $this->exit ??= $this->wait();
     }
 

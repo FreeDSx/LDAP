@@ -13,10 +13,9 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PooledProcessInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\RunningProcessInterface;
 use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
-use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +28,6 @@ final class ProcessSlotTest extends TestCase
     {
         $this->subject = new ProcessSlot(
             0,
-            $this->createMock(PooledProcessInterface::class),
             new RestartTracker(new RestartPolicy(
                 new ExponentialBackoff(
                     base: 0.5,
@@ -45,7 +43,7 @@ final class ProcessSlotTest extends TestCase
     {
         $isDueBefore = $this->subject->isDue(100.0);
         $this->subject->started(
-            new ChildProcess(1234),
+            $this->createStub(RunningProcessInterface::class),
             100.0,
         );
 
@@ -58,7 +56,7 @@ final class ProcessSlotTest extends TestCase
     public function test_a_process_that_ended_early_is_replaced_after_a_wait_that_a_reload_skips(): void
     {
         $this->subject->started(
-            new ChildProcess(1234),
+            $this->createStub(RunningProcessInterface::class),
             100.0,
         );
         $this->subject->ended(
@@ -92,7 +90,7 @@ final class ProcessSlotTest extends TestCase
     public function test_a_process_that_ended_after_a_long_run_is_replaced_at_once(): void
     {
         $this->subject->started(
-            new ChildProcess(1234),
+            $this->createStub(RunningProcessInterface::class),
             100.0,
         );
         $this->subject->ended(

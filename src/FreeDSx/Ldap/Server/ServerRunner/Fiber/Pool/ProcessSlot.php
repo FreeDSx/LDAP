@@ -13,9 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
-use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
-use FreeDSx\Socket\SocketServerInterface;
 
 /**
  * One place in a pool that another process takes each time the last one has ended.
@@ -26,7 +24,7 @@ use FreeDSx\Socket\SocketServerInterface;
  */
 class ProcessSlot
 {
-    private ?ChildProcess $child = null;
+    private ?RunningProcessInterface $process = null;
 
     private float $startedAt = 0.0;
 
@@ -36,38 +34,28 @@ class ProcessSlot
 
     public function __construct(
         public readonly int $id,
-        private readonly PooledProcessInterface $process,
         private readonly RestartTracker $restarts,
     ) {}
-
-    public function name(): string
-    {
-        return $this->process->name($this->id);
-    }
-
-    /**
-     * Runs its process, within the fork made for it.
-     */
-    public function run(SocketServerInterface $listener): void
-    {
-        $this->process->run(
-            $this->id,
-            $listener,
-            $this->wasLost,
-        );
-    }
 
     /**
      * The process running in it, or null while there is none.
      */
-    public function child(): ?ChildProcess
+    public function process(): ?RunningProcessInterface
     {
-        return $this->child;
+        return $this->process;
+    }
+
+    /**
+     * Whether its last process ended unexpectedly.
+     */
+    public function wasLost(): bool
+    {
+        return $this->wasLost;
     }
 
     public function isDue(float $now): bool
     {
-        return $this->child === null && $now >= $this->dueAt;
+        return $this->process === null && $now >= $this->dueAt;
     }
 
     /**
@@ -79,10 +67,10 @@ class ProcessSlot
     }
 
     public function started(
-        ChildProcess $child,
+        RunningProcessInterface $process,
         float $now,
     ): void {
-        $this->child = $child;
+        $this->process = $process;
         $this->startedAt = $now;
     }
 
@@ -95,13 +83,13 @@ class ProcessSlot
     }
 
     /**
-     * @param bool $wasLost Whether the process ended without being told to.
+     * @param bool $wasLost Whether the process ended unexpectedly.
      */
     public function ended(
         float $now,
         bool $wasLost,
     ): void {
-        $this->child = null;
+        $this->process = null;
         $this->wasLost = $wasLost;
         $this->dueAt = $now + $this->restarts->ended((int) (($now - $this->startedAt) * 1000));
     }
