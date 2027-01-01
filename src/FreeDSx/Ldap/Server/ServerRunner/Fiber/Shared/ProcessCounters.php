@@ -26,7 +26,6 @@ use function is_int;
 use function max;
 use function min;
 use function pack;
-use function str_repeat;
 use function unpack;
 
 /**
@@ -50,13 +49,7 @@ class ProcessCounters
     public function __construct(private readonly array $files)
     {
         $this->process = array_key_last($files);
-        $files[$this->process]->write(
-            0,
-            str_repeat(
-                "\0",
-                $this->size(),
-            ),
-        );
+        $files[$this->process]->fillTo($this->size());
     }
 
     /**

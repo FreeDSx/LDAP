@@ -16,7 +16,6 @@ namespace FreeDSx\Ldap\Server\System\Files;
 use function array_key_last;
 use function array_map;
 use function count;
-use function str_repeat;
 use function str_split;
 use function strlen;
 
@@ -61,13 +60,7 @@ class SharedTexts
         $this->processes = count($files);
         $this->process = array_key_last($files);
         $this->file = $files[$this->process];
-        $this->file->write(
-            0,
-            str_repeat(
-                "\0",
-                $this->processes * self::TEXT_BYTES,
-            ),
-        );
+        $this->file->fillTo($this->processes * self::TEXT_BYTES);
     }
 
     /**

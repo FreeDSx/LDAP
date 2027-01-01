@@ -47,6 +47,45 @@ final class SharedFileTest extends TestCase
         );
     }
 
+    public function test_a_file_opened_by_its_path_keeps_what_it_holds_when_it_is_filled_up(): void
+    {
+        $created = SharedFile::create();
+        $created->write(
+            0,
+            'abcd',
+        );
+
+        $opened = SharedFile::open($created->path());
+        $opened->fillTo(6);
+        $opened->fillTo(2);
+
+        self::assertSame(
+            "abcd\0\0",
+            $created->read(
+                0,
+                6,
+            ),
+        );
+    }
+
+    public function test_a_created_file_is_deleted_once_it_is_closed(): void
+    {
+        $created = SharedFile::create();
+        $path = $created->path();
+        $existsWhileOpen = is_file($path);
+
+        unset($created);
+        clearstatcache();
+
+        self::assertSame(
+            [true, false],
+            [
+                $existsWhileOpen,
+                is_file($path),
+            ],
+        );
+    }
+
     public function test_reading_more_than_the_file_holds_is_refused(): void
     {
         [$file] = SharedFile::openForEach(1);
