@@ -34,9 +34,10 @@ final class SchemaConfig
         SchemaResource::Config,
     ];
 
-    private SchemaValidationMode $validationMode = SchemaValidationMode::Strict;
+    // Static to keep it out of serialized options.
+    private static ?Schema $shipped = null;
 
-    private ?Schema $resolved = null;
+    private SchemaValidationMode $validationMode = SchemaValidationMode::Strict;
 
     /**
      * How strictly entries are validated against the schema on add and modify.
@@ -60,7 +61,7 @@ final class SchemaConfig
      */
     public function resolve(): Schema
     {
-        return $this->resolved ??= self::mergeShipped();
+        return self::$shipped ??= self::mergeShipped();
     }
 
     /**

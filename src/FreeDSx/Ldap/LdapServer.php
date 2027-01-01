@@ -65,10 +65,14 @@ class LdapServer
 {
     private Container $container;
 
+    /**
+     * @throws InvalidArgumentException when the setup file returns no function
+     */
     public function __construct(
         private readonly ServerOptions $options,
         ?Container $container = null,
     ) {
+        $this->options->runSetupFile();
         $this->container = $container ?? Container::forServer($this->options);
     }
 

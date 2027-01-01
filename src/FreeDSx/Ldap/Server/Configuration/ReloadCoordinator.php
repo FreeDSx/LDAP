@@ -212,6 +212,7 @@ final class ReloadCoordinator
 
         try {
             $reloaded = $reloader->reload($current);
+            $reloaded->runSetupFile();
 
             foreach ([$reloaded, $current] as $options) {
                 $this->assertSameNamingContexts(

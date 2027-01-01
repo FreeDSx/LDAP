@@ -38,6 +38,8 @@ final class ServerOptions implements ServerListenerOptionsInterface
 {
     use ServerListenerOptionsTrait;
 
+    use SetupFileTrait;
+
     private ?string $dseAltServer = null;
 
     private string $dseVendorName = 'FreeDSx';

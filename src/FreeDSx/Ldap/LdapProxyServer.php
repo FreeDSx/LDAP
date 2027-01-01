@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap;
 
+use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
@@ -30,10 +31,14 @@ final class LdapProxyServer
 {
     private readonly Container $container;
 
+    /**
+     * @throws InvalidArgumentException when the setup file returns no function
+     */
     public function __construct(
         private readonly ProxyOptions $options,
         ?Container $container = null,
     ) {
+        $this->options->runSetupFile();
         $this->container = $container ?? Container::forProxy($this->options);
     }
 

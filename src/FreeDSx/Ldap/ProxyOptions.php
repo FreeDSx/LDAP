@@ -22,6 +22,8 @@ namespace FreeDSx\Ldap;
  */
 final class ProxyOptions
 {
+    use SetupFileTrait;
+
     public function __construct(
         private ProxyServerOptions $serverOptions,
         private ClientOptions $clientOptions = new ClientOptions(),
