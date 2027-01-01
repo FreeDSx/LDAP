@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\MysqlDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PausingSqliteTransactions;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\PdoDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteDialect;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SqliteLogCleanup;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionLoss;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\ConnectionSettings;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\InMemoryPdoConnectionProvider;
@@ -460,17 +461,27 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
     {
         $dialect = $container->get(PdoDialectInterface::class);
         $config = $this->requirePdoConfig($container);
-        $writesInWorker = $container->get(WorkerLimits::class)->areNeeded();
 
-        return $writesInWorker && $config->getDriver() === PdoDriver::Sqlite
+        if ($config->getDriver() !== PdoDriver::Sqlite || !$config->isMultiProcessSafe()) {
+            return $dialect;
+        }
+
+        $clock = $container->get(ClockInterface::class);
+        $transactions = $container->get(WorkerLimits::class)->areNeeded()
             ? new PausingSqliteTransactions(
                 $dialect,
                 $container->get(PdoErrorFactory::class),
                 $container->get(SleeperInterface::class),
-                $container->get(ClockInterface::class),
+                $clock,
                 $config->getSqliteBusyTimeout(),
             )
             : $dialect;
+
+        return new SqliteLogCleanup(
+            $transactions,
+            $clock,
+            $config->getSqliteBusyTimeout(),
+        );
     }
 
     private function makeLongReads(
