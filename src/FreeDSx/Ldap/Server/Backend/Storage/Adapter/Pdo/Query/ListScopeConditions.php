@@ -35,7 +35,7 @@ readonly class ListScopeConditions
     {
         if (!$spec->scope->subtree) {
             return new SqlQuery(
-                'lc_parent_dn = ?',
+                $this->dialect->dnIs('lc_parent_dn'),
                 [$spec->base()],
             );
         }

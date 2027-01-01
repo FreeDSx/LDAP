@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoDnKeyDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\FilterShape;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\LeafRows;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterResult;
@@ -37,6 +38,7 @@ final readonly class LinkedFilterTranslator
     public function __construct(
         private LinkedAttributes $linked,
         private AttributeIndexForms $indexForms,
+        private PdoDnKeyDialectInterface $dnKeys,
     ) {}
 
     /**
@@ -173,7 +175,7 @@ final readonly class LinkedFilterTranslator
             return $this->result(
                 $attributes,
                 $optionPatterns,
-                "$alias.lc_dn = ?",
+                $this->dnKeys->dnIs("$alias.lc_dn"),
                 [Dn::normalized($value)],
                 $direction,
             );
@@ -188,7 +190,7 @@ final readonly class LinkedFilterTranslator
         return $this->result(
             $attributes,
             $optionPatterns,
-            't.lc_dn = ? AND l.target_uid = ?',
+            "{$this->dnKeys->dnIs('t.lc_dn')} AND l.target_uid = ?",
             [
                 $target->lcDn,
                 $target->uid,

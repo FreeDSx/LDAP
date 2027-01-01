@@ -13,17 +13,22 @@ declare(strict_types=1);
 
 namespace Tests\Integration\FreeDSx\Ldap\Storage\Pdo;
 
+use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Query\UnsortedReads;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\EntryProjection;
 use FreeDSx\Ldap\Server\Backend\Storage\Search\Options\ListScope;
 use FreeDSx\Ldap\Server\Backend\Storage\StorageListOptions;
+use FreeDSx\Ldap\Server\Subentry\SubentryVisibility;
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\MysqlDatabaseTrait;
 use Tests\Support\FreeDSx\Ldap\Pdo\UnsortedReadContractTests;
 
 use function array_chunk;
+use function array_sum;
 
 /**
  * Holds MySQL to the unsorted read contract, in a database of its own per test and gated on MYSQL_DSN.
@@ -87,6 +92,61 @@ final class MysqlUnsortedReadsTest extends TestCase
             ['TRUE', 'FALSE', 'FALSE', 'FALSE', 'FALSE', 'FALSE'],
             $flags,
         );
+    }
+
+    #[DataProvider('childChecks')]
+    public function test_a_page_checked_for_children_reads_only_the_children_of_its_own_entries(
+        string $hasSubordinates,
+        int $child,
+    ): void {
+        $this->storePeople(
+            0,
+            199,
+        );
+        $this->store(
+            'cn=child,' . self::unsortedDn($child),
+            new Attribute(
+                'cn',
+                'child',
+            ),
+        );
+        $before = $this->rowsRead();
+
+        [$entryDNs] = $this->unsortedPage(
+            $this->unsortedScope(SubentryVisibility::All),
+            Filters::equal(
+                'hasSubordinates',
+                $hasSubordinates,
+            ),
+            1,
+            null,
+        );
+
+        self::assertCount(
+            1,
+            $entryDNs,
+        );
+        self::assertLessThan(
+            100,
+            $this->rowsRead() - $before,
+        );
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function childChecks(): array
+    {
+        return [
+            'holding some' => [
+                'TRUE',
+                0,
+            ],
+            'holding none' => [
+                'FALSE',
+                199,
+            ],
+        ];
     }
 
     public function test_an_or_across_attributes_merges_overlapping_seeks_before_paging(): void
@@ -187,6 +247,14 @@ final class MysqlUnsortedReadsTest extends TestCase
                 $this->walked(),
             ],
         );
+    }
+
+    private function rowsRead(): int
+    {
+        $statement = $this->pdo->query("SHOW SESSION STATUS LIKE 'Handler_read%'");
+        self::assertNotFalse($statement);
+
+        return (int) array_sum($statement->fetchAll(PDO::FETCH_KEY_PAIR));
     }
 
     private static function childScope(string $base): ListScope

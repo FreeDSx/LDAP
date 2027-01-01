@@ -229,16 +229,18 @@ final readonly class LeafFilterTranslator
 
     private function translateHasSubordinates(string $value): ?SqlFilterResult
     {
-        $exists = <<<SQL
-            EXISTS (
+        // An EXISTS can make MySQL and MariaDB read every parent in the directory again for each batch.
+        $child = <<<SQL
+            (
                 SELECT 1
                 FROM entries child
-                WHERE child.lc_parent_dn = entries.lc_dn)
+                WHERE {$this->dialect->dnKey('child.lc_parent_dn')} = {$this->dialect->dnKey('entries.lc_dn')}
+                LIMIT 1)
             SQL;
 
         $sql = match (strtoupper($value)) {
-            'TRUE' => $exists,
-            'FALSE' => "NOT $exists",
+            'TRUE' => "$child IS NOT NULL",
+            'FALSE' => "$child IS NULL",
             default => null,
         };
 

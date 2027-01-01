@@ -344,7 +344,7 @@ final class UnsortedListQueriesTest extends TestCase
             self::flat(<<<SQL
                 SELECT entry_id
                 FROM entries
-                WHERE lc_parent_dn = ?
+                WHERE lc_parent_dn_hash = UNHEX(SHA2(?, 256))
                   AND (EXISTS (
             SQL),
             self::flat($query->sql),
@@ -375,7 +375,7 @@ final class UnsortedListQueriesTest extends TestCase
         ));
 
         self::assertStringContainsString(
-            'FROM entries WHERE lc_parent_dn = ? ORDER BY entry_id',
+            "FROM entries WHERE {$dialect->dnIs('lc_parent_dn')} ORDER BY entry_id",
             self::flat($query->sql),
         );
         self::assertStringNotContainsString(

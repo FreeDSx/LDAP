@@ -141,6 +141,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
                 => new LinkedFilterTranslator(
                     $container->get(LinkedAttributes::class),
                     $container->get(AttributeIndexForms::class),
+                    $container->get(SqlFilterDialectInterface::class),
                 ),
             LeafFilterTranslator::class => $this->makeLeafFilterTranslator(...),
             SubstringFilterTranslator::class => $this->makeSubstringFilterTranslator(...),
@@ -578,6 +579,7 @@ final class PdoStorageContainerProvider implements ContainerProviderInterface
         return new DnKeyRebuilder(
             $container->get(PdoConnection::class),
             $container->get(PdoErrorFactory::class),
+            $container->get(PdoDialectInterface::class),
         );
     }
 

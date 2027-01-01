@@ -68,6 +68,7 @@ final class PdoSessionStatementsTest extends TestCase
                 "SET time_zone = '+00:00' /*M!110602 , SESSION innodb_snapshot_isolation = OFF */",
                 "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
                 'SET SESSION optimizer_search_depth = 2',
+                'SET SESSION /*M! max_recursive_iterations = 8192 */ /*!80003 cte_max_recursion_depth = 8192 */',
                 'SET SESSION innodb_lock_wait_timeout = 10, SESSION lock_wait_timeout = 10',
             ],
             (new PdoSessionStatements($this->mysqlConfig()))->all(),

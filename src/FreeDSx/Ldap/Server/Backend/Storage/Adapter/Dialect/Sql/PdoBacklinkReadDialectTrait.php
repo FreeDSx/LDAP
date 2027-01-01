@@ -15,7 +15,6 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql;
 
 use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\LinkKeys;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\InvalidAttributeException;
 
 use function implode;
@@ -120,14 +119,17 @@ trait PdoBacklinkReadDialectTrait
 
     public function queryHeldBacklinkValues(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            'o.lc_dn',
+            $count,
+        );
 
         return <<<SQL
             SELECT o.lc_dn
             FROM entry_attribute_links l
             JOIN entries t ON t.entry_id = l.target_entry_id
             JOIN entries o ON o.entry_id = l.owner_entry_id
-            WHERE t.lc_dn = ? AND l.attr_name_lower = ? AND l.backlinked = 1 AND o.lc_dn IN ($markers)
+            WHERE {$this->dnIs('t.lc_dn')} AND l.attr_name_lower = ? AND l.backlinked = 1 AND $named
         SQL;
     }
 
@@ -138,7 +140,7 @@ trait PdoBacklinkReadDialectTrait
             FROM entry_attribute_links l
             JOIN entries t ON t.entry_id = l.target_entry_id
             JOIN entries o ON o.entry_id = l.owner_entry_id
-            WHERE t.lc_dn = ? AND l.attr_name_lower = ? AND l.backlinked = 1
+            WHERE {$this->dnIs('t.lc_dn')} AND l.attr_name_lower = ? AND l.backlinked = 1
         SQL;
     }
 

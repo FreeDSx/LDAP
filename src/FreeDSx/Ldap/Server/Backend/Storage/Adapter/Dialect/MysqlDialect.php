@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoDeferredLinkDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryListDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryReadDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryWriteDialectTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoHashedDnKeyDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoJournalDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoBacklinkReadDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoLinkReachDialectTrait;
@@ -33,13 +35,15 @@ use PDO;
 use PDOStatement;
 
 use function array_chunk;
+use function array_map;
 use function array_merge;
+use function array_multisort;
 use function array_unique;
 use function array_values;
 use function count;
+use function hash;
 use function is_int;
 use function is_string;
-use function sort;
 use function sprintf;
 
 /**
@@ -56,6 +60,7 @@ final class MysqlDialect implements PdoDialectInterface
     use PdoEntryWriteDialectTrait {
         queryDescendantIds as private snapshotDescendantIds;
     }
+    use PdoHashedDnKeyDialectTrait;
     use PdoJournalDialectTrait;
     use PdoLinkReachDialectTrait;
     use PdoLinkReadDialectTrait;
@@ -96,10 +101,9 @@ final class MysqlDialect implements PdoDialectInterface
         LockableTable $table,
         array $keys,
     ): array {
-        $keys = array_values(array_unique($keys));
-        sort(
+        $keys = $this->inIndexOrder(
+            $table,
             $keys,
-            SORT_STRING,
         );
         $statements = [];
         $batches = [];
@@ -107,12 +111,14 @@ final class MysqlDialect implements PdoDialectInterface
         foreach (array_chunk($keys, self::LOCK_BATCH_SIZE) as $chunk) {
             $count = count($chunk);
             $statements[$count] ??= $pdo->prepare(sprintf(
-                'SELECT %s FROM %s FORCE INDEX (%s) WHERE %s IN (%s) FOR UPDATE',
+                'SELECT %s FROM %s FORCE INDEX (%s) WHERE %s FOR UPDATE',
                 $table->keyColumn(),
                 $table->value,
                 $table->keyIndex(),
-                $table->keyColumn(),
-                SqlFilterUtility::markers($count),
+                $this->keyIsAmong(
+                    $table,
+                    $count,
+                ),
             ));
             $statements[$count]->execute($chunk);
             $batches[] = $this->lockedKeys($statements[$count]);
@@ -121,17 +127,23 @@ final class MysqlDialect implements PdoDialectInterface
         return array_merge(...$batches);
     }
 
+    /**
+     * Reading only from the key's own index keeps the lock off the row itself.
+     */
     public function lockRowForReference(
         PDO $pdo,
         LockableTable $table,
         string|int $key,
     ): bool {
-        $keyColumn = $table->keyColumn();
+        $isKey = $this->keyIsAmong(
+            $table,
+            1,
+        );
         $shareLock = self::SHARE_LOCK;
         $statement = $pdo->prepare(<<<SQL
-            SELECT $keyColumn
+            SELECT 1
             FROM {$table->value}
-            WHERE $keyColumn = ?
+            WHERE $isKey
             $shareLock
             SQL);
         $statement->execute([$key]);
@@ -156,13 +168,16 @@ final class MysqlDialect implements PdoDialectInterface
      */
     public function queryResolveDNs(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            'lc_dn',
+            $count,
+        );
         $shareLock = self::SHARE_LOCK;
 
         return <<<SQL
             SELECT entry_id, lc_dn
             FROM entries FORCE INDEX (uq_lc_dn)
-            WHERE lc_dn IN ($markers)
+            WHERE $named
             $shareLock
         SQL;
     }
@@ -203,12 +218,9 @@ final class MysqlDialect implements PdoDialectInterface
         };
     }
 
-    /**
-     * What the DN columns hold, which is InnoDB's own ceiling for the unique key over one of them.
-     */
     public function maxDnLength(): int
     {
-        return 3072;
+        return Dn::MAX_LENGTH;
     }
 
     /**
@@ -316,21 +328,67 @@ final class MysqlDialect implements PdoDialectInterface
         return <<<SQL
             WITH RECURSIVE subtree AS (
                 (
-                    SELECT entry_id, lc_dn
+                    SELECT entry_id, {$this->dnKey('lc_dn')} AS dn_key
                     FROM entries FORCE INDEX (idx_lc_parent_dn)
-                    WHERE lc_parent_dn = ?
+                    WHERE {$this->dnIs('lc_parent_dn')}
                     $lock
                 )
                 UNION ALL
                 (
-                    SELECT e.entry_id, e.lc_dn
+                    SELECT e.entry_id, {$this->dnKey('e.lc_dn')}
                     FROM subtree s
-                    STRAIGHT_JOIN entries e FORCE INDEX (idx_lc_parent_dn) ON e.lc_parent_dn = s.lc_dn
+                    STRAIGHT_JOIN entries e FORCE INDEX (idx_lc_parent_dn)
+                        ON {$this->dnKey('e.lc_parent_dn')} = s.dn_key
                     $lock
                 )
             )
             SELECT entry_id FROM subtree
         SQL;
+    }
+
+    /**
+     * @param list<string|int> $keys
+     *
+     * @return list<string|int>
+     */
+    private function inIndexOrder(
+        LockableTable $table,
+        array $keys,
+    ): array {
+        $unique = array_values(array_unique($keys));
+        $positions = $table === LockableTable::Entries
+            ? array_map(
+                static fn(string|int $key): string => hash(
+                    'sha256',
+                    (string) $key,
+                ),
+                $unique,
+            )
+            : $unique;
+        array_multisort(
+            $positions,
+            SORT_STRING,
+            $unique,
+        );
+
+        return $unique;
+    }
+
+    private function keyIsAmong(
+        LockableTable $table,
+        int $count,
+    ): string {
+        $column = $table->keyColumn();
+
+        if ($table === LockableTable::Entries) {
+            return $this->dnIn(
+                $column,
+                $count,
+            );
+        }
+        $markers = SqlFilterUtility::markers($count);
+
+        return "$column IN ($markers)";
     }
 
     /**

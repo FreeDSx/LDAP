@@ -50,7 +50,10 @@ trait PdoLinkReachDialectTrait
      */
     private function reached(int $from): string
     {
-        $markers = SqlFilterUtility::markers($from);
+        $named = $this->dnIn(
+            'o.lc_dn',
+            $from,
+        );
 
         // Only a back-linked value makes a member, and UNION ends a cycle.
         return <<<SQL
@@ -58,7 +61,7 @@ trait PdoLinkReachDialectTrait
                 SELECT l.target_entry_id
                 FROM entry_attribute_links l
                 JOIN entries o ON o.entry_id = l.owner_entry_id
-                WHERE o.lc_dn IN ($markers) AND l.attr_name_lower = ? AND l.backlinked = 1
+                WHERE $named AND l.attr_name_lower = ? AND l.backlinked = 1
                 UNION
                 SELECT l.target_entry_id
                 FROM entry_attribute_links l

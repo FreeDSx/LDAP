@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoDnKeyDialectInterface;
+
 /**
  * Dialect-specific SQL primitives needed when translating LDAP filters.
  *
@@ -20,7 +22,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-interface SqlFilterDialectInterface
+interface SqlFilterDialectInterface extends PdoDnKeyDialectInterface
 {
     /**
      * Wraps an expression in a dialect-specific integer cast for numeric ordering comparisons.

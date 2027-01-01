@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoDnKeyDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
 /**
@@ -24,6 +25,8 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
  */
 final readonly class SqliteFilterDialect implements SqlFilterDialectInterface
 {
+    use PdoDnKeyDialectTrait;
+
     public function castToNumeric(string $expression): string
     {
         return "CAST($expression AS INTEGER)";

@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoDeferredLinkDialectTrait;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoDnKeyDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryListDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryReadDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoEntryWriteDialectTrait;
@@ -41,6 +42,7 @@ final class SqliteDialect implements PdoDialectInterface
 {
     use PdoBacklinkReadDialectTrait;
     use PdoDeferredLinkDialectTrait;
+    use PdoDnKeyDialectTrait;
     use PdoEntryListDialectTrait;
     use PdoEntryReadDialectTrait;
     use PdoEntryWriteDialectTrait;

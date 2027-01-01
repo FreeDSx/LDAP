@@ -215,7 +215,7 @@ final class KeyedQueriesTest extends TestCase
                     EXISTS (
                         SELECT 1
                         FROM entries child
-                        WHERE child.lc_parent_dn = entries.lc_dn) AS has_children
+                        WHERE {$dialect->dnKey('child.lc_parent_dn')} = {$dialect->dnKey('entries.lc_dn')}) AS has_children
                 FROM entries
                 WHERE entry_id IN (
             SQL),
