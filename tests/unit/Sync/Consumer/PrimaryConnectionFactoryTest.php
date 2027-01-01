@@ -13,10 +13,15 @@ declare(strict_types=1);
 
 namespace Tests\Unit\FreeDSx\Ldap\Sync\Consumer;
 
+use DateTimeImmutable;
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Control\Sync\SyncSchemaControl;
+use FreeDSx\Ldap\Schema\ResolvedSchema;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
 use FreeDSx\Ldap\Sync\Consumer\PrimaryConnectionFactory;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
 use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 use PHPUnit\Framework\TestCase;
 
@@ -57,6 +62,37 @@ final class PrimaryConnectionFactoryTest extends TestCase
                     null,
                 ))->syncsSharedConfiguration(),
             ],
+        );
+    }
+
+    public function test_the_data_sync_names_the_schema_it_adopts(): void
+    {
+        $adopted = new ResolvedSchema(
+            new Schema(),
+            new DateTimeImmutable('2027-01-01T10:00:00Z'),
+            fingerprint: 'adopted',
+        );
+        $schema = $this->createMock(DataSyncSchema::class);
+        $schema
+            ->expects(self::once())
+            ->method('adopt')
+            ->willReturn($adopted);
+        $subject = new PrimaryConnectionFactory(
+            new ConsumerConfig(new ClientOptions()),
+            $this->createStub(PrimaryBinder::class),
+            null,
+            schema: $schema,
+        );
+
+        $sync = $subject->connectSyncRepl($subject->makeClient());
+
+        $subject->nameSchema($sync);
+
+        self::assertSame(
+            'adopted',
+            $sync->controls()
+                ->getByClass(SyncSchemaControl::class)
+                ?->getFingerprint(),
         );
     }
 

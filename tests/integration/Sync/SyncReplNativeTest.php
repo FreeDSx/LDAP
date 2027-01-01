@@ -15,6 +15,7 @@ namespace Tests\Integration\FreeDSx\Ldap\Sync;
 
 use FreeDSx\Ldap\Control\Control;
 use FreeDSx\Ldap\Control\Sync\SyncRequestControl;
+use FreeDSx\Ldap\Control\Sync\SyncSchemaControl;
 use FreeDSx\Ldap\Control\Sync\SyncStateControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Attribute;
@@ -1223,6 +1224,23 @@ final class SyncReplNativeTest extends ServerTestCase
         } catch (OperationException $e) {
             self::assertSame(
                 ResultCode::INVALID_DN_SYNTAX,
+                $e->getCode(),
+            );
+        }
+    }
+
+    public function testASyncNamingAnotherSchemaThanTheServersIsUnavailable(): void
+    {
+        $this->authenticateUser();
+        $syncRepl = $this->syncRepl();
+        $syncRepl->controls()->add(new SyncSchemaControl('another'));
+
+        try {
+            $syncRepl->poll();
+            self::fail('Expected the sync to be refused.');
+        } catch (OperationException $e) {
+            self::assertSame(
+                ResultCode::UNAVAILABLE,
                 $e->getCode(),
             );
         }

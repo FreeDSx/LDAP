@@ -35,7 +35,6 @@ use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
-use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\ConfigSections;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Logging\EventContext;
@@ -77,9 +76,11 @@ use FreeDSx\Ldap\Sync\Consumer\ReconcilingChangeApplier;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaConsumer;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaMoves;
 use FreeDSx\Ldap\Sync\Consumer\ReplicaStatusTracker;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
+use FreeDSx\Ldap\Sync\Consumer\Schema\IndexRebuildingWriter;
+use FreeDSx\Ldap\Sync\Consumer\Schema\StoredSchemaApplier;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigApplier;
 use FreeDSx\Ldap\Sync\Consumer\SharedConfigReloadTrigger;
-use FreeDSx\Ldap\Sync\Consumer\StoredSchemaApplier;
 use FreeDSx\Ldap\Sync\Consumer\VerbatimStorageApplier;
 
 /**
@@ -279,6 +280,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
                     $events,
                 ),
                 $container->get(SocketRuntimeInterface::class)->streamWaiter(),
+                schema: $container->get(DataSyncSchema::class),
             ),
             consumer: new ReplicaConsumer(
                 // Pair reconciliation with forwarding: the store drops forwarded state once the primary's entry replicates back.
@@ -286,6 +288,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
                     new DataSyncCompletionApplier(
                         $this->makeStoredSchemaApplier($container),
                         $container->get(DataSyncReadiness::class),
+                        $container->get(DataSyncSchema::class),
                     ),
                     $container->get(ReplicaPasswordStateStoreInterface::class),
                     $container->get(PasswordPolicyResolver::class),
@@ -316,20 +319,22 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * Builds the storage services of the data sync again for each schema it reads.
+     * Builds the storage services of the data sync again for each schema it adopts.
      */
     private function makeStoredSchemaApplier(Container $container): StoredSchemaApplier
     {
         $movedAside = new MovedAsideEntries();
+        $dataSync = $container->get(DataSyncSchema::class);
 
         return new StoredSchemaApplier(
-            $container->get(ServedSchemas::class),
+            $dataSync,
             fn(ResolvedSchema $schema): VerbatimStorageApplier => $this->makeStorageApplier(
                 $container->get(ContainerReloadFactory::class)->rebuild(
                     $container->get(ServerOptions::class),
                     [ResolvedSchema::class => $schema] + $container->get(OpenedStorage::class)->instances(),
                 ),
                 $movedAside,
+                $dataSync,
             ),
         );
     }
@@ -337,6 +342,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
     private function makeStorageApplier(
         Container $container,
         MovedAsideEntries $movedAside,
+        DataSyncSchema $schema,
     ): VerbatimStorageApplier {
         $options = $container->get(ServerOptions::class);
 
@@ -348,7 +354,10 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
             new ReplicaMoves(
                 $container->get(ReadEntryInterface::class),
                 $container->get(ListEntryInterface::class),
-                $container->get(WriteEntryInterface::class),
+                new IndexRebuildingWriter(
+                    $container->get(WriteEntryInterface::class),
+                    $schema,
+                ),
                 $container->get(NamingContextRegistry::class),
                 $container->get(AttributeTypeSpelling::class),
                 $movedAside,
@@ -368,7 +377,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
     }
 
     /**
-     * The replica's sync of cn=shared, apart from its data sync so neither one's failure holds up the other.
+     * The replica's sync of cn=shared, on a connection of its own that a failing data sync does not hold up.
      *
      * @param bool $hostManagedShutdown true in a shared process, false when forked (as for the data sync)
      * @param ReloadRequesterInterface $reloads Asks the server to adopt the sections the sync stores.

@@ -53,8 +53,8 @@ Each kind of identifier has its own arc, and a new one takes the next number in 
 | `1.3.6.1.4.1.66207`       | FreeDSx             |           |
 | `1.3.6.1.4.1.66207.1`     | LDAP                |           |
 | `1.3.6.1.4.1.66207.1.1`   | Extended operations | 1         |
-| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 65        |
-| `1.3.6.1.4.1.66207.1.3`   | Controls            | 1         |
+| `1.3.6.1.4.1.66207.1.2`   | Attribute types     | 66        |
+| `1.3.6.1.4.1.66207.1.3`   | Controls            | 2         |
 | `1.3.6.1.4.1.66207.1.4`   | Object classes      | 15        |
 
 ## Assigned OIDs
@@ -194,6 +194,7 @@ See [Stored Replication Settings](Configuration.md#stored-replication-settings),
 | OID                        | Name                                 | Purpose                                                                                     |
 |----------------------------|--------------------------------------|---------------------------------------------------------------------------------------------|
 | `1.3.6.1.4.1.66207.1.1.1`  | Password policy state forward        | An extended operation letting a replica send the bind state it observed to the primary.     |
+| `1.3.6.1.4.1.66207.1.3.2`  | Sync schema                          | A request control naming the schema a replica applies the entries of its data sync under.   |
 | `1.3.6.1.4.1.66207.1.4.7`  | `freeDSxReplication`                 | The entry holding the stored replication settings.                                          |
 | `1.3.6.1.4.1.66207.1.2.21` | `freeDSxReplicationConfidentiality`  | Whether a sync, a password policy forward or a node secret needs a protected connection.    |
 | `1.3.6.1.4.1.66207.1.2.22` | `freeDSxReplicationPollInterval`     | How often a provider polls its journal for a persisting sync.                               |
@@ -206,6 +207,7 @@ See [Stored Replication Settings](Configuration.md#stored-replication-settings),
 | `1.3.6.1.4.1.66207.1.4.9`  | `freeDSxDataSyncState`               | Where a replica last completed a refresh of its data sync.                                  |
 | `1.3.6.1.4.1.66207.1.2.31` | `freeDSxDataSyncBase`                | The base a replica last completed a refresh of its data sync under.                         |
 | `1.3.6.1.4.1.66207.1.2.32` | `freeDSxDataSyncFilter`              | The filter a replica last completed a refresh of its data sync under.                       |
+| `1.3.6.1.4.1.66207.1.2.66` | `freeDSxDataSyncSchema`              | The schema a replica last completed a refresh of its data sync under.                       |
 | `1.3.6.1.4.1.66207.1.4.11` | `freeDSxNodeCredential`              | The entry holding what a replica derives its own password from, which it never shares.      |
 | `1.3.6.1.4.1.66207.1.2.35` | `freeDSxNodeCredentialCurrent`       | What a replica derives its password in use from.                                            |
 | `1.3.6.1.4.1.66207.1.2.36` | `freeDSxNodeCredentialPending`       | What a replica derives the password it is changing to from.                                 |

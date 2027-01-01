@@ -51,7 +51,7 @@ final class ServerControlRegistryTest extends TestCase
         );
     }
 
-    public function test_sync_supports_the_assertion_alongside_its_own_control(): void
+    public function test_sync_supports_the_assertion_alongside_its_own_controls(): void
     {
         self::assertSame(
             [
@@ -59,6 +59,7 @@ final class ServerControlRegistryTest extends TestCase
                 Control::OID_MANAGE_DSA_IT,
                 Control::OID_PWD_POLICY,
                 Control::OID_SYNC_REQUEST,
+                Control::OID_SYNC_SCHEMA,
                 Control::OID_ASSERTION,
             ],
             $this->subject->supportedControlsFor(
@@ -301,6 +302,7 @@ final class ServerControlRegistryTest extends TestCase
                 Control::OID_SUBENTRIES,
                 Control::OID_PAGING,
                 Control::OID_SYNC_REQUEST,
+                Control::OID_SYNC_SCHEMA,
                 Control::OID_VLV,
             ],
         ];

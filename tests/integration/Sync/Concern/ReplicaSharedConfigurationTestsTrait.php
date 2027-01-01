@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\Entry\Change;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\ConnectionException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Exception\ReferralException;
@@ -34,6 +35,7 @@ use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationRefusedScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SharedConfigurationResumeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\SilentAfterRefreshScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnadoptableSharedConfigurationScenario;
+use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UndefinedAttributeScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnreadableAccessRuleScenario;
 use Tests\Support\FreeDSx\Ldap\Sync\Scripted\UnreadableLimitRuleScenario;
 
@@ -180,14 +182,16 @@ trait ReplicaSharedConfigurationTestsTrait
         if (!str_contains($output, $halted)) {
             $output .= $this->waitForServerOutput($halted);
         }
-        $monitor = $this->waitForReplicaMonitor(self::replicaStateIs('persisting'));
+        $monitor = $this->waitForReplicaMonitor(static fn(Entry $monitor): bool => $monitor
+            ->get('sharedSyncState')
+            ?->firstValue() === 'stopped');
 
         $this->requestServerShutdown();
         $output .= $this->waitForServerExit(10.0);
 
         self::assertSame(
             [
-                'persisting',
+                'connecting',
                 1,
                 0,
             ],
@@ -327,13 +331,36 @@ trait ReplicaSharedConfigurationTestsTrait
         );
     }
 
-    public function test_a_schema_a_replica_receives_is_used_from_its_next_data_sync(): void
+    public function test_a_new_replica_indexes_its_first_copy_under_the_schemas_it_is_sent(): void
     {
         $this->createServerProcess(
             'tcp',
             [
                 ...static::runnerArgs(),
                 '--scripted-provider=' . AddedSchemaScenario::class,
+            ],
+        );
+
+        self::assertTrue($this->pollUntil($this->findsAPhoneByAnotherSpelling(...)));
+    }
+
+    public function test_a_value_held_before_its_attribute_was_defined_is_found_once_its_schema_arrives(): void
+    {
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . UndefinedAttributeScenario::class,
+            ],
+        );
+        self::assertNotNull($this->waitForReplica(UndefinedAttributeScenario::PHONE_DN));
+
+        $this->createServerProcess(
+            'tcp',
+            [
+                ...static::runnerArgs(),
+                '--scripted-provider=' . AddedSchemaScenario::class,
+                '--keep-db',
                 '--idle-timeout=1',
             ],
         );

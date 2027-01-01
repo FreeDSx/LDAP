@@ -56,6 +56,11 @@ final class LdapReplica implements LongLivedRunnableInterface
      */
     private const HALTED_PAUSE_SECONDS = 1.0;
 
+    /**
+     * How long a replica sleeps between checks for the schema its first sync waits for.
+     */
+    private const SCHEMA_PAUSE_SECONDS = 0.25;
+
     private bool $stopping = false;
 
     /**
@@ -237,13 +242,25 @@ final class LdapReplica implements LongLivedRunnableInterface
             ->useIdSetHandler($this->applyIdSet(...))
             ->useRefreshDoneHandler($this->reconcileRefresh(...))
             ->useRefreshRequiredHandler($this->startRefresh(...));
+        $this->waitForSchema();
 
         // The connection may have been ready just before the stop closed it.
         if ($this->stopping) {
             return;
         }
+        $this->connectionFactory->nameSchema($syncRepl);
         $this->startRefresh($cookie);
         $syncRepl->listen($this->applyEntry(...));
+    }
+
+    /**
+     * Waits only once connected because a primary it cannot reach must still count as a failure.
+     */
+    private function waitForSchema(): void
+    {
+        while (!$this->stopping && $this->connectionFactory->isAwaitingSchema()) {
+            $this->backoff->pause(self::SCHEMA_PAUSE_SECONDS);
+        }
     }
 
     /**

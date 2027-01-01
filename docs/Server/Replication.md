@@ -326,7 +326,8 @@ entryUUID, and replace every entry on their next full refresh from a provider wi
 A second sync, on its own connection, mirrors the whole of
 [`cn=shared`](Configuration.md#directory-stored-configuration) whatever the data sync's base, and keeps its cookie in
 `cn=sync,cn=config`. A replica refuses every node's bind, as nodes bind only to their provider, and is not sent the
-nodes' passwords.
+nodes' passwords. The data sync waits until the replica has every [schema added](Schema.md#adding-a-schema) on the
+provider.
 
 The replica serves the provider's [stored settings](Configuration.md#directory-stored-configuration) in place of its
 own [initial settings](Configuration.md#initial-settings). Until it can adopt them all, it answers `unavailable` to all
