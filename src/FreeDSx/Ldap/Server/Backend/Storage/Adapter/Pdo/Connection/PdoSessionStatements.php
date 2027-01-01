@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Config\Storage\PdoDriver;
 
@@ -85,6 +86,11 @@ readonly class PdoSessionStatements
             "SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',STRICT_TRANS_TABLES')",
             // A shallow join-order search keeps a filter with many terms from taking minutes to plan.
             'SET SESSION optimizer_search_depth = 2',
+            // A tree can be deeper than the default limit, past which MariaDB leaves entries out without an error.
+            sprintf(
+                'SET SESSION /*M! max_recursive_iterations = %1$d */ /*!80003 cte_max_recursion_depth = %1$d */',
+                Dn::MAX_LENGTH,
+            ),
             sprintf(
                 'SET SESSION innodb_lock_wait_timeout = %1$d, SESSION lock_wait_timeout = %1$d',
                 $this->mysqlLockWait(),

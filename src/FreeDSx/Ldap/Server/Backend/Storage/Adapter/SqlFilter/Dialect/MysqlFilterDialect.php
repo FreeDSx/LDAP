@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect;
 
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Sql\PdoHashedDnKeyDialectTrait;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
 use function str_repeat;
@@ -26,6 +27,8 @@ use function str_repeat;
  */
 final readonly class MysqlFilterDialect implements SqlFilterDialectInterface
 {
+    use PdoHashedDnKeyDialectTrait;
+
     public function castToNumeric(string $expression): string
     {
         return "CAST($expression AS DECIMAL(65,0))";

@@ -73,6 +73,45 @@ final class MysqlSubtreeRenameTest extends TestCase
         );
     }
 
+    public function test_an_entry_more_than_a_thousand_levels_down_is_renamed_too(): void
+    {
+        $subject = $this->serve(isReplica: false);
+        $above = str_repeat(
+            'l=1,',
+            1049,
+        );
+        $subject->get(TransactionalWriteInterface::class)->atomic(function () use ($subject): void {
+            $dn = 'dc=foo,dc=bar';
+
+            for ($level = 1; $level <= 1050; $level++) {
+                $dn = "l=1,{$dn}";
+                $this->store(
+                    $subject,
+                    $dn,
+                );
+            }
+        });
+
+        $subject->get(WriteEntryInterface::class)->renameSubtree(
+            new Dn('l=1,dc=foo,dc=bar'),
+            new Dn('l=2,dc=foo,dc=bar'),
+        );
+
+        self::assertSame(
+            [false, true],
+            [
+                $this->exists(
+                    $subject,
+                    "{$above}l=1,dc=foo,dc=bar",
+                ),
+                $this->exists(
+                    $subject,
+                    "{$above}l=2,dc=foo,dc=bar",
+                ),
+            ],
+        );
+    }
+
     /**
      * @return iterable<string, array{bool}>
      */

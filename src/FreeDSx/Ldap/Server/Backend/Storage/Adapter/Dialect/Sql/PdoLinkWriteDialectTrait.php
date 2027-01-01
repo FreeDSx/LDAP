@@ -33,12 +33,15 @@ trait PdoLinkWriteDialectTrait
 
     public function queryResolveDNs(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            'lc_dn',
+            $count,
+        );
 
         return <<<SQL
             SELECT entry_id, lc_dn
             FROM entries
-            WHERE lc_dn IN ($markers)
+            WHERE $named
         SQL;
     }
 
@@ -50,7 +53,7 @@ trait PdoLinkWriteDialectTrait
             SELECT l.target_entry_id, l.target_uid
             FROM entries o
             JOIN entry_attribute_links l ON l.owner_entry_id = o.entry_id
-            WHERE o.lc_dn = ?
+            WHERE {$this->dnIs('o.lc_dn')}
               AND l.attr_name_lower = ?
               AND l.attr_options = ?
               AND l.target_entry_id IN ($markers)

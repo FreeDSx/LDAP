@@ -1,24 +1,27 @@
 -- One row per naming context: the stable id carried by every entry below a suffix.
 CREATE TABLE IF NOT EXISTS naming_contexts (
     naming_context_id  BIGINT NOT NULL AUTO_INCREMENT,
-    lc_suffix          VARBINARY(3072) NOT NULL,
-    suffix             VARBINARY(3072) NOT NULL,
+    lc_suffix          VARBINARY(8192) NOT NULL,
+    lc_suffix_hash     BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(lc_suffix, 256))) STORED,
+    suffix             VARBINARY(8192) NOT NULL,
     PRIMARY KEY (naming_context_id),
-    UNIQUE KEY uq_nc_lc_suffix (lc_suffix)
+    UNIQUE KEY uq_nc_lc_suffix (lc_suffix_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS entries (
     entry_id          BIGINT NOT NULL AUTO_INCREMENT,
     entry_uuid        VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    lc_dn             VARBINARY(3072) NOT NULL,
-    dn                VARBINARY(3072) NOT NULL,
-    lc_parent_dn      VARBINARY(3072) NOT NULL DEFAULT '',
+    lc_dn             VARBINARY(8192) NOT NULL,
+    lc_dn_hash        BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(lc_dn, 256))) STORED,
+    dn                VARBINARY(8192) NOT NULL,
+    lc_parent_dn      VARBINARY(8192) NOT NULL DEFAULT '',
+    lc_parent_dn_hash BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(lc_parent_dn, 256))) STORED,
     naming_context_id BIGINT NOT NULL,
     attributes        LONGBLOB NOT NULL,
     PRIMARY KEY (entry_id),
-    UNIQUE KEY uq_lc_dn (lc_dn),
+    UNIQUE KEY uq_lc_dn (lc_dn_hash),
     UNIQUE KEY uq_entry_uuid (entry_uuid),
-    INDEX idx_lc_parent_dn (lc_parent_dn),
+    INDEX idx_lc_parent_dn (lc_parent_dn_hash),
     -- The equality prefix a subtree or one-level search prunes on, keeping a small context off a large sibling.
     INDEX idx_entries_nc (naming_context_id),
     CONSTRAINT fk_entries_nc FOREIGN KEY (naming_context_id)
@@ -35,7 +38,6 @@ CREATE TABLE IF NOT EXISTS entry_attribute_values (
     -- The owner last keeps the entries holding one value in key order, for a read to resume past one of them.
     INDEX idx_eav_attr_value (attr_name_lower, value_lower, owner_entry_id),
     INDEX idx_eav_nc_value (naming_context_id, attr_name_lower, value_lower, owner_entry_id),
-    -- Covering: an integer key leaves room under the 3072 byte limit a DN key does not.
     INDEX idx_eav_entry (owner_entry_id, attr_name_lower, value_lower),
     CONSTRAINT fk_eav_entry FOREIGN KEY (owner_entry_id)
         REFERENCES entries(entry_id) ON DELETE CASCADE
@@ -62,11 +64,12 @@ CREATE TABLE IF NOT EXISTS entry_link_pending (
     owner_entry_id   BIGINT NOT NULL,
     attr_name_lower  VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     attr_options     VARCHAR(256) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
-    target_lc_dn     VARBINARY(3072) NOT NULL,
+    target_lc_dn     VARBINARY(8192) NOT NULL,
+    target_lc_dn_hash BINARY(32) GENERATED ALWAYS AS (UNHEX(SHA2(target_lc_dn, 256))) STORED,
     target_value     TEXT COLLATE utf8mb4_bin NOT NULL,
     target_uid       VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
     backlinked       TINYINT NOT NULL,
-    INDEX idx_pending_target (target_lc_dn),
+    INDEX idx_pending_target (target_lc_dn_hash),
     INDEX idx_pending_owner (owner_entry_id, attr_name_lower),
     CONSTRAINT fk_pending_owner FOREIGN KEY (owner_entry_id)
         REFERENCES entries(entry_id) ON DELETE CASCADE

@@ -833,6 +833,36 @@ trait StorageBoundsTestsTrait
         ];
     }
 
+    public function testAnEntryIsStoredAndRenamedWithADnAtTheLengthLimit(): void
+    {
+        $length = Dn::MAX_LENGTH - strlen('cn=,dc=foo,dc=bar');
+        $oldCn = str_repeat(
+            'a',
+            $length,
+        );
+        $newCn = str_repeat(
+            'b',
+            $length,
+        );
+        $newDn = "cn={$newCn},dc=foo,dc=bar";
+        $this->createLongCnEntry(
+            "cn={$oldCn},dc=foo,dc=bar",
+            $oldCn,
+        );
+
+        $this->asAdmin(fn(LdapClient $admin) => $admin->rename(
+            "cn={$oldCn},dc=foo,dc=bar",
+            "cn={$newCn}",
+        ));
+        $renamed = $this->ldapClient()->read($newDn);
+        $this->asAdmin(fn(LdapClient $admin) => $admin->delete($newDn));
+
+        self::assertSame(
+            $newDn,
+            $renamed?->getDn()->toString(),
+        );
+    }
+
     #[DataProvider('overLongTargetDnRequestProvider')]
     public function testOverLongTargetDnIsRefusedAndSessionSurvives(RequestInterface $request): void
     {

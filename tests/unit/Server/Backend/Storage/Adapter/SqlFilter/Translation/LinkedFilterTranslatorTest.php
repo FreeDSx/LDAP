@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Trans
 
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
 use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Dialect\SqliteFilterDialect;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\AttributeTargets;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\LinkedFilterTranslator;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\Translation\ValidatedAttribute;
@@ -36,6 +37,7 @@ final class LinkedFilterTranslatorTest extends TestCase
                 $schema,
                 new EqualityComparatorResolver($schema),
             ),
+            new SqliteFilterDialect(),
         );
     }
 

@@ -115,7 +115,7 @@ final class MysqlFilterTranslatorTest extends TestCase
 
         self::assertNotNull($result);
         self::assertStringContainsString(
-            't.lc_dn = ? AND l.target_uid = ?',
+            't.lc_dn_hash = UNHEX(SHA2(?, 256)) AND l.target_uid = ?',
             $result->sql,
         );
         self::assertSame(

@@ -19,7 +19,6 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\ListColumns;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortedQuery;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySource;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
-use FreeDSx\Ldap\Server\Backend\Storage\Adapter\SqlFilter\SqlFilterUtility;
 
 use function implode;
 use function strtolower;
@@ -54,29 +53,35 @@ trait PdoEntryListDialectTrait
         return <<<SQL
             SELECT {$selected}
             FROM entries
-            WHERE lc_parent_dn = ?
+            WHERE {$this->dnIs('lc_parent_dn')}
         SQL;
     }
 
     public function queryChildDNs(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $beneath = $this->dnIn(
+            'lc_parent_dn',
+            $count,
+        );
 
         return <<<SQL
             SELECT lc_dn
             FROM entries
-            WHERE lc_parent_dn IN ($markers)
+            WHERE $beneath
         SQL;
     }
 
     public function queryEntriesAt(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            'lc_dn',
+            $count,
+        );
 
         return <<<SQL
             SELECT entry_id, dn, attributes
             FROM entries
-            WHERE lc_dn IN ($markers)
+            WHERE $named
         SQL;
     }
 
@@ -85,13 +90,13 @@ trait PdoEntryListDialectTrait
         // Only the key and the DN it recurses on are carried, as a stored entry would be copied at every step.
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT entry_id, lc_dn
+                SELECT entry_id, {$this->dnKey('lc_dn')} AS dn_key
                 FROM entries
-                WHERE lc_dn = ?
+                WHERE {$this->dnIs('lc_dn')}
                 UNION ALL
-                SELECT e.entry_id, e.lc_dn
+                SELECT e.entry_id, {$this->dnKey('e.lc_dn')}
                 FROM entries e
-                INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
+                INNER JOIN subtree s ON {$this->dnKey('e.lc_parent_dn')} = s.dn_key
             )
             SELECT entry_id FROM subtree
         SQL;
@@ -226,7 +231,7 @@ trait PdoEntryListDialectTrait
                 , EXISTS (
                     SELECT 1
                     FROM entries child
-                    WHERE child.lc_parent_dn = {$outerTable}.lc_dn) AS has_children
+                    WHERE {$this->dnKey('child.lc_parent_dn')} = {$this->dnKey("$outerTable.lc_dn")}) AS has_children
                 SQL,
         };
     }

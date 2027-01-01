@@ -39,7 +39,7 @@ trait PdoEntryWriteDialectTrait
                 lc_parent_dn = ?,
                 naming_context_id = ?,
                 attributes = ?
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -48,7 +48,7 @@ trait PdoEntryWriteDialectTrait
         return <<<SQL
             SELECT entry_id
             FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -66,7 +66,7 @@ trait PdoEntryWriteDialectTrait
         return <<<SQL
             SELECT entry_uuid
             FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -77,7 +77,7 @@ trait PdoEntryWriteDialectTrait
             SET dn = ?,
                 lc_dn = ?,
                 lc_parent_dn = ?
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -126,17 +126,20 @@ trait PdoEntryWriteDialectTrait
     {
         return <<<SQL
             DELETE FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
     public function queryDeleteIn(int $count): string
     {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            'lc_dn',
+            $count,
+        );
 
         return <<<SQL
             DELETE FROM entries
-            WHERE lc_dn IN ($markers)
+            WHERE $named
         SQL;
     }
 
@@ -251,13 +254,13 @@ trait PdoEntryWriteDialectTrait
     {
         return <<<SQL
             WITH RECURSIVE subtree AS (
-                SELECT entry_id, lc_dn
+                SELECT entry_id, {$this->dnKey('lc_dn')} AS dn_key
                 FROM entries
-                WHERE lc_parent_dn = ?
+                WHERE {$this->dnIs('lc_parent_dn')}
                 UNION ALL
-                SELECT e.entry_id, e.lc_dn
+                SELECT e.entry_id, {$this->dnKey('e.lc_dn')}
                 FROM entries e
-                INNER JOIN subtree s ON e.lc_parent_dn = s.lc_dn
+                INNER JOIN subtree s ON {$this->dnKey('e.lc_parent_dn')} = s.dn_key
             )
             SELECT entry_id FROM subtree
         SQL;

@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\SortKeySpec;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-interface PdoEntryListDialectInterface
+interface PdoEntryListDialectInterface extends PdoDnKeyDialectInterface
 {
     /**
      * Every entry. No parameters.

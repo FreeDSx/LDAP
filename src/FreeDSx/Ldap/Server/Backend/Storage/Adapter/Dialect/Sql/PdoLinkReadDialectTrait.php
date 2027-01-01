@@ -77,7 +77,10 @@ trait PdoLinkReadDialectTrait
         int $count,
         int $options,
     ): string {
-        $markers = SqlFilterUtility::markers($count);
+        $named = $this->dnIn(
+            't.lc_dn',
+            $count,
+        );
         $held = SqlFilterUtility::optionsPredicate(
             'l.attr_options',
             $options,
@@ -88,7 +91,7 @@ trait PdoLinkReadDialectTrait
             FROM entry_attribute_links l
             JOIN entries o ON o.entry_id = l.owner_entry_id
             JOIN entries t ON t.entry_id = l.target_entry_id
-            WHERE o.lc_dn = ? AND l.attr_name_lower = ?$held AND t.lc_dn IN ($markers)
+            WHERE {$this->dnIs('o.lc_dn')} AND l.attr_name_lower = ?$held AND $named
         SQL;
     }
 
@@ -104,7 +107,7 @@ trait PdoLinkReadDialectTrait
             FROM entry_attribute_links l
             JOIN entries o ON o.entry_id = l.owner_entry_id
             JOIN entries t ON t.entry_id = l.target_entry_id
-            WHERE o.lc_dn = ? AND l.attr_name_lower = ?$held
+            WHERE {$this->dnIs('o.lc_dn')} AND l.attr_name_lower = ?$held
         SQL;
     }
 

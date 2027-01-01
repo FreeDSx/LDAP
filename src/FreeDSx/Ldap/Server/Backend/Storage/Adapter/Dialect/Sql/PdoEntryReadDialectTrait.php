@@ -25,7 +25,7 @@ trait PdoEntryReadDialectTrait
         return <<<SQL
             SELECT 1
             FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
             LIMIT 1
         SQL;
     }
@@ -38,7 +38,7 @@ trait PdoEntryReadDialectTrait
                     SELECT 1 FROM entry_attribute_links l WHERE l.owner_entry_id = entries.entry_id
                 ) AS has_links
             FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -60,7 +60,7 @@ trait PdoEntryReadDialectTrait
             return <<<SQL
                 SELECT entry_id, dn, attributes, entry_uuid, naming_context_id
                 FROM entries
-                WHERE lc_dn = ?
+                WHERE {$this->dnIs('lc_dn')}
             SQL;
         }
 
@@ -73,7 +73,7 @@ trait PdoEntryReadDialectTrait
                     SELECT 1 FROM entry_link_pending p WHERE p.owner_entry_id = entries.entry_id
                 ) AS has_pending_links
             FROM entries
-            WHERE lc_dn = ?
+            WHERE {$this->dnIs('lc_dn')}
         SQL;
     }
 
@@ -82,7 +82,7 @@ trait PdoEntryReadDialectTrait
         return <<<SQL
             SELECT 1
             FROM entries
-            WHERE lc_parent_dn = ?
+            WHERE {$this->dnIs('lc_parent_dn')}
             LIMIT 1
         SQL;
     }
@@ -93,7 +93,7 @@ trait PdoEntryReadDialectTrait
             SELECT dn
             FROM entries
             WHERE lc_parent_dn = ''
-               OR lc_parent_dn NOT IN (SELECT lc_dn FROM entries)
+               OR {$this->dnKey('lc_parent_dn')} NOT IN (SELECT {$this->dnKey('lc_dn')} FROM entries)
         SQL;
     }
 }

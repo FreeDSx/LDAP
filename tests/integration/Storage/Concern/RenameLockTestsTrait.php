@@ -38,7 +38,9 @@ trait RenameLockTestsTrait
         });
         $otherWrite = static::databaseConnection();
         $otherWrite->beginTransaction();
-        $otherWrite->exec("UPDATE entries SET attributes = attributes WHERE lc_dn = 'ou=busy,dc=foo,dc=bar'");
+        $otherWrite->exec(
+            "UPDATE entries SET attributes = attributes WHERE lc_dn_hash = UNHEX(SHA2('ou=busy,dc=foo,dc=bar', 256))",
+        );
 
         try {
             $this->asAdmin(fn(LdapClient $admin) => $admin->rename(

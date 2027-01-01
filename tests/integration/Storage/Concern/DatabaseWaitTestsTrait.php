@@ -33,7 +33,9 @@ trait DatabaseWaitTestsTrait
         $this->serveWithAShortReadTimeout();
         $otherWrite = static::databaseConnection();
         $otherWrite->beginTransaction();
-        $otherWrite->exec("UPDATE entries SET attributes = attributes WHERE lc_dn = '" . self::WAITING_DN . "'");
+        $otherWrite->exec(
+            "UPDATE entries SET attributes = attributes WHERE lc_dn_hash = UNHEX(SHA2('" . self::WAITING_DN . "', 256))",
+        );
 
         try {
             $result = $this->resultOfAWrite();

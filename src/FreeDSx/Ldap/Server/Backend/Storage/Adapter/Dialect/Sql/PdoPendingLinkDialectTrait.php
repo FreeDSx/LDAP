@@ -52,7 +52,7 @@ trait PdoPendingLinkDialectTrait
             SELECT l.owner_entry_id, l.attr_name_lower, l.attr_options, e.lc_dn, e.dn, l.target_uid, l.backlinked
             FROM entry_attribute_links l
             JOIN entries e ON e.entry_id = l.target_entry_id
-            WHERE e.lc_dn = ?
+            WHERE {$this->dnIs('e.lc_dn')}
         SQL;
     }
 
@@ -76,7 +76,7 @@ trait PdoPendingLinkDialectTrait
     public function queryPromotePending(bool $byDn): string
     {
         $limit = $byDn
-            ? 'p.target_lc_dn = ? AND'
+            ? "{$this->dnIs('p.target_lc_dn')} AND"
             : '';
 
         // Two parked values can name one entry once their keys are rebuilt.
@@ -85,7 +85,7 @@ trait PdoPendingLinkDialectTrait
                 (owner_entry_id, attr_name_lower, attr_options, target_entry_id, target_uid, backlinked)
             SELECT DISTINCT p.owner_entry_id, p.attr_name_lower, p.attr_options, e.entry_id, p.target_uid, p.backlinked
             FROM entry_link_pending p
-            JOIN entries e ON e.lc_dn = p.target_lc_dn
+            JOIN entries e ON {$this->dnKey('e.lc_dn')} = {$this->dnKey('p.target_lc_dn')}
             WHERE $limit NOT EXISTS (
                 SELECT 1 FROM entry_attribute_links l
                 WHERE l.owner_entry_id = p.owner_entry_id
@@ -100,12 +100,12 @@ trait PdoPendingLinkDialectTrait
     public function queryDeletePromotedPending(bool $byDn): string
     {
         $limit = $byDn
-            ? 'target_lc_dn = ? AND'
+            ? "{$this->dnIs('target_lc_dn')} AND"
             : '';
 
         return <<<SQL
             DELETE FROM entry_link_pending
-            WHERE $limit target_lc_dn IN (SELECT lc_dn FROM entries)
+            WHERE $limit {$this->dnKey('target_lc_dn')} IN (SELECT {$this->dnKey('lc_dn')} FROM entries)
         SQL;
     }
 
@@ -132,7 +132,7 @@ trait PdoPendingLinkDialectTrait
     public function queryAnyPending(bool $byDn): string
     {
         $limit = $byDn
-            ? 'WHERE target_lc_dn = ?'
+            ? "WHERE {$this->dnIs('target_lc_dn')}"
             : '';
 
         return <<<SQL

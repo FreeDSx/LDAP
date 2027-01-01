@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Writer;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Exception\InvalidDnSyntaxException;
+use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Dialect\Contract\PdoDnKeyDialectInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Connection\PdoConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Error\PdoErrorFactory;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Statement\PdoColumnCastTrait;
@@ -73,7 +74,7 @@ readonly class DnKeyRebuilder implements DnKeyRebuilderInterface
     private const SELECT_DN_BY_KEY = <<<SQL
         SELECT dn
         FROM entries
-        WHERE lc_dn = ?
+        WHERE %s
         SQL;
 
     private const SELECT_PENDING_TARGETS = <<<SQL
@@ -84,12 +85,13 @@ readonly class DnKeyRebuilder implements DnKeyRebuilderInterface
     private const REKEY_PENDING_TARGET = <<<SQL
         UPDATE entry_link_pending
         SET target_lc_dn = ?
-        WHERE target_value = ? AND target_lc_dn = ?
+        WHERE target_value = ? AND %s
         SQL;
 
     public function __construct(
         private PdoConnection $connection,
         private PdoErrorFactory $errors,
+        private PdoDnKeyDialectInterface $dnKeys,
     ) {}
 
     public function rebuild(): void
@@ -202,6 +204,10 @@ readonly class DnKeyRebuilder implements DnKeyRebuilderInterface
                 $targets[] = [$row['target_value'], $row['target_lc_dn']];
             }
         }
+        $rekey = sprintf(
+            self::REKEY_PENDING_TARGET,
+            $this->dnKeys->dnIs('target_lc_dn'),
+        );
 
         foreach ($targets as [$value, $lcDn]) {
             $key = (new Dn($value))->normalizedString();
@@ -210,7 +216,7 @@ readonly class DnKeyRebuilder implements DnKeyRebuilderInterface
                 continue;
             }
             $this->connection->execute(
-                self::REKEY_PENDING_TARGET,
+                $rekey,
                 [
                     $key,
                     $value,
@@ -292,7 +298,10 @@ readonly class DnKeyRebuilder implements DnKeyRebuilderInterface
     {
         return $this->connection
             ->execute(
-                self::SELECT_DN_BY_KEY,
+                sprintf(
+                    self::SELECT_DN_BY_KEY,
+                    $this->dnKeys->dnIs('lc_dn'),
+                ),
                 [$lcDn],
             )
             ->fetchStringColumn();
