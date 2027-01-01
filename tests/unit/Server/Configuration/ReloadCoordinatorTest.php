@@ -99,6 +99,21 @@ final class ReloadCoordinatorTest extends TestCase
         );
     }
 
+    public function test_new_options_get_the_objects_their_setup_file_sets(): void
+    {
+        $reloader = $this->createMock(ConfigReloaderInterface::class);
+        $reloader
+            ->method('reload')
+            ->willReturn(TestServerOptions::defaults()->setSetupFile(__DIR__ . '/../../../resources/setup/own-objects.php'));
+
+        $reloaded = $this->subject->reloadOptions(TestServerOptions::defaults()->setConfigReloader($reloader));
+
+        self::assertInstanceOf(
+            RecordingLogger::class,
+            $reloaded?->getLogger(),
+        );
+    }
+
     public function test_a_missing_config_reloader_is_a_logged_no_op(): void
     {
         $logger = $this->createMock(LoggerInterface::class);

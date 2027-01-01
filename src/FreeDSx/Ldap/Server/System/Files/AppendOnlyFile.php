@@ -31,6 +31,7 @@ use function fstat;
 use function ftruncate;
 use function fwrite;
 use function getmypid;
+use function is_resource;
 use function sprintf;
 use function stat;
 use function strlen;
@@ -262,7 +263,8 @@ final class AppendOnlyFile
      */
     private function isHandleCurrent(): bool
     {
-        return $this->handle !== null
+        // Serializing leaves a number in place of the handle.
+        return is_resource($this->handle)
             && $this->handleOwner === getmypid()
             && $this->holdsCurrentFile($this->handle);
     }
@@ -291,7 +293,7 @@ final class AppendOnlyFile
 
     private function closeHandle(): void
     {
-        if ($this->handle !== null) {
+        if (is_resource($this->handle)) {
             fclose($this->handle);
         }
         $this->handle = null;

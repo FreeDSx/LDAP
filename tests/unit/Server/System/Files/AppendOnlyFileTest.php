@@ -148,6 +148,23 @@ final class AppendOnlyFileTest extends TestCase
         );
     }
 
+    public function test_a_serialized_copy_opens_the_file_itself(): void
+    {
+        $this->subject->append("first\n");
+        $copy = unserialize(serialize($this->subject));
+        self::assertInstanceOf(
+            AppendOnlyFile::class,
+            $copy,
+        );
+
+        $copy->append("second\n");
+
+        self::assertSame(
+            "first\nsecond\n",
+            file_get_contents($this->path),
+        );
+    }
+
     public function test_it_throws_with_the_reason_when_the_file_cannot_be_opened(): void
     {
         $subject = AppendOnlyFile::fromPath(sys_get_temp_dir());
