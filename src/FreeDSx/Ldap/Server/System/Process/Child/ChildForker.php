@@ -64,22 +64,22 @@ class ChildForker
     public function __construct(private readonly ProcessTitle $title = new ProcessTitle()) {}
 
     /**
-     * Runs the child's work in a new process, then tracks the child and runs the parent's work with it.
+     * Runs the child's work in a new process, and returns the child after any work the parent has with it.
      *
      * @param string $name what the child is called in a list of processes.
      * @param Closure(): void $inChild must call unblockSignals() once its own handlers are installed.
-     * @param Closure(ChildProcess): void $track records the child, which is killed and reaped when recording it fails.
-     * @param Closure(ChildProcess): void $inParent runs once the child is tracked, before the signals are released.
+     * @param ?Closure(ChildProcess): void $track records the child, which is killed and reaped when recording it fails.
+     * @param ?Closure(ChildProcess): void $inParent runs once the child is tracked, before the signals are released.
      * @param ?ChildReporter $reporter carries the child's metrics, and is closed when the fork fails.
      * @throws ForkFailedException
      */
     public function start(
         string $name,
         Closure $inChild,
-        Closure $track,
-        Closure $inParent,
+        ?Closure $track = null,
+        ?Closure $inParent = null,
         ?ChildReporter $reporter = null,
-    ): void {
+    ): ChildProcess {
         $previous = $this->holdSignals();
 
         $pid = $this->fork();
@@ -99,12 +99,18 @@ class ChildForker
                 $pid,
                 $reporter,
             );
-            $this->handOver(
-                $child,
-                $track,
-            );
+            if ($track !== null) {
+                $this->handOver(
+                    $child,
+                    $track,
+                );
+            }
             $reporter?->inParent();
-            $inParent($child);
+            if ($inParent !== null) {
+                $inParent($child);
+            }
+
+            return $child;
         } finally {
             $this->restoreSignals($previous);
         }
@@ -222,6 +228,7 @@ class ChildForker
             $track($child);
         } catch (Throwable $e) {
             $child->kill();
+            $child->awaitEnd();
 
             throw $e;
         }

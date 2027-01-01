@@ -18,6 +18,8 @@ use function pcntl_wifexited;
 use function pcntl_wifsignaled;
 use function pcntl_wtermsig;
 
+use const SIGTERM;
+
 /**
  * How a reaped child process ended: with an exit code, by a signal, or unknown once another wait reaped it.
  *
@@ -41,5 +43,23 @@ readonly class ChildExit
         }
 
         return new self();
+    }
+
+    public function isClean(): bool
+    {
+        return $this->exitCode === 0;
+    }
+
+    /**
+     * @phpstan-assert-if-true int $this->signal
+     */
+    public function isFromSignal(): bool
+    {
+        return $this->signal !== null;
+    }
+
+    public function isFromSigTerm(): bool
+    {
+        return $this->signal === SIGTERM;
     }
 }

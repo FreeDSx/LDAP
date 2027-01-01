@@ -19,8 +19,6 @@ use WeakMap;
 
 use function count;
 
-use const SIGKILL;
-
 /**
  * The connection children a forking runner has started and not yet reaped.
  *
@@ -116,15 +114,27 @@ class ConnectionChildren implements Countable
     }
 
     /**
+     * Asks each child to finish its work and end.
+     */
+    public function stop(): void
+    {
+        foreach ($this->children as $child) {
+            $child->stop();
+        }
+    }
+
+    /**
      * Ends the children still running, which the next reap returns.
      */
     public function kill(): void
     {
-        // One that is slow to end must not keep the others from the signal.
-        $this->signal(SIGKILL);
-
+        // Waiting for one that is slow to end must not keep the others running.
         foreach ($this->children as $child) {
             $child->kill();
+        }
+
+        foreach ($this->children as $child) {
+            $child->awaitEnd();
         }
     }
 

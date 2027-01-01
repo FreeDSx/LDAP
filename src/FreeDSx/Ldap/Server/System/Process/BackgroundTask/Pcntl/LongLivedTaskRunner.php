@@ -193,7 +193,7 @@ class LongLivedTaskRunner
 
             return;
         }
-        if ($exit->signal !== null) {
+        if ($exit->isFromSignal()) {
             $this->lifecycle->failed(
                 $name,
                 TaskFailedReason::Killed,

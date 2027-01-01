@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 use FreeDSx\Socket\SocketServerInterface;
 
 /**
- * What a process of a pool does after it was forked.
+ * What a process of a pool does once it was started.
  *
  * @internal
  *

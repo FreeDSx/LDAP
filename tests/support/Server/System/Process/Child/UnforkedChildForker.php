@@ -17,6 +17,7 @@ use Closure;
 use FreeDSx\Ldap\Exception\ForkFailedException;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
+use FreeDSx\Ldap\Server\System\Process\Child\ChildProcess;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildReporter;
 
 /**
@@ -43,10 +44,10 @@ final class UnforkedChildForker extends ChildForker
     public function start(
         string $name,
         Closure $inChild,
-        Closure $track,
-        Closure $inParent,
+        ?Closure $track = null,
+        ?Closure $inParent = null,
         ?ChildReporter $reporter = null,
-    ): void {
+    ): ChildProcess {
         if ($this->failingStarts > 0) {
             $this->failingStarts--;
 
@@ -59,8 +60,14 @@ final class UnforkedChildForker extends ChildForker
             $this->exit,
         );
         $this->children[] = $child;
-        $track($child);
+        if ($track !== null) {
+            $track($child);
+        }
         $reporter?->inParent();
-        $inParent($child);
+        if ($inParent !== null) {
+            $inParent($child);
+        }
+
+        return $child;
     }
 }
