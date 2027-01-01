@@ -42,6 +42,7 @@ use FreeDSx\Ldap\Protocol\Decoder\Control\SubentriesControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SubtreeDeleteProgressControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncDoneControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncRequestControlDecoder;
+use FreeDSx\Ldap\Protocol\Decoder\Control\SyncSchemaControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\SyncStateControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\VlvControlDecoder;
 use FreeDSx\Ldap\Protocol\Decoder\Control\VlvResponseControlDecoder;
@@ -134,6 +135,7 @@ final class DecoderContainerProvider implements ContainerProviderInterface
             SyncDoneControlDecoder::class => static fn(): SyncDoneControlDecoder => new SyncDoneControlDecoder(),
             SyncRequestControlDecoder::class => static fn(): SyncRequestControlDecoder
                 => new SyncRequestControlDecoder(),
+            SyncSchemaControlDecoder::class => static fn(): SyncSchemaControlDecoder => new SyncSchemaControlDecoder(),
             SyncStateControlDecoder::class => static fn(): SyncStateControlDecoder => new SyncStateControlDecoder(),
             VlvControlDecoder::class => static fn(): VlvControlDecoder => new VlvControlDecoder(),
             VlvResponseControlDecoder::class => static fn(): VlvResponseControlDecoder
@@ -282,6 +284,7 @@ final class DecoderContainerProvider implements ContainerProviderInterface
                 Control::OID_PAGING => $container->get(PagingControlDecoder::class),
                 Control::OID_SORTING => $container->get(SortingControlDecoder::class),
                 Control::OID_SYNC_REQUEST => $container->get(SyncRequestControlDecoder::class),
+                Control::OID_SYNC_SCHEMA => $container->get(SyncSchemaControlDecoder::class),
                 Control::OID_PROXY_AUTHORIZATION => $container->get(ProxyAuthorizationControlDecoder::class),
                 Control::OID_ASSERTION => $container->get(AssertionControlDecoder::class),
                 Control::OID_PRE_READ => new ReadEntryControlDecoder(

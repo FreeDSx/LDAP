@@ -95,6 +95,7 @@ class ServerRootDseHandler implements ServerProtocolHandlerInterface
             $entry->add(
                 'supportedControl',
                 Control::OID_SYNC_REQUEST,
+                Control::OID_SYNC_SCHEMA,
             );
             $entry->add(
                 'supportedExtension',

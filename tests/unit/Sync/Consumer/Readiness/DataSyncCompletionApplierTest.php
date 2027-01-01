@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Exception\UnresolvedReplicaMovesException;
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncCompletionApplier;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
@@ -31,15 +32,19 @@ final class DataSyncCompletionApplierTest extends TestCase
 
     private DataSyncReadiness&MockObject $readiness;
 
+    private DataSyncSchema&MockObject $schema;
+
     private DataSyncCompletionApplier $subject;
 
     protected function setUp(): void
     {
         $this->applier = $this->createMock(ChangeApplierInterface::class);
         $this->readiness = $this->createMock(DataSyncReadiness::class);
+        $this->schema = $this->createMock(DataSyncSchema::class);
         $this->subject = new DataSyncCompletionApplier(
             $this->applier,
             $this->readiness,
+            $this->schema,
         );
     }
 
@@ -56,12 +61,17 @@ final class DataSyncCompletionApplierTest extends TestCase
             ->willReturnCallback(static function () use (&$calls): void {
                 $calls[] = 'record';
             });
+        $this->schema
+            ->method('completeRefresh')
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'schema';
+            });
 
         $this->subject->completeRefresh();
         $this->subject->settle();
 
         self::assertSame(
-            ['settle', 'record'],
+            ['settle', 'record', 'schema'],
             $calls,
         );
     }

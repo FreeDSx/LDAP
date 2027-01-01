@@ -11,17 +11,17 @@ declare(strict_types=1);
  * file that was distributed with this source code.
  */
 
-namespace FreeDSx\Ldap\Sync\Consumer;
+namespace FreeDSx\Ldap\Sync\Consumer\Schema;
 
 use Closure;
 use FreeDSx\Ldap\Schema\ResolvedSchema;
-use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
+use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
 
 /**
- * Applies each sync under the schema the replica stores when the sync begins.
+ * Applies each sync under the schema chosen for its connection.
  *
  * @internal
  *
@@ -31,19 +31,19 @@ class StoredSchemaApplier implements ChangeApplierInterface
 {
     private ?ChangeApplierInterface $applier = null;
 
-    private ?ResolvedSchema $schema = null;
+    private ?ResolvedSchema $builtUnder = null;
 
     /**
      * @param Closure(ResolvedSchema): ChangeApplierInterface $build
      */
     public function __construct(
-        private readonly ServedSchemas $schemas,
+        private readonly DataSyncSchema $schema,
         private readonly Closure $build,
     ) {}
 
     public function beginRefresh(): void
     {
-        $this->useStoredSchema()->beginRefresh();
+        $this->applier()->beginRefresh();
     }
 
     public function apply(
@@ -88,18 +88,13 @@ class StoredSchemaApplier implements ChangeApplierInterface
 
     private function applier(): ChangeApplierInterface
     {
-        return $this->applier ?? $this->useStoredSchema();
-    }
+        $schema = $this->schema->current();
 
-    private function useStoredSchema(): ChangeApplierInterface
-    {
-        $stored = $this->schemas->readOrLastUsable();
-
-        if ($this->applier !== null && $stored === $this->schema) {
+        if ($this->applier !== null && $schema === $this->builtUnder) {
             return $this->applier;
         }
-        $this->schema = $stored;
+        $this->builtUnder = $schema;
 
-        return $this->applier = ($this->build)($stored);
+        return $this->applier = ($this->build)($schema);
     }
 }

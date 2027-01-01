@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Capability\RowLockableInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\ServedSchemas;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Nonce\NodeNonceStore;
@@ -28,6 +29,7 @@ use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncMarker;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncScope;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\SyncStateInitializer;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
 
 /**
  * Registers what a replica stores about its own syncs and its bind to the primary.
@@ -50,6 +52,11 @@ final class ReplicaStateContainerProvider implements ContainerProviderInterface
                 $c->get(WriteEntryInterface::class),
             ),
             DataSyncReadiness::class => $this->makeDataSyncReadiness(...),
+            DataSyncSchema::class => static fn(Container $c): DataSyncSchema => new DataSyncSchema(
+                $c->get(ServedSchemas::class),
+                $c->get(SharedSyncState::class),
+                $c->get(DataSyncMarker::class),
+            ),
             SharedSyncState::class => static fn(Container $c): SharedSyncState => new SharedSyncState(
                 $c->get(ReadEntryInterface::class),
                 $c->get(WriteEntryInterface::class),

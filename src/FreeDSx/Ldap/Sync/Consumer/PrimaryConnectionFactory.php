@@ -14,11 +14,13 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Consumer;
 
 use FreeDSx\Ldap\ClientOptions;
+use FreeDSx\Ldap\Control\Sync\SyncSchemaControl;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Server\Config\Replication\ConsumerConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Sync\Consumer\Credential\Bind\PrimaryBinder;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
 use FreeDSx\Ldap\Sync\SyncRepl;
 use FreeDSx\Socket\Io\Waiter\StreamWaiterInterface;
 
@@ -39,6 +41,7 @@ readonly class PrimaryConnectionFactory
      * @param ?StreamWaiterInterface $streamWaiter How a connection waits under the runner of this server, or null for one that blocks.
      * @param ?Dn $base The base a sync reads whole, or null for the data sync the consumer configures.
      * @param ?ClientOptions $primary The options to connect with, or null for those the consumer configures.
+     * @param ?DataSyncSchema $schema The schema the data sync names, or null for a connection that does not sync data.
      */
     public function __construct(
         private ConsumerConfig $config,
@@ -46,6 +49,7 @@ readonly class PrimaryConnectionFactory
         private ?StreamWaiterInterface $streamWaiter,
         private ?Dn $base = null,
         ?ClientOptions $primary = null,
+        private ?DataSyncSchema $schema = null,
     ) {
         $this->primary = $primary ?? $config->getPrimary();
     }
@@ -77,7 +81,28 @@ readonly class PrimaryConnectionFactory
             $this->streamWaiter,
             $this->base,
             (clone $this->primary)->setTimeoutRead($seconds),
+            $this->schema,
         );
+    }
+
+    /**
+     * Whether the sync names a schema the replica has yet to receive.
+     */
+    public function isAwaitingSchema(): bool
+    {
+        return $this->schema?->isAwaited() === true;
+    }
+
+    /**
+     * Adopts the stored schema for a data sync about to start and names it to the primary.
+     */
+    public function nameSchema(SyncRepl $sync): void
+    {
+        if ($this->schema === null) {
+            return;
+        }
+
+        $sync->controls()->add(new SyncSchemaControl($this->schema->adopt()->fingerprint));
     }
 
     public function syncsSharedConfiguration(): bool

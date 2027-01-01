@@ -23,7 +23,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
 /**
- * The scope a replica's data sync last completed a refresh under, kept in an entry of its own configuration.
+ * The scope and schema a replica's data sync last completed a refresh under, kept in an entry of its own configuration.
  *
  * @internal
  *
@@ -36,6 +36,8 @@ class DataSyncMarker
     public const BASE = 'freeDSxDataSyncBase';
 
     public const FILTER = 'freeDSxDataSyncFilter';
+
+    public const SCHEMA = 'freeDSxDataSyncSchema';
 
     public function __construct(
         private readonly ReadEntryInterface $reader,
@@ -71,6 +73,40 @@ class DataSyncMarker
             );
 
         $this->writer->store($entry);
+    }
+
+    /**
+     * @return ?string The fingerprint of the schema, or null when no refresh has completed since another was used.
+     */
+    public function schema(): ?string
+    {
+        return $this->stored()
+            ?->get(self::SCHEMA)
+            ?->firstValue();
+    }
+
+    /**
+     * Records the schema beside a scope that is already there.
+     */
+    public function writeSchema(string $fingerprint): void
+    {
+        $stored = $this->stored();
+
+        if ($stored !== null) {
+            $this->writer->store($stored->set(
+                self::SCHEMA,
+                $fingerprint,
+            ));
+        }
+    }
+
+    public function forgetSchema(): void
+    {
+        $stored = $this->stored();
+
+        if ($stored?->has(self::SCHEMA) === true) {
+            $this->writer->store($stored->reset(self::SCHEMA));
+        }
     }
 
     public function clear(): void

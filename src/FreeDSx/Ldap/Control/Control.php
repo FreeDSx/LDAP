@@ -78,6 +78,8 @@ class Control implements ProtocolElementInterface, Stringable
 
     public const OID_SYNC_DONE = '1.3.6.1.4.1.4203.1.9.1.3';
 
+    public const OID_SYNC_SCHEMA = '1.3.6.1.4.1.66207.1.3.2';
+
     public const OID_SUBTREE_DELETE = '1.2.840.113556.1.4.805';
 
     public const OID_SUBTREE_DELETE_PROGRESS = '1.3.6.1.4.1.66207.1.3.1';

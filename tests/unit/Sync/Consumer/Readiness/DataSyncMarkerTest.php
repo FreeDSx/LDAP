@@ -97,6 +97,27 @@ final class DataSyncMarkerTest extends TestCase
         );
     }
 
+    public function test_the_schema_is_kept_when_the_scope_is_written_again(): void
+    {
+        $this->subject->write(new DataSyncScope(
+            new Dn('dc=foo,dc=bar'),
+            '(objectClass=*)',
+        ));
+        $this->subject->writeSchema('fingerprint');
+        $this->subject->write(new DataSyncScope(
+            new Dn('dc=baz'),
+            '(cn=*)',
+        ));
+
+        self::assertSame(
+            ['fingerprint', 'dc=baz'],
+            [
+                $this->subject->schema(),
+                $this->subject->read()?->base->toString(),
+            ],
+        );
+    }
+
     public function test_clear_removes_the_entry(): void
     {
         $this->subject->write(new DataSyncScope(

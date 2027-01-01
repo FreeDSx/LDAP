@@ -43,10 +43,10 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerPagingHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerPasswordModifyHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerProtocolHandlerInterface;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerRootDseHandler;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\SchemaCheckedSyncHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerStartTlsHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerSubschemaHandler;
-use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSyncHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerUnbindHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerUnsupportedExtendedHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerWhoAmIHandler;
@@ -306,7 +306,7 @@ final class ProtocolHandlerProviderTest extends TestCase
     public function test_the_sync_route_is_built_on_a_provider(): void
     {
         self::assertInstanceOf(
-            ServerSyncHandler::class,
+            SchemaCheckedSyncHandler::class,
             Container::forServer(TestServerOptions::provider())->get(ProtocolHandlerFactoryMap::class)->make(
                 HandlerId::Sync,
                 $this->handlerContext(),

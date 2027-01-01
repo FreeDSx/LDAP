@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Sync\Consumer\Readiness;
 
 use FreeDSx\Ldap\Sync\Consumer\ChangeApplierInterface;
+use FreeDSx\Ldap\Sync\Consumer\Schema\DataSyncSchema;
 use FreeDSx\Ldap\Sync\Result\SyncEntryResult;
 use FreeDSx\Ldap\Sync\Result\SyncIdSetResult;
 use FreeDSx\Ldap\Sync\Session;
@@ -32,6 +33,7 @@ class DataSyncCompletionApplier implements ChangeApplierInterface
     public function __construct(
         private readonly ChangeApplierInterface $applier,
         private readonly DataSyncReadiness $readiness,
+        private readonly DataSyncSchema $schema,
     ) {}
 
     public function beginRefresh(): void
@@ -69,6 +71,7 @@ class DataSyncCompletionApplier implements ChangeApplierInterface
 
         if ($this->isRecordPending) {
             $this->readiness->record();
+            $this->schema->completeRefresh();
             $this->isRecordPending = false;
         }
     }

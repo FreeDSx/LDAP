@@ -168,7 +168,7 @@ final class ServerRootDseHandlerTest extends TestCase
         self::assertTrue($entry->get('supportedControl')?->has(Control::OID_PWD_POLICY) === true);
     }
 
-    public function test_it_advertises_the_sync_control_when_sync_is_enabled(): void
+    public function test_it_advertises_the_sync_controls_when_sync_is_enabled(): void
     {
         $this->subject = new ServerRootDseHandler(
             $this->options,
@@ -188,7 +188,15 @@ final class ServerRootDseHandlerTest extends TestCase
         /** @var SearchResultEntry $result */
         $result = $messages[0]->getResponse();
 
-        self::assertTrue($result->getEntry()->get('supportedControl')?->has(Control::OID_SYNC_REQUEST) === true);
+        $controls = $result->getEntry()->get('supportedControl');
+
+        self::assertSame(
+            [true, true],
+            [
+                $controls?->has(Control::OID_SYNC_REQUEST),
+                $controls?->has(Control::OID_SYNC_SCHEMA),
+            ],
+        );
     }
 
     public function test_it_should_include_supported_sasl_mechanisms_when_configured(): void

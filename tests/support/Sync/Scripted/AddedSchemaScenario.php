@@ -13,78 +13,26 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Sync\Scripted;
 
-use FreeDSx\Ldap\Server\Utility\Uuid;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 
 /**
- * Sends a schema with the shared configuration, and a new entry that uses it with every refresh of the data.
+ * Sends the schema that defines the attribute with the shared configuration.
  */
-final class AddedSchemaScenario extends SharedConfigurationScenario
+final class AddedSchemaScenario extends UndefinedAttributeScenario
 {
     private const SCHEMA_UUID = '00000000-0000-4000-8000-0000000000c5';
 
-    private int $refreshes = 0;
-
-    /**
-     * Sends no cookie to have each connection start with a full refresh.
-     */
-    public function reply(
-        int $messageId,
-        ?string $cookie,
-    ): ScriptedSyncReply {
-        $messages = new ScriptedSyncMessages($messageId);
-        $this->refreshes++;
-
-        return ScriptedSyncReply::thenHold(
-            $this->add(
-                $messages,
-                self::BASE_DN,
-            ),
-            $this->add(
-                $messages,
-                self::USER_DN,
-            ),
+    protected function schemas(ScriptedSyncMessages $messages): array
+    {
+        return [
             $messages->add(
-                "cn=phone{$this->refreshes}," . self::BASE_DN,
-                [
-                    'objectClass' => [
-                        'device',
-                        'extensibleObject',
-                    ],
-                    'cn' => ["phone{$this->refreshes}"],
-                    'acmePhone' => ['555 1234'],
-                ],
-                Uuid::v4(),
-            ),
-            $messages->refreshPresent(
-                true,
-                null,
-            ),
-        );
-    }
-
-    public function replyShared(
-        int $messageId,
-        ?string $cookie,
-    ): ScriptedSyncReply {
-        $messages = new ScriptedSyncMessages($messageId);
-
-        return ScriptedSyncReply::thenHold(
-            ...ScriptedSharedSections::adds($messages),
-            ...[
-                $messages->add(
-                    SchemaSetFixture::dn('acme'),
-                    SchemaSetFixture::attributes(
-                        'acme',
-                        [SchemaSetFixture::PHONE],
-                    ),
-                    self::SCHEMA_UUID,
+                SchemaSetFixture::dn('acme'),
+                SchemaSetFixture::attributes(
+                    'acme',
+                    [SchemaSetFixture::PHONE],
                 ),
-                $messages->refreshPresent(
-                    true,
-                    null,
-                ),
-            ],
-        );
+                self::SCHEMA_UUID,
+            ),
+        ];
     }
 }

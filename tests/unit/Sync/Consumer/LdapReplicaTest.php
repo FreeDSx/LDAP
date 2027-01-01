@@ -1453,6 +1453,56 @@ final class LdapReplicaTest extends TestCase
         );
     }
 
+    public function test_a_connected_sync_waits_for_its_schema_before_it_names_it_and_listens(): void
+    {
+        $steps = [];
+        $this->connectionFactory->method('isAwaitingSchema')
+            ->willReturnOnConsecutiveCalls(
+                true,
+                true,
+                false,
+            );
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function () use (&$steps): void {
+                $steps[] = 'wait ' . $this->stateAtConnect?->value;
+            });
+        $this->connectionFactory->method('nameSchema')
+            ->willReturnCallback(static function () use (&$steps): void {
+                $steps[] = 'name';
+            });
+        $this->syncRepl->method('listen')
+            ->willReturnCallback(function () use (&$steps): void {
+                $steps[] = 'listen';
+                ($this->shutdown)();
+            });
+
+        $this->subject->run();
+
+        self::assertSame(
+            [
+                'wait connecting',
+                'wait connecting',
+                'name',
+                'listen',
+            ],
+            $steps,
+        );
+    }
+
+    public function test_a_stop_while_waiting_for_a_schema_ends_the_sync_before_it_listens(): void
+    {
+        $this->connectionFactory->method('isAwaitingSchema')
+            ->willReturn(true);
+        $this->sleeper->method('sleep')
+            ->willReturnCallback(function (): void {
+                ($this->shutdown)();
+            });
+        $this->syncRepl->expects(self::never())
+            ->method('listen');
+
+        $this->subject->run();
+    }
+
     public function test_the_sync_connection_is_closed_when_a_sync_ends(): void
     {
         $this->syncRepl->method('listen')

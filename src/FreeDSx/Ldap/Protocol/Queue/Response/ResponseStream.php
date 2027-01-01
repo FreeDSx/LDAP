@@ -70,6 +70,22 @@ final readonly class ResponseStream
     }
 
     /**
+     * A copy of this stream that writes the given messages in place of its own.
+     *
+     * @param Generator<LdapMessageResponse> $messages
+     */
+    public function withMessages(Generator $messages): self
+    {
+        return new self(
+            $messages,
+            $this->outcome,
+            $this->writerConfig,
+            $this->cancellation,
+            $this->onComplete,
+        );
+    }
+
+    /**
      * The message generator for a stepped stream; only a generator can be polled and flushed per message.
      *
      * @return Generator<LdapMessageResponse>

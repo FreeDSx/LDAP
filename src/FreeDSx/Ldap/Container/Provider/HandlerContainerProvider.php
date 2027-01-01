@@ -34,6 +34,7 @@ use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactor
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\GeneratedEntryResponder;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerRootDseHandler;
+use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\SchemaCheckedSyncHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Extended\ServerStartTlsHandler;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Generated\ServerSubschemaHandler;
@@ -76,6 +77,7 @@ use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\ReservedContextWriteGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteCommandFactory;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
+use FreeDSx\Ldap\Server\Backend\Write\Schema\CurrentSchemaGuard;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeIdentities;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeTokenRevocation;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
@@ -123,6 +125,7 @@ use FreeDSx\Ldap\Sync\Provider\Source\SyncBaseLocator;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncChanges;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncPersistStreamer;
 use FreeDSx\Ldap\Sync\Provider\Source\SyncRefresher;
+use FreeDSx\Ldap\Sync\Provider\Source\SyncSchemaGuard;
 
 /**
  * Registers the per-route handler factories and the services they share across routes.
@@ -269,10 +272,16 @@ final class HandlerContainerProvider implements ContainerProviderInterface
             HandlerId::Sync->value => fn(
                 HandlerContext $context,
                 ServerRequestContext $request,
-            ): ServerProtocolHandlerInterface => $this->makeSyncHandler(
-                $container,
-                $context,
-                $request,
+            ): ServerProtocolHandlerInterface => new SchemaCheckedSyncHandler(
+                $this->makeSyncHandler(
+                    $container,
+                    $context,
+                    $request,
+                ),
+                new SyncSchemaGuard(
+                    $container->get(ResolvedSchema::class),
+                    $container->get(CurrentSchemaGuard::class),
+                ),
             ),
             HandlerId::Vlv->value => fn(
                 HandlerContext $context,
