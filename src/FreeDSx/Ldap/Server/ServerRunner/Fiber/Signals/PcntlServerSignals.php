@@ -74,6 +74,8 @@ class PcntlServerSignals implements PoolSignalsInterface
         pcntl_signal_dispatch();
     }
 
+    public function endWait(): void {}
+
     public function restore(): void
     {
         foreach ($this->replaced as $signal => $handler) {

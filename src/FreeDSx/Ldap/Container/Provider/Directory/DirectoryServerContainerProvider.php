@@ -90,6 +90,9 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             ProcessTraits::class => static fn(Container $c): ProcessTraits => ProcessTraits::ofDirectory(
                 $c->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig(),
                 $c->get(WorkerLimits::class),
+                $c->get(PhpRuntime::class)->isWindows()
+                    ? $c->get(PackedOptions::class)->ownObjects
+                    : [],
             ),
             PackedOptions::class => static fn(Container $c): PackedOptions
                 => $c->get(ServerOptions::class)->getPackedOptions(),

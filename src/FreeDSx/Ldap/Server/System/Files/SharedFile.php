@@ -32,6 +32,7 @@ use function unlink;
 
 use const LOCK_EX;
 use const LOCK_NB;
+use const LOCK_UN;
 
 /**
  * One process's handle on a file it shares with other processes.
@@ -127,6 +128,14 @@ class SharedFile
         return flock(
             $this->handle,
             LOCK_EX | LOCK_NB,
+        );
+    }
+
+    public function unlock(): void
+    {
+        flock(
+            $this->handle,
+            LOCK_UN,
         );
     }
 

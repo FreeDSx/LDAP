@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Worker;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\SingleWorkerReason;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
@@ -93,7 +94,61 @@ final class WorkerLimitTest extends TestCase
     {
         return [
             'with fork' => [true, 4, null],
-            'without fork' => [false, 1, SingleWorkerReason::ForkUnavailable],
+            'without fork' => [false, 1, SingleWorkerReason::ProcessesUnavailable],
+        ];
+    }
+
+    /**
+     * @param list<string> $autoloadFiles
+     * @param list<string> $ownObjects
+     */
+    #[DataProvider('startedWorkersProvider')]
+    public function test_workers_that_start_anew_need_what_they_are_started_with(
+        array $autoloadFiles,
+        array $ownObjects,
+        int $workers,
+        ?SingleWorkerReason $reason,
+    ): void {
+        $this->php
+            ->method('isWindows')
+            ->willReturn(true);
+        $this->php
+            ->method('autoloadFiles')
+            ->willReturn($autoloadFiles);
+
+        self::assertSame(
+            [$workers, $reason],
+            $this->workersAndReason(
+                true,
+                $ownObjects,
+            ),
+        );
+    }
+
+    /**
+     * @return array<string, array{list<string>, list<string>, int, ?SingleWorkerReason}>
+     */
+    public static function startedWorkersProvider(): array
+    {
+        return [
+            'nothing missing' => [
+                ['autoload.php'],
+                [],
+                4,
+                null,
+            ],
+            'no autoloader' => [
+                [],
+                [],
+                1,
+                SingleWorkerReason::ProcessesUnavailable,
+            ],
+            'own objects' => [
+                ['autoload.php'],
+                ['logger'],
+                1,
+                SingleWorkerReason::ObjectsNotShareable,
+            ],
         ];
     }
 
@@ -259,11 +314,17 @@ final class WorkerLimitTest extends TestCase
     }
 
     /**
+     * @param list<string> $ownObjects
      * @return array{int, ?SingleWorkerReason}
      */
-    private function workersAndReason(bool $backendSupportsMultipleWorkers): array
-    {
-        $limit = $this->limit($backendSupportsMultipleWorkers);
+    private function workersAndReason(
+        bool $backendSupportsMultipleWorkers,
+        array $ownObjects = [],
+    ): array {
+        $limit = $this->limit(
+            $backendSupportsMultipleWorkers,
+            ownObjects: $ownObjects,
+        );
 
         return [
             $limit->workers(),
@@ -271,15 +332,23 @@ final class WorkerLimitTest extends TestCase
         ];
     }
 
+    /**
+     * @param list<string> $ownObjects
+     */
     private function limit(
         bool $backendSupportsMultipleWorkers,
         WorkerLimits $queryWorkers = new WorkerLimits(),
+        array $ownObjects = [],
     ): WorkerLimit {
         return new WorkerLimit(
             $this->options,
             $this->resources,
             $this->php,
-            $backendSupportsMultipleWorkers,
+            new ProcessTraits(
+                $backendSupportsMultipleWorkers,
+                descriptorsPerClient: 1,
+                ownObjects: $ownObjects,
+            ),
             $queryWorkers,
         );
     }

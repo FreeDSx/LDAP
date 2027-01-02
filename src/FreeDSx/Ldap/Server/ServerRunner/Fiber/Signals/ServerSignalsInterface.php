@@ -36,6 +36,11 @@ interface ServerSignalsInterface
     ): void;
 
     /**
+     * Ends any task that still waits for them and would keep the event loop running.
+     */
+    public function endWait(): void;
+
+    /**
      * Stops listening and puts the earlier handlers back, except on Windows where PHP cannot tell what they were.
      */
     public function restore(): void;

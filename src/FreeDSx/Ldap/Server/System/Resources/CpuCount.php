@@ -18,6 +18,7 @@ use function count;
 use function explode;
 use function file_get_contents;
 use function function_exists;
+use function getenv;
 use function is_file;
 use function is_readable;
 use function max;
@@ -84,9 +85,10 @@ final readonly class CpuCount
      */
     private function machineTotal(): int
     {
+        // Windows has no such function but tells every process the number.
         return function_exists('posix_sysconf')
             ? posix_sysconf(POSIX_SC_NPROCESSORS_ONLN)
-            : 1;
+            : (int) getenv('NUMBER_OF_PROCESSORS');
     }
 
     /**

@@ -50,9 +50,7 @@ readonly class ServerInitialization
         try {
             self::assertMet($this->checks->requirements());
             self::assertMet($this->checks->startupRequirements());
-            $this->memory->omitTraceArguments();
-            $this->memory->limitProcess();
-            $this->memory->limitFiberStacks();
+            $this->limitMemory();
             $this->directory->prepareToServe();
             $this->memory->recordBaseline();
             $this->memoryHeadroom->assertMet();
@@ -65,6 +63,15 @@ readonly class ServerInitialization
             throw $e;
         }
         $this->record($this->checks->startupAdvisories());
+    }
+
+    /**
+     * Readies only this process, for a worker of a server that has started.
+     */
+    public function startWorker(): void
+    {
+        $this->limitMemory();
+        $this->memory->recordBaseline();
     }
 
     /**
@@ -99,6 +106,13 @@ readonly class ServerInitialization
         self::assertMet($this->checks->requirements());
         $this->directory->prepareToReload();
         $this->memoryHeadroom->assertMet();
+    }
+
+    private function limitMemory(): void
+    {
+        $this->memory->omitTraceArguments();
+        $this->memory->limitProcess();
+        $this->memory->limitFiberStacks();
     }
 
     /**

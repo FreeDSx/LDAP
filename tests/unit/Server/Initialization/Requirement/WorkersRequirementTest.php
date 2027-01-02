@@ -43,8 +43,18 @@ final class WorkersRequirementTest extends TestCase
     public static function reasonsProvider(): array
     {
         return [
-            'storage' => [SingleWorkerReason::StorageNotShareable, 'in-memory storage'],
-            'no fork' => [SingleWorkerReason::ForkUnavailable, 'PHP cannot fork them'],
+            'storage' => [
+                SingleWorkerReason::StorageNotShareable,
+                'in-memory storage',
+            ],
+            'no processes' => [
+                SingleWorkerReason::ProcessesUnavailable,
+                'PHP needs the pcntl',
+            ],
+            'own objects' => [
+                SingleWorkerReason::ObjectsNotShareable,
+                'on Windows, a setup file must set the objects of these settings: logger (OwnLogger)',
+            ],
         ];
     }
 
@@ -84,6 +94,9 @@ final class WorkersRequirementTest extends TestCase
         $limit
             ->method('singleWorkerReason')
             ->willReturn($reason);
+        $limit
+            ->method('ownObjects')
+            ->willReturn(['logger (OwnLogger)']);
 
         return new WorkersRequirement(
             RunnerConfig::forFiber($workers),

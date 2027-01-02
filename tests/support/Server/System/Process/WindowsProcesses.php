@@ -16,7 +16,9 @@ namespace Tests\Support\FreeDSx\Ldap\Server\System\Process;
 use function array_map;
 use function basename;
 use function exec;
+use function implode;
 use function sprintf;
+use function str_contains;
 
 use const PHP_BINARY;
 
@@ -43,6 +45,22 @@ final class WindowsProcesses
         return array_map(
             intval(...),
             $ids,
+        );
+    }
+
+    public static function isRunning(int $processId): bool
+    {
+        exec(
+            sprintf(
+                'tasklist /NH /FI "PID eq %d"',
+                $processId,
+            ),
+            $output,
+        );
+
+        return str_contains(
+            implode($output),
+            (string) $processId,
         );
     }
 

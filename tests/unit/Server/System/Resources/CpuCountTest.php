@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\System\Resources;
 
 use FreeDSx\Ldap\Server\System\Resources\CpuCount;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 final class CpuCountTest extends TestCase
 {
@@ -121,6 +122,18 @@ final class CpuCountTest extends TestCase
         self::assertGreaterThanOrEqual(
             1,
             $subject->available(),
+        );
+    }
+
+    public function test_it_counts_the_processors_that_windows_reports(): void
+    {
+        if (!OperatingSystem::isWindows()) {
+            self::markTestSkipped('Only Windows reports them in the environment.');
+        }
+
+        self::assertSame(
+            (int) getenv('NUMBER_OF_PROCESSORS'),
+            (new CpuCount())->available(),
         );
     }
 

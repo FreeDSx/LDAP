@@ -74,6 +74,21 @@ readonly class StartedPoolFiles implements PoolFilesInterface
     }
 
     /**
+     * @param SharedPoolFiles $shared
+     * @throws FileException
+     */
+    public static function open(array $shared): self
+    {
+        return new self(
+            $shared['processes'],
+            SharedFile::open($shared['counters']),
+            SharedFile::open($shared['metrics']),
+            SharedFile::open($shared['acceptLock']),
+            SharedFile::open($shared['poolLock']),
+        );
+    }
+
+    /**
      * What another process needs to open them.
      *
      * @return SharedPoolFiles
@@ -105,5 +120,15 @@ readonly class StartedPoolFiles implements PoolFilesInterface
             $this->processes,
             $this->metrics,
         );
+    }
+
+    public function acceptLock(): SharedFile
+    {
+        return $this->acceptLock;
+    }
+
+    public function poolLock(): SharedFile
+    {
+        return $this->poolLock;
     }
 }

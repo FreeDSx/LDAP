@@ -165,7 +165,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.config.schema_replaced`     | `definitions`                                               | The names of the shipped definitions that are not used.   |
 | `server.config.schema_replaced`     | `broken_definitions`                                        | The names of the other shipped definitions that refer to one that is missing as a result. |
 | `server.concurrency_limited`        | `reason`                                                    | What limits concurrency; see [Concurrency Limits](Configuration.md#concurrency-limits). |
-| `server.concurrency_limited`        | `requested_workers`                                         | The worker count that was configured.                     |
+| `server.concurrency_limited`        | `settings`                                                  | The settings holding objects that workers cannot be given. |
 | `server.concurrency_limited`        | `open_file_limit`, `descriptors_per_client`                 | The open-file limit, and the open files each client holds. |
 | `server.concurrency_limited`        | `memory_limit`, `max_held_request_size`, `max_request_size` | The memory limit, what requests may hold at once, and the largest request allowed, in bytes. |
 | `server.concurrency_limited`        | `recommended_memory_limit`                                  | The least memory limit a server process needs, in bytes.  |
@@ -187,7 +187,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.reload.failed`           | error   | A reload failed and the current configuration was kept    |
 | `server.reload.ignored`          | info    | A reload signal arrived with nothing configured to reload |
 | `server.reload.not_adopted`      | error   | A server process could not adopt the reloaded configuration and serves no clients until a reload succeeds |
-| `server.shutdown.started`        | info    | A shutdown signal was received, a pool worker started after the pool began stopping, or the server can no longer accept clients |
+| `server.shutdown.started`        | info    | A shutdown signal was received, a worker on Windows was told to stop, or the server can no longer accept clients |
 | `server.shutdown.draining`       | info    | The server stopped accepting and is waiting on open connections |
 | `server.shutdown.forced`         | warning | Connections still open past the shutdown timeout were closed |
 | `server.shutdown.completed`      | info    | The server has stopped                                    |
@@ -200,7 +200,7 @@ write or read; [enable them](#audit-trail-events) when full auditing is needed.
 | `server.process.restart_delayed` | `consecutive_failures`, `backoff_seconds` | How many processes in a row ended soon after starting, and how long this one waited: 0.5 s at first, doubling up to 30 s. |
 | `server.reload.ignored`          | `reason`                                  | `no_reloader` or `unsupported`.                           |
 | `server.reload.not_adopted`      | `reason`                                  | `restarted` or `applied_elsewhere`.                       |
-| `server.shutdown.started`        | `reason`                                  | In place of a `signal`: `ctrl_c` for Ctrl+C on Windows, `pool_stopping` for a pool worker that started after the pool began stopping, or `accept_failed` when the server can no longer accept clients. |
+| `server.shutdown.started`        | `reason`                                  | In place of a `signal`: `ctrl_c` for Ctrl+C on Windows, `pool_stopping` or `pool_gone` for a worker on Windows when the server stops or its main process is gone, or `accept_failed` when the server can no longer accept clients. |
 | `server.shutdown.forced`         | `active_connections`                      | The connections force closed.                             |
 
 ### Client Connections

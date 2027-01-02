@@ -97,6 +97,7 @@ class ServerRunner implements ServerRunnerInterface
         }
         $shutdowns->stop();
         $this->reloads->stop();
+        $this->signals->endWait();
     }
 
     private function reload(): void
