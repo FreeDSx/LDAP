@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Schema;
 
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
@@ -200,6 +202,22 @@ final class AttributeContextTest extends TestCase
     public function test_a_string_ordered_type_is_not_integer_ordered(): void
     {
         self::assertFalse($this->subject->isIntegerOrdered('cn'));
+    }
+
+    public function test_a_type_ordered_by_the_integer_equality_rule_sorts_numerically(): void
+    {
+        $this->schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.2',
+            names: ['customRank'],
+            equalityOid: MatchingRuleOid::OID_INTEGER_MATCH,
+            orderingOid: MatchingRuleOid::OID_INTEGER_MATCH,
+            syntaxOid: SyntaxOid::OID_INTEGER,
+        ));
+
+        self::assertTrue($this->subject->sortsNumerically(
+            'customRank',
+            null,
+        ));
     }
 
     public function test_an_unresolved_type_has_no_ordering_answer(): void
