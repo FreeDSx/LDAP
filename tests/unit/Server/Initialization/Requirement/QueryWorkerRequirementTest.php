@@ -24,12 +24,10 @@ final class QueryWorkerRequirementTest extends TestCase
     {
         $php = $this->createMock(PhpRuntime::class);
         $php
-            ->method('hasFunction')
-            ->willReturnMap([
-                ['proc_open', false],
-                ['proc_close', true],
-                ['proc_get_status', true],
-                ['proc_terminate', false],
+            ->method('missingProcessFunctions')
+            ->willReturn([
+                'proc_open',
+                'proc_terminate',
             ]);
 
         $this->expectException(RuntimeException::class);

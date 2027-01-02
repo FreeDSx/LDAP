@@ -2076,7 +2076,10 @@ class ContainerTest extends TestCase
             ->method('isWindows')
             ->willReturn($isWindows);
         $php
-            ->method('hasFunction')
+            ->method('supportsForking')
+            ->willReturn(true);
+        $php
+            ->method('supportsSignals')
             ->willReturn(true);
         $php
             ->method('autoloadFiles')

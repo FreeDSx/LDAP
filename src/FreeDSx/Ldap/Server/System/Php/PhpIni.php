@@ -80,7 +80,7 @@ class PhpIni
      */
     public function canSet(): bool
     {
-        return $this->runtime->hasFunction('ini_set');
+        return $this->runtime->supportsIniChanges();
     }
 
     /**

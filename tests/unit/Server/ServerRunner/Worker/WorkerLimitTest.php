@@ -36,14 +36,19 @@ final class WorkerLimitTest extends TestCase
 
     private bool $canFork = true;
 
+    private bool $canSignal = true;
+
     protected function setUp(): void
     {
         $this->options = TestServerOptions::defaults()->setRunnerConfig(RunnerConfig::forFiber(4));
         $this->resources = $this->createMock(SystemResources::class);
         $this->php = $this->createMock(PhpRuntime::class);
         $this->php
-            ->method('hasFunction')
+            ->method('supportsForking')
             ->willReturnCallback(fn(): bool => $this->canFork);
+        $this->php
+            ->method('supportsSignals')
+            ->willReturnCallback(fn(): bool => $this->canSignal);
     }
 
     public function test_the_forking_runner_accepts_on_one_process_without_a_limit(): void
@@ -73,13 +78,15 @@ final class WorkerLimitTest extends TestCase
     }
 
     #[DataProvider('fiberWorkersProvider')]
-    public function test_fiber_workers_share_one_listener_where_php_can_fork_them(
+    public function test_fiber_workers_share_one_listener_where_php_can_fork_and_signal_them(
         bool $canFork,
+        bool $canSignal,
         int $workers,
         ?SingleWorkerReason $reason,
     ): void {
         $this->options->getNetworkConfig()->setTransport('unix');
         $this->canFork = $canFork;
+        $this->canSignal = $canSignal;
 
         self::assertSame(
             [$workers, $reason],
@@ -88,22 +95,40 @@ final class WorkerLimitTest extends TestCase
     }
 
     /**
-     * @return array<string, array{bool, int, ?SingleWorkerReason}>
+     * @return array<string, array{bool, bool, int, ?SingleWorkerReason}>
      */
     public static function fiberWorkersProvider(): array
     {
         return [
-            'with fork' => [true, 4, null],
-            'without fork' => [false, 1, SingleWorkerReason::ProcessesUnavailable],
+            'with both' => [
+                true,
+                true,
+                4,
+                null,
+            ],
+            'without fork' => [
+                false,
+                true,
+                1,
+                SingleWorkerReason::ProcessesUnavailable,
+            ],
+            'without signals' => [
+                true,
+                false,
+                1,
+                SingleWorkerReason::ProcessesUnavailable,
+            ],
         ];
     }
 
     /**
+     * @param list<string> $missingFunctions
      * @param list<string> $autoloadFiles
      * @param list<string> $ownObjects
      */
     #[DataProvider('startedWorkersProvider')]
     public function test_workers_that_start_anew_need_what_they_are_started_with(
+        array $missingFunctions,
         array $autoloadFiles,
         array $ownObjects,
         int $workers,
@@ -112,6 +137,9 @@ final class WorkerLimitTest extends TestCase
         $this->php
             ->method('isWindows')
             ->willReturn(true);
+        $this->php
+            ->method('missingProcessFunctions')
+            ->willReturn($missingFunctions);
         $this->php
             ->method('autoloadFiles')
             ->willReturn($autoloadFiles);
@@ -126,24 +154,34 @@ final class WorkerLimitTest extends TestCase
     }
 
     /**
-     * @return array<string, array{list<string>, list<string>, int, ?SingleWorkerReason}>
+     * @return array<string, array{list<string>, list<string>, list<string>, int, ?SingleWorkerReason}>
      */
     public static function startedWorkersProvider(): array
     {
         return [
             'nothing missing' => [
+                [],
                 ['autoload.php'],
                 [],
                 4,
                 null,
             ],
+            'a missing function' => [
+                ['proc_terminate'],
+                ['autoload.php'],
+                [],
+                1,
+                SingleWorkerReason::ProcessesUnavailable,
+            ],
             'no autoloader' => [
+                [],
                 [],
                 [],
                 1,
                 SingleWorkerReason::ProcessesUnavailable,
             ],
             'own objects' => [
+                [],
                 ['autoload.php'],
                 ['logger'],
                 1,

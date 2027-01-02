@@ -15,12 +15,13 @@ namespace FreeDSx\Ldap\Server\System\Php;
 
 use Composer\Autoload\ClassLoader;
 
+use function array_filter;
 use function array_keys;
 use function array_unshift;
+use function array_values;
 use function basename;
 use function class_exists;
 use function defined;
-use function extension_loaded;
 use function function_exists;
 use function is_file;
 use function is_string;
@@ -38,17 +39,61 @@ use const PHP_VERSION_ID;
  */
 class PhpRuntime
 {
-    public function hasExtension(string $name): bool
+    private const PROCESS_FUNCTIONS = [
+        'proc_open',
+        'proc_close',
+        'proc_get_status',
+        'proc_terminate',
+    ];
+
+    /**
+     * Whether this process can fork others and end them.
+     */
+    public function supportsForking(): bool
     {
-        return extension_loaded($name);
+        return function_exists('pcntl_fork')
+            && function_exists('posix_kill');
     }
 
     /**
-     * Whether the function exists, and is not disabled in the configuration.
+     * Whether this process can handle or ignore signals.
      */
-    public function hasFunction(string $name): bool
+    public function supportsSignals(): bool
     {
-        return function_exists($name);
+        // Some systems disable this function while the extension is there.
+        return function_exists('pcntl_signal');
+    }
+
+    /**
+     * The functions to start and end other programs that the configuration disables.
+     *
+     * @return list<string>
+     */
+    public function missingProcessFunctions(): array
+    {
+        return array_values(array_filter(
+            self::PROCESS_FUNCTIONS,
+            static fn(string $function): bool => !function_exists($function),
+        ));
+    }
+
+    /**
+     * Whether this process can have a name of its own.
+     */
+    public function supportsProcessTitles(): bool
+    {
+        // On Windows a title only renames the console window that every process of the server shares.
+        return !$this->isWindows()
+            && function_exists('cli_set_process_title')
+            && function_exists('cli_get_process_title');
+    }
+
+    /**
+     * Whether the configuration lets this process change its settings.
+     */
+    public function supportsIniChanges(): bool
+    {
+        return function_exists('ini_set');
     }
 
     public function isWindows(): bool

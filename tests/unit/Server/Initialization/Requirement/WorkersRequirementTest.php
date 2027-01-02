@@ -49,7 +49,7 @@ final class WorkersRequirementTest extends TestCase
             ],
             'no processes' => [
                 SingleWorkerReason::ProcessesUnavailable,
-                'PHP needs the pcntl',
+                'PHP needs the functions of the pcntl',
             ],
             'own objects' => [
                 SingleWorkerReason::ObjectsNotShareable,

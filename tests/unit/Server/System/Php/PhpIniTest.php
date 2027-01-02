@@ -239,8 +239,7 @@ final class PhpIniTest extends TestCase
     {
         $runtime = $this->createMock(PhpRuntime::class);
         $runtime
-            ->method('hasFunction')
-            ->with('ini_set')
+            ->method('supportsIniChanges')
             ->willReturn(false);
         $subject = new PhpIni($runtime);
         $before = $subject->get(self::ANY_TEXT);

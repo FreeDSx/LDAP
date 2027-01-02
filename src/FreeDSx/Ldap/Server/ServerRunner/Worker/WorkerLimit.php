@@ -106,8 +106,8 @@ readonly class WorkerLimit
     private function canStartWorkers(): bool
     {
         return $this->php->isWindows()
-            ? $this->php->hasFunction('proc_open') && $this->php->autoloadFiles() !== []
-            : $this->php->hasFunction('pcntl_fork') && $this->php->hasFunction('posix_kill');
+            ? $this->php->missingProcessFunctions() === [] && $this->php->autoloadFiles() !== []
+            : $this->php->supportsForking() && $this->php->supportsSignals();
     }
 
     private function fittingMemory(): int

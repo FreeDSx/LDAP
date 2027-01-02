@@ -34,7 +34,7 @@ readonly class ProcessTitle
 
     public function name(string $name): void
     {
-        if (!$this->isSupported()) {
+        if (!$this->php->supportsProcessTitles()) {
             return;
         }
 
@@ -46,7 +46,7 @@ readonly class ProcessTitle
      */
     public function nameMain(): void
     {
-        if (!$this->isSupported() || (string) cli_get_process_title() !== '') {
+        if (!$this->php->supportsProcessTitles() || (string) cli_get_process_title() !== '') {
             return;
         }
 
@@ -54,15 +54,5 @@ readonly class ProcessTitle
             'main [%s]',
             $this->php->script(),
         ));
-    }
-
-    /**
-     * On Windows a title only renames the console window that every process of the server shares.
-     */
-    private function isSupported(): bool
-    {
-        return !$this->php->isWindows()
-            && $this->php->hasFunction('cli_set_process_title')
-            && $this->php->hasFunction('cli_get_process_title');
     }
 }
