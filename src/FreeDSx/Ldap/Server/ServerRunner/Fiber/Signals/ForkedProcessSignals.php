@@ -41,6 +41,11 @@ readonly class ForkedProcessSignals implements ServerSignalsInterface
         $this->forker->unblockSignals();
     }
 
+    public function endWait(): void
+    {
+        $this->signals->endWait();
+    }
+
     public function restore(): void
     {
         $this->signals->restore();

@@ -43,6 +43,7 @@ use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitNotAppliedAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryMinimumAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\NoMemoryLimitAdvisory;
+use FreeDSx\Ldap\Server\Initialization\Advisory\ObjectsNotSharedAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\OpenFileLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\ServerMemoryLimitAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\WatchedStreamLimitAdvisory;
@@ -102,8 +103,12 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolFilesInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\ControlConnection;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\ControlSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedPoolFiles;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedProcessStarter;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedWorker;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\WorkerTask;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\TaskProcess;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\WorkerProcess;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\WorkerServerConfiguration;
@@ -223,7 +228,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(ServerListenerOptionsInterface::class),
                 $c->get(SystemResources::class),
                 $c->get(PhpRuntime::class),
-                $c->get(ProcessTraits::class)->supportsMultipleWorkers,
+                $c->get(ProcessTraits::class),
                 $c->get(WorkerLimits::class),
             ),
             PoolFilesInterface::class => static fn(Container $c): PoolFilesInterface
@@ -239,6 +244,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ReloadRounds::class => static fn(Container $c): ReloadRounds => new ReloadRounds(
                 $c->get(ProcessCounters::class),
             ),
+            StartedWorker::class => $this->makeStartedWorker(...),
             ServerMemory::class => $this->makeServerMemory(...),
             ConnectionCapacity::class => static fn(Container $c): ConnectionCapacity => new ConnectionCapacity(
                 $c->get(ServerMemory::class),
@@ -301,12 +307,14 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         $watchable = $container->get(SocketRuntimeInterface::class)->watchableStreams();
         $queryWorkers = $this->queryWorkersOfProcess($container)->total();
+        $workers = $container->get(WorkerLimit::class)->workers();
 
         // Windows counts only what is waited on now, and a client waits on one of its sockets at a time.
         if ($container->get(PhpRuntime::class)->isWindows()) {
             return new ConnectionCeiling(
                 $watchable,
                 $queryWorkers + ConnectionCeiling::SPARE_SOCKETS,
+                processes: $workers,
             );
         }
 
@@ -314,7 +322,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             $watchable,
             $queryWorkers + ConnectionCeiling::SPARE_DESCRIPTORS,
             $container->get(ProcessTraits::class)->socketsPerClient,
-            $container->get(WorkerLimit::class)->workers(),
+            $workers,
         );
     }
 
@@ -591,6 +599,38 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
     }
 
+    private function makeStartedWorker(Container $container): StartedWorker
+    {
+        $task = $container->get(WorkerTask::class);
+        $files = $container->get(StartedPoolFiles::class);
+        $pool = ControlConnection::open(
+            $task->connection,
+            $container->get(SocketRuntimeInterface::class)->io(),
+        );
+
+        return new StartedWorker(
+            $task,
+            $pool,
+            $container->get(ServerInitialization::class),
+            $container->get(SocketServerFactory::class),
+            $files->acceptLock(),
+            $container->get(SleeperInterface::class),
+            $this->makeFiberPoolProcesses(
+                $container,
+                $this->makeRunnerConfiguration(
+                    $container,
+                    withWarnings: false,
+                ),
+                new ControlSignals(
+                    $pool,
+                    $files->poolLock(),
+                    $container->get(EventLoopTaskSpawner::class),
+                    $container->get(RuntimeInterface::class)->stoppableSleeper(),
+                ),
+            ),
+        );
+    }
+
     private function makeFiberPoolProcesses(
         Container $container,
         RunnerConfiguration $configuration,
@@ -709,14 +749,21 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
     }
 
-    private function makeRunnerConfiguration(Container $container): RunnerConfiguration
-    {
+    /**
+     * @param bool $withWarnings Whether to warn about the configuration (a started worker leaves that to its pool).
+     */
+    private function makeRunnerConfiguration(
+        Container $container,
+        bool $withWarnings = true,
+    ): RunnerConfiguration {
         // A reloader may change the options it is handed in place.
         $options = clone $container->get(ServerListenerOptionsInterface::class);
         $buildGeneration = $this->makeGenerationBuilder($container);
         $generation = $buildGeneration($options);
         $protocolFactory = $generation->get(ServerProtocolFactoryInterface::class);
-        $generation->get(ServerInitialization::class)->adopt();
+        if ($withWarnings) {
+            $generation->get(ServerInitialization::class)->adopt();
+        }
         $generation->get(FollowedConfigurationInterface::class)->adopt();
 
         return new RunnerConfiguration(
@@ -779,6 +826,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $ceiling = $container->get(ConnectionCeiling::class);
 
         return [
+            new ObjectsNotSharedAdvisory($container->get(WorkerLimit::class)),
             new MemoryLimitNotAppliedAdvisory(
                 $container->get(ServerMemory::class),
                 $resources,
@@ -886,6 +934,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // Kept since the running processes were given their memory at startup.
             ServerMemory::class => $container->get(ServerMemory::class),
             // Kept since a reload never changes how many processes serve the clients.
+            WorkerLimit::class => $container->get(WorkerLimit::class),
             ConnectionCeiling::class => $container->get(ConnectionCeiling::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
             ReloadRequesterInterface::class => $container->get(ProcessRuntimeInterface::class)

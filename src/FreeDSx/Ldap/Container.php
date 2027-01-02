@@ -39,7 +39,10 @@ use FreeDSx\Ldap\Container\Provider\ServerListenerContainerProvider;
 use FreeDSx\Ldap\Container\Provider\StorageContainerProvider;
 use FreeDSx\Ldap\Exception\RuntimeException;
 use FreeDSx\Ldap\Protocol\RootDseLoader;
+use FreeDSx\Ldap\Server\Configuration\Setup\PackedOptions;
 use FreeDSx\Ldap\Server\Logging\ConnectionContext;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedPoolFiles;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\WorkerTask;
 use FreeDSx\Socket\SocketInterface;
 
 class Container
@@ -120,6 +123,35 @@ class Container
                 ),
             ),
         ] + $sharedInstances);
+    }
+
+    /**
+     * For a process that the pool of a running server started to serve some of its clients.
+     */
+    public static function forWorker(WorkerTask $task): self
+    {
+        $options = PackedOptions::unpack($task->options);
+        $options->runSetupFile();
+        $listenerOptions = $options instanceof ProxyOptions
+            ? $options->getServerOptions()
+            : $options;
+        // Detecting the number again could give another one than the pool runs.
+        $listenerOptions->getRunnerConfig()->setWorkers($task->workers);
+
+        $instances = [
+            WorkerTask::class => $task,
+            StartedPoolFiles::class => StartedPoolFiles::open($task->files),
+        ];
+
+        return $options instanceof ProxyOptions
+            ? self::forProxy(
+                $options,
+                $instances,
+            )
+            : self::forServer(
+                $options,
+                $instances,
+            );
     }
 
     /**

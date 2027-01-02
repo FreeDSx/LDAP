@@ -64,4 +64,9 @@ enum ConcurrencyLimitReason: string
      * The SQLite heap limit is smaller than what one connection needs, leaving its queries too little memory to work in.
      */
     case SqliteHeapLimit = 'sqlite_heap_limit';
+
+    /**
+     * Objects set outside a setup file keep the server to one process on Windows.
+     */
+    case ObjectsNotShared = 'objects_not_shared';
 }

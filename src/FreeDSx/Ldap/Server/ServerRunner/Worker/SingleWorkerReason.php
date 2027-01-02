@@ -24,5 +24,13 @@ enum SingleWorkerReason
 {
     case StorageNotShareable;
 
-    case ForkUnavailable;
+    /**
+     * PHP is missing something it needs to start them.
+     */
+    case ProcessesUnavailable;
+
+    /**
+     * Settings hold objects of the user's own that were set outside a setup file.
+     */
+    case ObjectsNotShareable;
 }

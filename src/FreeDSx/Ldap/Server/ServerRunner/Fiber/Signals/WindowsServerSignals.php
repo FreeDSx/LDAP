@@ -54,6 +54,8 @@ class WindowsServerSignals implements PoolSignalsInterface
      */
     public function dispatch(): void {}
 
+    public function endWait(): void {}
+
     public function restore(): void
     {
         if ($this->handler === null) {

@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Protocol\Queue\Budget\HeldRequests;
 use FreeDSx\Ldap\Protocol\Queue\Budget\RequestBudget;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Pool\WorkerLimits;
 use FreeDSx\Ldap\Server\Config\RunnerConfig;
+use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Resources\MemoryLimit;
@@ -42,16 +43,26 @@ readonly class WorkerLimit
         private ServerListenerOptionsInterface $options,
         private SystemResources $resources,
         private PhpRuntime $php,
-        private bool $backendSupportsMultipleWorkers,
+        private ProcessTraits $traits,
         private WorkerLimits $queryWorkers = new WorkerLimits(),
     ) {}
 
     /**
-     * The configured count with auto-detection applied, or one when the server can run no more.
+     * The wanted count, or one when the server can run no more.
      */
     public function workers(): int
     {
-        if ($this->options->isRunnerMode(RunnerMode::Pcntl) || $this->singleWorkerReason() !== null) {
+        return $this->singleWorkerReason() === null
+            ? $this->wanted()
+            : 1;
+    }
+
+    /**
+     * The configured count with auto-detection applied, whether or not the server can run it.
+     */
+    public function wanted(): int
+    {
+        if ($this->options->isRunnerMode(RunnerMode::Pcntl)) {
             return 1;
         }
         $workers = $this->options->getRunnerConfig()->getWorkers();
@@ -66,16 +77,21 @@ readonly class WorkerLimit
      */
     public function singleWorkerReason(): ?SingleWorkerReason
     {
-        if ($this->options->isRunnerMode(RunnerMode::Pcntl)) {
-            return null;
-        }
-        if (!$this->backendSupportsMultipleWorkers) {
-            return SingleWorkerReason::StorageNotShareable;
-        }
+        return match (true) {
+            $this->options->isRunnerMode(RunnerMode::Pcntl) => null,
+            !$this->traits->supportsMultipleWorkers => SingleWorkerReason::StorageNotShareable,
+            !$this->canStartWorkers() => SingleWorkerReason::ProcessesUnavailable,
+            $this->traits->ownObjects !== [] => SingleWorkerReason::ObjectsNotShareable,
+            default => null,
+        };
+    }
 
-        return $this->canFork()
-            ? null
-            : SingleWorkerReason::ForkUnavailable;
+    /**
+     * @return list<string> The settings with objects that the workers would not get.
+     */
+    public function ownObjects(): array
+    {
+        return $this->traits->ownObjects;
     }
 
     private function autoDetected(): int
@@ -87,10 +103,11 @@ readonly class WorkerLimit
         );
     }
 
-    private function canFork(): bool
+    private function canStartWorkers(): bool
     {
-        return $this->php->hasFunction('pcntl_fork')
-            && $this->php->hasFunction('posix_kill');
+        return $this->php->isWindows()
+            ? $this->php->hasFunction('proc_open') && $this->php->autoloadFiles() !== []
+            : $this->php->hasFunction('pcntl_fork') && $this->php->hasFunction('posix_kill');
     }
 
     private function fittingMemory(): int

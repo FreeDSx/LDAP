@@ -209,6 +209,33 @@ A provider's sync and password policy forwards have their own requirement; see
 
 **Default**: `ConfidentialityRequirement::None`
 
+------------------
+#### setSetupFile
+
+The path of a PHP file that sets objects of your own on the options, such as a logger. You only need one to run several
+[workers](#setworkers) on Windows, where each worker runs this file instead of your server script.
+
+```php
+// ldap-setup.php
+use FreeDSx\Ldap\ServerOptions;
+
+return static function (ServerOptions $options): void {
+    $options->setLogger(new MyLogger());
+};
+```
+
+```php
+// server.php
+$options->setSetupFile(__DIR__ . '/ldap-setup.php');
+
+$server = new LdapServer($options);
+```
+
+It runs on every system. Set everything else before you create the server. A change to the file takes effect after a
+restart. For a proxy, the function takes `ProxyOptions`.
+
+**Default**: `null`
+
 ## Runner Configuration
 
 The process model lives on `FreeDSx\Ldap\Server\Config\RunnerConfig`, passed as the third constructor argument to
@@ -237,7 +264,7 @@ connection in a PHP fiber.
 
 #### setWorkers
 
-Worker processes the Fiber runner accepts on. `1` runs a single process. `0` auto-detects, honouring container
+Worker processes the Fiber runner accepts on. `1` runs a single process. `0` auto-detects, on Linux honouring container
 CPU limits rather than the host total, and stops at 16 workers. Set a count to run more. The forking runner ignores this,
 since it already spans cores by forking.
 
@@ -305,7 +332,7 @@ you set `1`. With many workers this adds up to more than the number you set.
 
 |                                     | PCNTL                                         | Fiber                                                                            |
 |-------------------------------------|-----------------------------------------------|----------------------------------------------------------------------------------|
-| Process model                       | A process forked for each connection          | A fixed set of workers, each serving many connections, or one process on Windows |
+| Process model                       | A process forked for each connection          | A fixed set of workers, each serving many connections                            |
 | A request that is CPU-heavy         | Delays only its own client                    | Delays every other client on the same worker until it finishes                   |
 | Memory for each open connection     | About 9.5 MiB, or 3.5 MiB with opcache        | About 0.07 MiB                                                                   |
 | CPU to accept a connection and bind | About 6 ms, mostly the fork                   | About 0.5 ms                                                                     |
@@ -335,7 +362,7 @@ Before PHP 8.6, a process can wait on at most 1,024 open files at once. Each wor
 start without the [warning](#concurrency-limits). A worker accepts fewer once many requests have been in progress at the
 same time. A proxy accepts about half as many, since each client also has a connection to the server behind it.
 
-On Windows before PHP 8.6, the runner accepts about 250 clients.
+On Windows before PHP 8.6, each worker accepts about 250 clients.
 
 ### When the server can use more than one worker
 
@@ -347,8 +374,13 @@ process.
 | SQLite or MySQL (`DatabaseConfig::forSqlite()`, `forMysql()`) | Yes | The database is the shared state |
 | In-memory (`DatabaseConfig::inMemory()`) | No | Entries never leave the process that holds them |
 
-A proxy has no local directory. For a server and a proxy alike, several workers need the `pcntl` and `posix` extensions,
-which are not available on Windows.
+A proxy has no local directory. For a server and a proxy alike, several workers need the `pcntl` and `posix` extensions.
+
+On Windows they need the `sockets` extension and Composer's autoloader instead. Objects of your own on the options, such
+as a logger, must come from a [setup file](#setsetupfile).
+
+> [!NOTE]
+> Workers on Windows do not get PHP settings from `-d` or from `ini_set()` in your server script. Set them in `php.ini`.
 
 ### Concurrency Limits
 
@@ -359,6 +391,11 @@ once. The `reason` says which of these applies.
 
 * `open_file_limit`: `ulimit -n` is below the open files it needs.
 * `memory_limit`: it can run out of memory.
+
+**Workers on Windows cannot be given objects of your own:**
+
+* `objects_not_shared`: the server runs a single process, since the objects in `settings` do not come from a
+  [setup file](#setsetupfile).
 
 **PHP cannot wait on enough open files at once:**
 
@@ -392,6 +429,21 @@ The Fiber runner needs the pcntl extension to act on signals. Without it, any of
 a change to a [setting stored in the directory](#directory-stored-configuration) reloads it.
 
 On Windows, press Ctrl+Break in the console of the server to reload it and Ctrl+C to drain and exit.
+
+### Running as a Windows service
+
+Use a wrapper that stops the server with Ctrl+C, such as [Shawl](https://github.com/mtkennerly/shawl):
+
+```
+shawl add --name freedsx-ldap --stop-timeout 25000 -- C:\php\php.exe C:\ldap\server.php
+sc config freedsx-ldap start= auto
+sc start freedsx-ldap
+```
+
+Use full paths. The stop timeout is in milliseconds and has to leave time to drain, which takes up to 20 seconds by
+default. The account of the service must be able to write to the database's folder and to PHP's temporary folder.
+
+Restart the service to reload a changed configuration.
 
 ## Network Configuration
 

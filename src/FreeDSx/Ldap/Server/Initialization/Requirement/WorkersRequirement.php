@@ -19,6 +19,7 @@ use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\SingleWorkerReason;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 
+use function implode;
 use function sprintf;
 
 /**
@@ -49,7 +50,13 @@ readonly class WorkersRequirement implements RequirementInterface
             $workers,
             match ($reason) {
                 SingleWorkerReason::StorageNotShareable => 'in-memory storage cannot be shared between processes',
-                SingleWorkerReason::ForkUnavailable => 'PHP cannot fork them on Windows or without the pcntl and posix extensions',
+                SingleWorkerReason::ProcessesUnavailable => 'PHP needs the pcntl and posix extensions to start them, or '
+                    . 'proc_open and the autoloader of Composer on Windows',
+                SingleWorkerReason::ObjectsNotShareable => 'on Windows, a setup file must set the objects of these '
+                    . 'settings: ' . implode(
+                        ', ',
+                        $this->limit->ownObjects(),
+                    ),
             },
         ));
     }

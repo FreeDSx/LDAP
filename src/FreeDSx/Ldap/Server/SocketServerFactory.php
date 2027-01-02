@@ -21,6 +21,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Logging\StartRefusedReason;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
+use FreeDSx\Socket\Exception\ConnectionException;
 use FreeDSx\Socket\SocketServer;
 use FreeDSx\Socket\SocketServerOptions;
 use FreeDSx\Socket\Transport;
@@ -53,8 +54,45 @@ readonly class SocketServerFactory
             $this->removeExistingSocketIfNeeded($resource);
         }
 
+        return $this->bind(
+            $resource,
+            $isUnixSocket
+                ? null
+                : $this->network->getPort(),
+            $this->serverOptions(),
+        );
+    }
+
+    /**
+     * Opens the listener that another process has bound and shared with this one.
+     *
+     * @throws ConnectionException
+     */
+    public function openShared(string $id): SocketServer
+    {
+        return SocketServer::fromShared(
+            $id,
+            $this->serverOptions(),
+        );
+    }
+
+    protected function bind(
+        string $resource,
+        ?int $port,
+        SocketServerOptions $options,
+    ): SocketServer {
+        return SocketServer::bind(
+            $resource,
+            $port,
+            $options,
+        );
+    }
+
+    private function serverOptions(): SocketServerOptions
+    {
         $clientCertificates = $this->network->getClientCertificates();
-        $socketServerOptions = (new SocketServerOptions())
+
+        return (new SocketServerOptions())
             ->setTransport(Transport::from($this->network->getTransport()))
             ->setIdleTimeout($this->network->getIdleTimeout())
             ->setWriteTimeout($this->network->getWriteTimeout())
@@ -73,27 +111,7 @@ readonly class SocketServerFactory
             ->setSslCaPath('')
             ->setTimeoutHandshake($this->network->getSslHandshakeTimeout())
             ->setBacklog($this->runtime->backlog())
-            ->setTcpNoDelay(!$isUnixSocket);
-
-        return $this->bind(
-            $resource,
-            $isUnixSocket
-                ? null
-                : $this->network->getPort(),
-            $socketServerOptions,
-        );
-    }
-
-    protected function bind(
-        string $resource,
-        ?int $port,
-        SocketServerOptions $options,
-    ): SocketServer {
-        return SocketServer::bind(
-            $resource,
-            $port,
-            $options,
-        );
+            ->setTcpNoDelay(!$this->network->isUnixSocket());
     }
 
     private function removeExistingSocketIfNeeded(string $socket): void

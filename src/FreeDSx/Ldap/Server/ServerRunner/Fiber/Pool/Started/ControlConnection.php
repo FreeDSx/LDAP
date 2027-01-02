@@ -26,6 +26,7 @@ use function error_get_last;
 use function sprintf;
 use function str_contains;
 use function stream_socket_pair;
+use function substr;
 
 use const STREAM_PF_INET;
 use const STREAM_SOCK_STREAM;
@@ -79,6 +80,21 @@ class ControlConnection
     }
 
     /**
+     * Opens the end that the pool shared with this process.
+     *
+     * @throws ConnectionException
+     */
+    public static function open(
+        string $id,
+        IoInterface $io,
+    ): self {
+        return new self(self::socketOver(
+            SharedSocket::open($id),
+            $io,
+        ));
+    }
+
+    /**
      * Lets a process open the other end.
      *
      * @throws ConnectionException
@@ -100,6 +116,33 @@ class ControlConnection
             $this->socket->write($message->value);
         } catch (ConnectionException) {
         }
+    }
+
+    /**
+     * Waits for the next message.
+     *
+     * @return ?ControlMessage null once the other process is gone or this end was closed
+     */
+    public function receive(): ?ControlMessage
+    {
+        try {
+            while ($this->received === '') {
+                $bytes = $this->socket->read();
+                if ($bytes === false) {
+                    return null;
+                }
+                $this->received = $bytes;
+            }
+        } catch (ConnectionException) {
+            return null;
+        }
+        $message = ControlMessage::from($this->received[0]);
+        $this->received = substr(
+            $this->received,
+            1,
+        );
+
+        return $message;
     }
 
     /**

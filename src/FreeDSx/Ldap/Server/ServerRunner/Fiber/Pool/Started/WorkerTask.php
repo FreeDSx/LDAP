@@ -13,7 +13,11 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started;
 
+use FreeDSx\Ldap\Exception\RuntimeException;
+
+use function file_get_contents;
 use function serialize;
+use function unserialize;
 
 /**
  * What a pool gives a process that it starts.
@@ -44,6 +48,23 @@ readonly class WorkerTask
         public string $listener,
         public string $connection,
     ) {}
+
+    /**
+     * Reads what this process was given on its standard input.
+     *
+     * @throws RuntimeException when the pool ended before it was complete.
+     */
+    public static function receive(): self
+    {
+        $task = @unserialize(
+            (string) file_get_contents('php://stdin'),
+            ['allowed_classes' => [self::class]],
+        );
+
+        return $task instanceof self
+            ? $task
+            : throw new RuntimeException('The pool ended before it gave this process its task.');
+    }
 
     public function toBytes(): string
     {

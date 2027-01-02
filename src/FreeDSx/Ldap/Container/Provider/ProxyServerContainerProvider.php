@@ -52,10 +52,13 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
         return [
             ServerProtocolFactoryInterface::class => $this->makeProtocolFactory(...),
             // Each client holds its socket and an upstream connection of its own.
-            ProcessTraits::class => static fn(): ProcessTraits => new ProcessTraits(
+            ProcessTraits::class => static fn(Container $c): ProcessTraits => new ProcessTraits(
                 supportsMultipleWorkers: true,
                 descriptorsPerClient: 2,
                 socketsPerClient: 2,
+                ownObjects: $c->get(PhpRuntime::class)->isWindows()
+                    ? $c->get(PackedOptions::class)->ownObjects
+                    : [],
             ),
             PackedOptions::class => static fn(Container $c): PackedOptions
                 => $c->get(ProxyOptions::class)->getPackedOptions(),

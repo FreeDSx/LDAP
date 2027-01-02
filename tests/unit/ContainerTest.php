@@ -2077,7 +2077,10 @@ class ContainerTest extends TestCase
             ->willReturn($isWindows);
         $php
             ->method('hasFunction')
-            ->willReturn(!$isWindows);
+            ->willReturn(true);
+        $php
+            ->method('autoloadFiles')
+            ->willReturn(['/app/vendor/autoload.php']);
         $container = Container::forProxy(
             new ProxyOptions(new ProxyServerOptions(runnerConfig: $runnerConfig)),
             [
@@ -2111,6 +2114,11 @@ class ContainerTest extends TestCase
             RunnerConfig::forFiber(4),
             false,
             1_920,
+        ];
+        yield 'fiber workers share the clients on windows' => [
+            RunnerConfig::forFiber(4),
+            true,
+            4_072,
         ];
     }
 

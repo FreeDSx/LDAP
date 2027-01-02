@@ -29,5 +29,7 @@ class NoServerSignals implements ServerSignalsInterface
         Closure $onReload,
     ): void {}
 
+    public function endWait(): void {}
+
     public function restore(): void {}
 }
