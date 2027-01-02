@@ -42,6 +42,9 @@ use FreeDSx\Ldap\Protocol\Queue\ServerQueue;
 use FreeDSx\Ldap\Protocol\Session\SessionIdentity;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Admission\SearchResultGateFactory;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\Search\ServerSearchHandler;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
+use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
+use FreeDSx\Ldap\Schema\Definition\SyntaxOid;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filters;
@@ -1218,6 +1221,83 @@ final class ServerSearchHandlerTest extends TestCase
             ResultCode::SUCCESS,
             $this->sortResultOf(),
         );
+    }
+
+    #[DataProvider('storedOrderProvider')]
+    public function test_a_sort_succeeds_only_when_the_stored_order_is_the_one_asked_for(
+        SortKey $sortKey,
+        int $expected,
+    ): void {
+        $this->schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.50',
+            names: ['exactOrderedIgnoringCase'],
+            equalityOid: MatchingRuleOid::OID_CASE_EXACT_MATCH,
+            orderingOid: MatchingRuleOid::OID_CASE_IGNORE_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        ));
+        $this->schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.51',
+            names: ['orderedWithNoEquality'],
+            orderingOid: MatchingRuleOid::OID_CASE_IGNORE_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_DIRECTORY_STRING,
+        ));
+        $this->schema->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.52',
+            names: ['binaryIgnoringCase'],
+            equalityOid: MatchingRuleOid::OID_CASE_IGNORE_IA5_MATCH,
+            orderingOid: MatchingRuleOid::OID_CASE_IGNORE_ORDERING_MATCH,
+            syntaxOid: SyntaxOid::OID_OCTET_STRING,
+        ));
+        $this->mockBackend
+            ->method('search')
+            ->willReturn(EntryStream::of($this->makeGenerator()));
+
+        $this->drive(
+            $this->subject,
+            new LdapMessageRequest(
+                2,
+                (new SearchRequest(Filters::present('cn')))->base('dc=foo,dc=bar'),
+                new SortingControl($sortKey),
+            ),
+        );
+
+        self::assertSame(
+            $expected,
+            $this->sortResultOf(),
+        );
+    }
+
+    /**
+     * @return Generator<string, array{SortKey, int}>
+     */
+    public static function storedOrderProvider(): Generator
+    {
+        yield 'an own rule that differs from the equality rule' => [
+            SortKey::ascending('exactOrderedIgnoringCase'),
+            ResultCode::INAPPROPRIATE_MATCHING,
+        ];
+        yield 'an own rule on text with no equality rule' => [
+            SortKey::ascending('orderedWithNoEquality'),
+            ResultCode::SUCCESS,
+        ];
+        yield 'a case-insensitive rule on text that declares no rules' => [
+            SortKey::ascending(
+                'facsimileTelephoneNumber',
+                MatchingRuleOid::NAME_CASE_IGNORE_ORDERING_MATCH,
+            ),
+            ResultCode::SUCCESS,
+        ];
+        yield 'an own rule on binary data with an equality rule that ignores case' => [
+            SortKey::ascending('binaryIgnoringCase'),
+            ResultCode::SUCCESS,
+        ];
+        yield 'a case-insensitive rule on binary data with no equality rule' => [
+            SortKey::ascending(
+                'jpegPhoto',
+                MatchingRuleOid::NAME_CASE_IGNORE_ORDERING_MATCH,
+            ),
+            ResultCode::INAPPROPRIATE_MATCHING,
+        ];
     }
 
     /**

@@ -197,13 +197,8 @@ final readonly class LeafFilterTranslator
                 $namingContextId,
             );
         }
-        $integerOrdered = $this->attributeContext->isIntegerOrdered($attribute->raw) === true;
 
-        if ($integerOrdered && !$this->allIntegerBacked($sidecar)) {
-            return null;
-        }
-
-        if ($integerOrdered) {
+        if ($this->allIntegerBacked($sidecar)) {
             return $this->translateIntegerEquality(
                 $sidecar,
                 $value,

@@ -2940,7 +2940,7 @@ final class SqliteFilterTranslatorTest extends TestCase
         )));
     }
 
-    public function test_integer_supertype_with_integer_subtype_translates_ordering_as_exact(): void
+    public function test_integer_supertype_with_integer_subtype_translates_its_ordering_and_equality(): void
     {
         $schema = SchemaResource::Core->load();
         $schema->addAttributeType(new AttributeType(
@@ -2967,9 +2967,13 @@ final class SqliteFilterTranslatorTest extends TestCase
             "s.attr_name_lower IN ('superint', 'subint')",
             $result->sql,
         );
+        self::assertNotNull($subject->translate(new EqualityFilter(
+            'superInt',
+            '5',
+        )));
     }
 
-    public function test_single_non_integer_syntax_attribute_with_integer_ordering_falls_back_to_evaluator(): void
+    public function test_a_text_attribute_with_integer_ordering_translates_only_its_equality(): void
     {
         $schema = SchemaResource::Core->load();
         $schema->addAttributeType(new AttributeType(
@@ -2989,10 +2993,18 @@ final class SqliteFilterTranslatorTest extends TestCase
             'strIntOrder',
             '5',
         )));
-        self::assertNull($subject->translate(new EqualityFilter(
+
+        $equality = $subject->translate(new EqualityFilter(
             'strIntOrder',
-            '5',
-        )));
+            'V5',
+        ));
+
+        self::assertNotNull($equality);
+        self::assertTrue($equality->isExact);
+        self::assertContains(
+            'v5',
+            $equality->params,
+        );
     }
 
     public function test_non_linked_unique_member_supertype_with_uid_linked_subtype_translates_to_sql(): void

@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Configuration;
 
 use FreeDSx\Ldap\Container;
+use FreeDSx\Ldap\Control\Control;
+use FreeDSx\Ldap\Control\Sorting\SortingResponseControl;
 use FreeDSx\Ldap\Controls;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\LdapClient;
@@ -81,13 +83,15 @@ final class SchemaSetsPcntlTest extends SchemaSetsTestCase
         );
     }
 
-    public function test_a_set_that_names_its_matching_rules_sorts_and_filters_by_them(): void
+    public function test_a_set_that_names_its_matching_rules_sorts_and_filters_only_by_them(): void
     {
         $this->asManager(static fn(LdapClient $manager) => $manager->create(SchemaSetFixture::entry(
             'acme',
             [
                 "( 1.3.6.1.4.1.99999.20.5 NAME 'acmeSize' EQUALITY integerMatch ORDERING integerOrderingMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.27 )",
                 "( 1.3.6.1.4.1.99999.20.6 NAME 'acmeKind' EQUALITY objectIdentifierMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.38 )",
+                "( 1.3.6.1.4.1.99999.20.7 NAME 'acmeTitle' EQUALITY caseExactMatch ORDERING caseIgnoreOrderingMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
+                "( 1.3.6.1.4.1.99999.20.8 NAME 'acmeRank' EQUALITY integerMatch ORDERING integerMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.27 )",
             ],
         )));
         $this->waitForReload();
@@ -96,29 +100,39 @@ final class SchemaSetsPcntlTest extends SchemaSetsTestCase
         }
         $user = $this->openConnection('cn=user,dc=foo,dc=bar');
 
-        $sizes = [];
-        $sorted = $user->search(
-            Operations::search(Filters::present('acmeSize'))->base('dc=foo,dc=bar'),
-            Controls::sort('acmeSize'),
-        );
-        foreach ($sorted as $entry) {
-            $sizes[] = $entry->get('acmeSize')?->firstValue();
-        }
         $notOfAnUnknownKind = $user->search(
             Operations::search(Filters::not(Filters::equal(
                 'acmeKind',
                 'noSuchName',
             )))->base('dc=foo,dc=bar'),
         );
+        $byTitle = $user->sendAndReceive(
+            Operations::search(Filters::present('acmeSize'))->base('dc=foo,dc=bar'),
+            Controls::sort('acmeTitle'),
+        )->controls()->get(Control::OID_SORTING_RESPONSE);
 
+        self::assertInstanceOf(
+            SortingResponseControl::class,
+            $byTitle,
+        );
         self::assertSame(
             [
                 ['9', '10', '100'],
+                ['9', '10', '100'],
                 0,
+                ResultCode::INAPPROPRIATE_MATCHING,
             ],
             [
-                $sizes,
+                self::sizesSortedBy(
+                    $user,
+                    'acmeSize',
+                ),
+                self::sizesSortedBy(
+                    $user,
+                    'acmeRank',
+                ),
                 $notOfAnUnknownKind->count(),
+                $byTitle->getResult(),
             ],
         );
     }
@@ -170,8 +184,29 @@ final class SchemaSetsPcntlTest extends SchemaSetsTestCase
                     'extensibleObject',
                 ],
                 'acmeSize' => $size,
+                'acmeRank' => $size,
             ],
         );
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private static function sizesSortedBy(
+        LdapClient $user,
+        string $attribute,
+    ): array {
+        $sizes = [];
+        $sorted = $user->search(
+            Operations::search(Filters::present('acmeSize'))->base('dc=foo,dc=bar'),
+            Controls::sort($attribute),
+        );
+
+        foreach ($sorted as $entry) {
+            $sizes[] = $entry->get('acmeSize')?->firstValue();
+        }
+
+        return $sizes;
     }
 
     private function addResultUnderAnotherSchema(): int

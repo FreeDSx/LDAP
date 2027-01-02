@@ -474,7 +474,7 @@ trait ServerSearchTrait
             }
 
             // A rule the stored order cannot provide must not be reported as success (RFC 2891 §2).
-            $orderingRule = $sortKey->getOrderingRule();
+            $orderingRule = $sortKey->getOrderingRule() ?? $schema->getOrderingRuleOid($attribute);
             if ($orderingRule !== null && !$this->ordersByRule($schema, $attribute, $orderingRule)) {
                 return new SortingResponseControl(
                     ResultCode::INAPPROPRIATE_MATCHING,
@@ -482,8 +482,8 @@ trait ServerSearchTrait
                 );
             }
 
-            // Naming no rule asks for the type's own order, which only a declared rule or an INTEGER syntax gives.
-            if ($orderingRule === null && !$this->hasOwnOrder($schema, $attribute)) {
+            // With no rule named or declared, only an INTEGER syntax gives the type an order.
+            if ($orderingRule === null && $schema->isIntegerOrdered($attribute) !== true) {
                 return new SortingResponseControl(
                     ResultCode::UNWILLING_TO_PERFORM,
                     $attribute,
@@ -492,17 +492,6 @@ trait ServerSearchTrait
         }
 
         return new SortingResponseControl(ResultCode::SUCCESS);
-    }
-
-    /**
-     * Whether the type orders by a rule it declares or, without one, numerically by its INTEGER syntax.
-     */
-    private function hasOwnOrder(
-        Schema $schema,
-        string $attribute,
-    ): bool {
-        return $schema->getOrderingRuleOid($attribute) !== null
-            || $schema->isIntegerOrdered($attribute) === true;
     }
 
     /**
@@ -528,7 +517,8 @@ trait ServerSearchTrait
             return true;
         }
 
+        // Accepting text with no equality rule is intentional since its key ignores case.
         return $rule->oid === MatchingRuleOid::OID_CASE_IGNORE_ORDERING_MATCH
-            && $schema->isCaseInsensitiveMatched($attribute) === true;
+            && ($schema->isCaseInsensitiveMatched($attribute) ?? !$schema->hasBinarySyntax($attribute));
     }
 }

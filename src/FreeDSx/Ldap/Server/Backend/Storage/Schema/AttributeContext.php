@@ -111,11 +111,13 @@ final readonly class AttributeContext implements AttributeContextInterface
         string $attribute,
         ?string $orderingRule,
     ): bool {
+        $orderingRule ??= $this->schema->getOrderingRuleOid($attribute);
+
         if ($orderingRule === null) {
             return $this->schema->isIntegerOrdered($attribute) === true;
         }
 
-        // A sort may name integerMatch as well as integerOrderingMatch, and both compare values as integers.
+        // The rule may be integerMatch as well as integerOrderingMatch, and both compare values as integers.
         return $this->schema->getComparator($orderingRule) instanceof IntegerComparator;
     }
 
