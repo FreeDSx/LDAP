@@ -18,13 +18,16 @@ use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AclRules;
+use FreeDSx\Ldap\Server\AccessControl\Rule\AclRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeModifyRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\AttributeRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\BuiltInRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ConfidentialAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ControlRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\ExtendedOperationRule;
+use FreeDSx\Ldap\Server\AccessControl\Rule\FilterAccessRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRule;
 use FreeDSx\Ldap\Server\AccessControl\Rule\OperationRuleInterface;
 use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationRule;
@@ -67,7 +70,7 @@ class BuiltInRules
     /**
      * The rules checked after the stored ones.
      */
-    public static function all(): AclRules
+    public static function all(Schema $schema): AclRules
     {
         return AclRules::fromEmpty(
             operations: self::operations(),
@@ -76,7 +79,7 @@ class BuiltInRules
             extendedOps: self::extendedOperations(),
             confidential: self::confidentialReads(),
             relocations: self::relocations(),
-        );
+        )->prepend(...self::secretProtection($schema->secretAttributeNames()));
     }
 
     /**
@@ -155,15 +158,35 @@ class BuiltInRules
             )
                 ->forWrite()
                 ->named(BuiltInRule::CredentialProtection->value),
+        ];
+    }
+
+    /**
+     * @param list<string> $secrets
+     *
+     * @return list<AclRuleInterface>
+     */
+    private static function secretProtection(array $secrets): array
+    {
+        // A rule that names no attribute covers every one.
+        if ($secrets === []) {
+            return [];
+        }
+        $everyone = new EveryIdentitySubjectMatcher();
+
+        return [
             AttributeRule::deny(
-                new EveryIdentitySubjectMatcher(),
+                $everyone,
                 Target::any(),
-                AttributeTypeOid::NAME_USER_PASSWORD,
-                PasswordPolicyOid::NAME_PWD_HISTORY,
-                AttributeTypeOid::NAME_USER_PKCS12,
+                ...$secrets,
             )
                 ->forRead()
                 ->named(BuiltInRule::CredentialProtection->value),
+            // A filter would confirm a guess at a value the identity may not read.
+            FilterAccessRule::deny(
+                $everyone,
+                ...$secrets,
+            )->named(BuiltInRule::CredentialProtection->value),
         ];
     }
 

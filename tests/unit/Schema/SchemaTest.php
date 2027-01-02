@@ -422,6 +422,22 @@ final class SchemaTest extends TestCase
         self::assertTrue($this->subject->isConfidential('userPassword'));
     }
 
+    public function test_a_secret_type_is_named_once_it_is_added(): void
+    {
+        $before = $this->subject->secretAttributeNames();
+
+        $this->subject->addAttributeType(new AttributeType(
+            oid: '1.3.6.1.4.1.99999.20.6',
+            names: ['acmePin'],
+            extensions: [AttributeType::EXTENSION_SECRET => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
+
+        self::assertSame(
+            [...$before, 'acmePin'],
+            $this->subject->secretAttributeNames(),
+        );
+    }
+
     public function test_merge_lets_the_incoming_definition_override_an_extension_value(): void
     {
         $this->subject->addAttributeType(new AttributeType(

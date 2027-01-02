@@ -102,6 +102,13 @@ final class Schema
     private ?array $orderingRuleOids = null;
 
     /**
+     * The primary name of every secret type, built on first use and dropped whenever the type set changes.
+     *
+     * @var list<string>|null
+     */
+    private ?array $secretAttributeNames = null;
+
+    /**
      * Whether each description seen names a confidential type, dropped whenever the type set changes.
      *
      * @var ArrayAccessMemo<bool>
@@ -189,6 +196,7 @@ final class Schema
         }
         $this->superTypeOids = null;
         $this->orderingRuleOids = null;
+        $this->secretAttributeNames = null;
         $this->forgetDescriptions();
 
         return $this;
@@ -240,6 +248,39 @@ final class Schema
             $description,
             $this->describesConfidentialType($description),
         );
+    }
+
+    /**
+     * Whether a description names a type marked secret.
+     *
+     * @internal
+     */
+    public function isSecret(string $description): bool
+    {
+        return $this->getAttributeType(Attribute::normalizeName($description))?->isSecret() === true;
+    }
+
+    /**
+     * The primary names of the types marked secret.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function secretAttributeNames(): array
+    {
+        if ($this->secretAttributeNames !== null) {
+            return $this->secretAttributeNames;
+        }
+        $this->secretAttributeNames = [];
+
+        foreach ($this->getAttributeTypes() as $type) {
+            if ($type->isSecret()) {
+                $this->secretAttributeNames[] = $type->primaryName();
+            }
+        }
+
+        return $this->secretAttributeNames;
     }
 
     /**

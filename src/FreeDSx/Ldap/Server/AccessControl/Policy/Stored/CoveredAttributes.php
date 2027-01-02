@@ -32,16 +32,13 @@ use function strtolower;
 readonly class CoveredAttributes
 {
     /**
-     * The attributes a rule allowing every one does not reach.
+     * The attributes, next to the secret ones, that a rule allowing every one does not reach.
      */
     public const PROTECTED = [
-        AttributeTypeOid::NAME_USER_PASSWORD,
         PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME,
         PasswordPolicyOid::NAME_FREEDSX_PASSWORD_POLICY,
         PasswordPolicyOid::NAME_PWD_RESET,
-        PasswordPolicyOid::NAME_PWD_HISTORY,
         AttributeTypeOid::NAME_FREEDSX_CERTIFICATE_FINGERPRINT,
-        AttributeTypeOid::NAME_USER_PKCS12,
     ];
 
     /**
@@ -68,7 +65,10 @@ readonly class CoveredAttributes
             )),
             array_values(array_map(
                 $primary,
-                self::PROTECTED,
+                [
+                    ...self::PROTECTED,
+                    ...$schema->secretAttributeNames(),
+                ],
             )),
         );
     }

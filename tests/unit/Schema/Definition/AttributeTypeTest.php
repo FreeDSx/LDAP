@@ -143,7 +143,39 @@ final class AttributeTypeTest extends TestCase
             ],
         );
 
-        self::assertTrue($attr->isConfidential());
+        self::assertSame(
+            [true, false],
+            [$attr->isConfidential(), $attr->isSecret()],
+        );
+    }
+
+    public function test_a_secret_attribute_is_confidential_too(): void
+    {
+        $attr = new AttributeType(
+            oid: '2.5.4.35',
+            names: ['userPassword'],
+            extensions: [
+                AttributeType::EXTENSION_SECRET => [AttributeType::EXTENSION_ENABLED_VALUE],
+            ],
+        );
+
+        self::assertSame(
+            [true, true],
+            [$attr->isConfidential(), $attr->isSecret()],
+        );
+    }
+
+    public function test_an_extension_is_set_in_any_case(): void
+    {
+        $attr = new AttributeType(
+            oid: '2.5.4.35',
+            names: ['userPassword'],
+            extensions: [
+                AttributeType::EXTENSION_SECRET => ['true'],
+            ],
+        );
+
+        self::assertTrue($attr->isSecret());
     }
 
     public function test_the_confidential_extension_round_trips_through_the_description_string(): void

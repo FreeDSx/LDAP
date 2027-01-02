@@ -1753,6 +1753,7 @@ $options->setChangeJournalConfig(new ChangeJournalConfig(
 ```
 
 The audit sink receives each change once it commits. Records can arrive out of order. Sort by `seq` when order matters.
+Attributes the schema marks [`X-SECRET`](Schema.md#confidential-attributes), such as `userPassword`, are left out.
 
 **Default**: `null`, so nothing is recorded unless a journal or a provider role is configured.
 

@@ -16,7 +16,7 @@ namespace FreeDSx\Ldap\Server\AccessControl\Rule;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 
 /**
- * An ordered access control rule gating reads of a schema attribute marked X-CONFIDENTIAL.
+ * An ordered access control rule gating reads of an attribute the schema marks confidential.
  *
  * An empty $attributes list matches every confidential attribute.
  *

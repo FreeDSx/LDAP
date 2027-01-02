@@ -17,21 +17,21 @@ use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\ResultCode;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\AuditLogFile;
 
 /**
  * A journal kept purely for auditing, which must not also turn the server into a sync provider.
  */
 abstract class LdapAuditJournalTestCase extends ServerTestCase
 {
-    private static string $auditLog;
+    private static AuditLogFile $auditLog;
 
     public static function setUpBeforeClass(): void
     {
         parent::setUpBeforeClass();
 
-        self::$auditLog = TestWorker::path('audit.jsonl');
-        self::removeAuditLog();
+        self::$auditLog = new AuditLogFile();
+        self::$auditLog->remove();
 
         static::initSharedServer(
             'ldap-backend-storage',
@@ -47,7 +47,7 @@ abstract class LdapAuditJournalTestCase extends ServerTestCase
     {
         parent::tearDownAfterClass();
         static::tearDownSharedServer();
-        self::removeAuditLog();
+        self::$auditLog->remove();
     }
 
     public function setUp(): void
@@ -96,26 +96,13 @@ abstract class LdapAuditJournalTestCase extends ServerTestCase
      */
     abstract protected static function serverArgs(): array;
 
-    private static function removeAuditLog(): void
-    {
-        if (file_exists(self::$auditLog)) {
-            unlink(self::$auditLog);
-        }
-    }
-
     /**
      * The sink writes from the server process, so the record may not have landed the moment the write returns.
      */
     private function readAuditLog(): string
     {
         return self::pollFor(
-            static function (): string {
-                clearstatcache();
-
-                return file_exists(self::$auditLog)
-                    ? (string) file_get_contents(self::$auditLog)
-                    : '';
-            },
+            self::$auditLog->contents(...),
             static fn(string $contents): bool => $contents !== '',
             timeoutSeconds: 5.0,
         );

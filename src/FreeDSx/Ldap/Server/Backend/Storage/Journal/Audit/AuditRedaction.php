@@ -14,12 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
 use FreeDSx\Ldap\Entry\Entry;
-use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
-use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SaslEntry;
 
 /**
- * Drops sensitive attributes from a pre-image before it leaves the server to an audit sink.
+ * Drops the given attributes from a pre-image before an audit sink writes it.
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
@@ -33,7 +30,7 @@ final readonly class AuditRedaction
     /**
      * @param list<string> $attributes
      */
-    public function __construct(array $attributes)
+    public function __construct(array $attributes = [])
     {
         $this->excluded = array_values(array_map(
             strtolower(...),
@@ -42,21 +39,7 @@ final readonly class AuditRedaction
     }
 
     /**
-     * Excludes the attributes that carry passwords, private keys or other secrets.
-     */
-    public static function default(): self
-    {
-        return new self([
-            AttributeTypeOid::NAME_USER_PASSWORD,
-            AttributeTypeOid::NAME_USER_PKCS12,
-            PasswordPolicyOid::NAME_PWD_HISTORY,
-            SaslEntry::SECRET,
-        ]);
-    }
-
-    /**
-     * The entry's attributes as a map, with excluded attributes removed. Matching is on the base
-     * attribute name so an option (e.g. userPassword;binary) cannot slip a secret past redaction.
+     * The entry's attributes as a map, with excluded attributes removed, whatever options they carry.
      *
      * @return array<string, list<string>>
      */

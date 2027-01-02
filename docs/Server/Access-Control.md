@@ -43,7 +43,7 @@ These always apply. A stored rule can allow more or deny more, except where note
 | `built-in:self-password`         | Users can change their own password                                                                  |
 | `built-in:administrators`        | [Administrators](#administrators) can do everything but read passwords                               |
 | `built-in:administrator-entries` | Only administrators and the manager can add, change, rename or delete an administrator's entry or an administrators' group, or rename or delete a container that holds one. No stored rule changes this |
-| `built-in:credential-protection` | No one can read passwords, and only administrators can reset them, unlock accounts, assign password policies or change certificate fingerprints |
+| `built-in:credential-protection` | No one can read passwords or other [secrets](#confidential-attributes), and only administrators can reset passwords, unlock accounts, assign password policies or change certificate fingerprints |
 | `built-in:monitor-access`        | Only administrators can search `cn=monitor`                                                          |
 | `built-in:replicas`              | [Registered nodes](Configuration.md#registered-nodes) can sync the directory                         |
 | `built-in:server-owned-entries`  | Only the manager can reach `cn=config` and `cn=shared`. No stored rule changes this                  |
@@ -201,8 +201,8 @@ Change the rules that name a group before deleting or renaming it. Without its g
 
 ### Granted Only by Name
 
-- `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime`,
-  `freeDSxPasswordPolicy`, `freeDSxCertificateFingerprint` and `userPKCS12`.
+- `*` in an `allow` leaves out `pwdReset`, `pwdAccountLockedTime`, `freeDSxPasswordPolicy`,
+  `freeDSxCertificateFingerprint` and every [secret attribute](#confidential-attributes), such as `userPassword`.
 - An `allow` of every entry leaves out `cn=monitor`.
 - A rule reaches a registered node only through `replicas` or `freeDSxSubjectNode`.
 
@@ -370,15 +370,17 @@ again to continue.
 
 ## Confidential Attributes
 
-An attribute the [schema](Schema.md#confidential-attributes) marks `X-CONFIDENTIAL` is hidden from results, filters and
-sorting until a rule allows `readConfidential` of it. This includes administrators. Writes aren't affected.
+An attribute the [schema](Schema.md#confidential-attributes) marks `X-CONFIDENTIAL` or `X-SECRET` is hidden from
+results, filters and sorting until a rule allows `readConfidential` of it. This includes administrators. Replacing the
+values doesn't need that right.
 
-- `userPassword`, `pwdHistory` and `userPKCS12` are hidden from everyone. To show one, also allow `read` of it in a
-  second rule.
+- To show an attribute marked `X-SECRET`, also allow `read` of it in a second rule. `userPassword`, `pwdHistory` and
+  `userPKCS12` are marked this way. A `read` rule for a subtree or for `self` doesn't allow filtering on one.
 - The [password policy state](Password-Policy.md#operational-attributes) is hidden from everyone but administrators. The
   `passwordPolicyStateAccess` [preset](#presets) shows it to others.
 
-This shows an attribute of your own to a group:
+These rules show a secret attribute of your own to a group. To show users only their own value, give the first rule to
+`authenticated` and the second to `self`:
 
 ```ldif
 dn: cn=secret codes,cn=access,cn=shared
@@ -389,6 +391,16 @@ freeDSxRuleEffect: allow
 freeDSxSubjectGroup: cn=security,ou=groups,dc=example,dc=com
 freeDSxAccessRight: readConfidential
 freeDSxAccessAttribute: secretCode
+
+dn: cn=read secret codes,cn=access,cn=shared
+objectClass: freeDSxAccessRule
+cn: read secret codes
+freeDSxRuleOrder: 100
+freeDSxRuleEffect: allow
+freeDSxSubjectGroup: cn=security,ou=groups,dc=example,dc=com
+freeDSxAccessRight: read
+freeDSxAccessAttribute: secretCode
+freeDSxAccessEveryEntry: TRUE
 ```
 
 A client that can't filter on an attribute of another entry can only
