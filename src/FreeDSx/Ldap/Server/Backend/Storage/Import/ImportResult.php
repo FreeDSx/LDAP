@@ -31,6 +31,12 @@ final class ImportResult
      */
     private array $skipped = [];
 
+    public function isEmpty(): bool
+    {
+        return $this->added === 0
+            && $this->skipped === [];
+    }
+
     public function recordAdded(): void
     {
         $this->added++;

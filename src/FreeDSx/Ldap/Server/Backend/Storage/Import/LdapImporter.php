@@ -23,6 +23,7 @@ use FreeDSx\Ldap\Operation\Request\AddRequest;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Write\BulkLoadOptions;
 use FreeDSx\Ldap\Server\Backend\Write\Operation\ReferenceGuard;
 use FreeDSx\Ldap\Server\Backend\Write\Routing\WriteRequestRouter;
@@ -62,6 +63,7 @@ final readonly class LdapImporter
      * @param bool $skipExisting when true, an entry already at the same DN is left untouched rather than refused.
      * @throws InvalidArgumentException when the creator DN is malformed
      * @throws OperationException when an entry is refused by the add operation, including one whose parent is absent
+     * @throws StorageBusyException when the batch conflicts with a concurrent write and cannot start over
      */
     public function importEntries(
         iterable $entries,
@@ -74,6 +76,7 @@ final readonly class LdapImporter
 
         try {
             $this->transaction->atomic(function () use ($entries, $creatorDn, $ignoreValidation, $skipExisting, $result): void {
+                $this->assertCanStart($result);
                 $this->load(
                     $entries,
                     $creatorDn,
@@ -95,6 +98,18 @@ final readonly class LdapImporter
         }
 
         $this->recordOutcome($result);
+    }
+
+    /**
+     * A conflict has the batch start over, but a stream of entries cannot be read again past its first one.
+     *
+     * @throws StorageBusyException
+     */
+    private function assertCanStart(ImportResult $result): void
+    {
+        if (!$result->isEmpty()) {
+            throw new StorageBusyException('The import conflicted with a concurrent write and has to be run again.');
+        }
     }
 
     /**

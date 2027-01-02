@@ -22,11 +22,14 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Schema\SchemaValidationMode;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageBusyException;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\StorageIoException;
 use FreeDSx\Ldap\Server\Backend\Storage\Import\LdapImporter;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\ServerOptions;
+use Generator;
+use Tests\Support\FreeDSx\Ldap\Backend\Storage\ConflictingTransaction;
 use Tests\Support\FreeDSx\Ldap\Logging\RecordingLogger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -260,6 +263,32 @@ final class LdapImporterTest extends TestCase
         self::assertSame(
             [ServerEvent::BulkImportFailed->value],
             $this->loggedEvents($logger),
+        );
+    }
+
+    public function test_importEntries_starts_over_when_its_first_entry_conflicts_with_another_write(): void
+    {
+        $this->importerConflictingAt(1)->importEntries($this->streamOfTwo());
+
+        self::assertNotNull($this->storage->find(new Dn('cn=alice,dc=example,dc=com')));
+    }
+
+    public function test_importEntries_is_busy_when_a_later_entry_conflicts_with_another_write(): void
+    {
+        self::expectException(StorageBusyException::class);
+
+        $this->importerConflictingAt(2)->importEntries($this->streamOfTwo());
+    }
+
+    public function test_importEntries_is_busy_when_the_entry_after_a_skipped_one_conflicts_with_another_write(): void
+    {
+        $this->importer()->importEntries([$this->domain()]);
+
+        self::expectException(StorageBusyException::class);
+
+        $this->importerConflictingAt(1)->importEntries(
+            entries: $this->streamOfTwo(),
+            skipExisting: true,
         );
     }
 
@@ -562,6 +591,28 @@ final class LdapImporterTest extends TestCase
             $options ?? TestServerOptions::unvalidatedCore(),
             $sharedInstances,
         )->get(LdapImporter::class);
+    }
+
+    private function importerConflictingAt(int $entry): LdapImporter
+    {
+        return $this->importerFor(
+            $this->storage,
+            sharedInstances: [
+                TransactionalWriteInterface::class => new ConflictingTransaction(
+                    $this->storage,
+                    conflictsAt: $entry,
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return Generator<Entry>
+     */
+    private function streamOfTwo(): Generator
+    {
+        yield $this->domain();
+        yield $this->person('cn=Alice,dc=example,dc=com');
     }
 
     private function domain(): Entry
