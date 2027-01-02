@@ -25,6 +25,7 @@ use FreeDSx\Ldap\Protocol\Decoder\Control\AssertionControlDecoder;
 use FreeDSx\Ldap\Protocol\LdapMessageRequest;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\AssertionEvaluator;
 use FreeDSx\Ldap\Protocol\ServerProtocolHandler\ServerCompareHandler;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Search\Filter\EqualityFilter;
@@ -67,11 +68,15 @@ final class ServerCompareHandlerTest extends TestCase
         $this->mockFilterEvaluator = $this->createMock(FilterEvaluatorInterface::class);
         $this->mockAccessControl
             ->method('mayFilterOnAttribute')
-            ->willReturnCallback(static fn(TokenInterface $token, string $attribute): bool => $attribute !== 'secret');
+            ->willReturn(false);
         $this->mockAccessControl
             ->method('readScope')
             ->willReturn(new UnrestrictedReadScope());
-        $schema = new Schema();
+        $schema = (new Schema())->addAttributeType(new AttributeType(
+            '1.3.6.1.4.1.99999.1.2',
+            ['secret'],
+            extensions: [AttributeType::EXTENSION_CONFIDENTIAL => [AttributeType::EXTENSION_ENABLED_VALUE]],
+        ));
 
         $this->subject = new ServerCompareHandler(
             backend: $this->mockBackend,
@@ -86,7 +91,10 @@ final class ServerCompareHandlerTest extends TestCase
                 ),
                 $this->fromContainer(AssertionControlDecoder::class),
             ),
-            withheld: new WithheldAttributePolicy($this->mockAccessControl),
+            withheld: new WithheldAttributePolicy(
+                $this->mockAccessControl,
+                $schema,
+            ),
             accessControl: $this->mockAccessControl,
             linked: new LinkedAttributes($schema),
             effectivePolicy: $this->fromContainer(EffectivePolicyAttribute::class),

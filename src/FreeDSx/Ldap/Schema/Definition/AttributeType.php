@@ -26,6 +26,11 @@ final readonly class AttributeType implements NamedDefinitionInterface
     public const EXTENSION_CONFIDENTIAL = 'X-CONFIDENTIAL';
 
     /**
+     * Marks confidential values that an allow only reaches by name and no audit sink receives.
+     */
+    public const EXTENSION_SECRET = 'X-SECRET';
+
+    /**
      * Marks values as references to entries, stored as links to their IDs.
      */
     public const EXTENSION_LINKED = 'X-LINKED';
@@ -86,11 +91,15 @@ final readonly class AttributeType implements NamedDefinitionInterface
      */
     public function isConfidential(): bool
     {
-        return in_array(
-            self::EXTENSION_ENABLED_VALUE,
-            $this->extensions[self::EXTENSION_CONFIDENTIAL] ?? [],
-            true,
-        );
+        return $this->isSecret() || $this->isEnabled(self::EXTENSION_CONFIDENTIAL);
+    }
+
+    /**
+     * Whether values are passwords, private keys or the like.
+     */
+    public function isSecret(): bool
+    {
+        return $this->isEnabled(self::EXTENSION_SECRET);
     }
 
     /**
@@ -98,11 +107,7 @@ final readonly class AttributeType implements NamedDefinitionInterface
      */
     public function isLinked(): bool
     {
-        return in_array(
-            self::EXTENSION_ENABLED_VALUE,
-            $this->extensions[self::EXTENSION_LINKED] ?? [],
-            true,
-        );
+        return $this->isEnabled(self::EXTENSION_LINKED);
     }
 
     /**
@@ -224,6 +229,18 @@ final readonly class AttributeType implements NamedDefinitionInterface
         }
 
         return implode(' ', $parts) . ' )';
+    }
+
+    private function isEnabled(string $extension): bool
+    {
+        return in_array(
+            self::EXTENSION_ENABLED_VALUE,
+            array_map(
+                strtoupper(...),
+                $this->extensions[$extension] ?? [],
+            ),
+            true,
+        );
     }
 
     /**

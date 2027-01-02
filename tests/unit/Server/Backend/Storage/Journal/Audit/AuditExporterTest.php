@@ -14,17 +14,22 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
 use FreeDSx\Ldap\Entry\Dn;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditExporter;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\SecretRedaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ChangeJournalInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\EventLogPolicy;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\FreeDSx\Ldap\Journal\Audit\CapturingAuditSink;
@@ -46,6 +51,7 @@ final class AuditExporterTest extends TestCase
         $this->logger = new RecordingLogger();
         $this->subject = new AuditExporter(
             $this->sink,
+            new SecretRedaction((new SchemaConfig())->resolve()),
             new EventLogger(
                 $this->logger,
                 EventLogPolicy::default(),
@@ -147,6 +153,7 @@ final class AuditExporterTest extends TestCase
     {
         $subject = new AuditExporter(
             new FailingAuditSink(),
+            new SecretRedaction(new Schema()),
             new EventLogger(
                 new FailingLogger(),
                 EventLogPolicy::default(),
@@ -160,6 +167,45 @@ final class AuditExporterTest extends TestCase
             1,
             $journal->latestSeq(),
         );
+    }
+
+    #[DataProvider('secretProvider')]
+    public function test_a_secret_never_reaches_the_sink(string $secret): void
+    {
+        $journal = new InMemoryChangeJournal();
+
+        $this->subject->export([$journal->append($this->change()->withPreImage(Entry::fromArray(
+            'cn=a,dc=example,dc=com',
+            [
+                $secret => 'secret',
+                'cn;lang-en' => 'a',
+                'acmeUndefined' => 'b',
+            ],
+        )))]);
+
+        self::assertSame(
+            [
+                'cn;lang-en' => ['a'],
+                'acmeUndefined' => ['b'],
+            ],
+            $this->sink->written[0]->change->preImage?->toArray(),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function secretProvider(): iterable
+    {
+        yield 'the password' => ['userPassword'];
+        yield 'the password in another case' => ['USERPASSWORD'];
+        yield 'the password with an option' => ['userPassword;x-tagged'];
+        yield 'the password by its OID' => ['2.5.4.35'];
+        yield 'the private key' => ['userPKCS12'];
+        yield 'the password history' => ['pwdHistory'];
+        yield 'the SCRAM secret' => ['freeDSxScramMockSecret'];
+        yield 'the credential of a node' => ['freeDSxNodeCredentialCurrent'];
+        yield 'the next credential of a node' => ['freeDSxNodeCredentialPending'];
     }
 
     private function change(): PendingChange

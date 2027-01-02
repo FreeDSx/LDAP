@@ -15,6 +15,7 @@ namespace FreeDSx\Ldap\Server\Backend\Storage\Journal\Change;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\ReplicaId;
 
 /**
@@ -31,6 +32,17 @@ final readonly class ChangeRecord
         public PendingChange $change,
         public string $token,
     ) {}
+
+    public function withPreImage(Entry $preImage): self
+    {
+        return new self(
+            $this->seq,
+            $this->origin,
+            $this->createdAt,
+            $this->change->withPreImage($preImage),
+            $this->token,
+        );
+    }
 
     /**
      * @return array<string, mixed>

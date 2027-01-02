@@ -28,14 +28,13 @@ use FreeDSx\Ldap\Server\System\Files\AppendOnlyFile;
  */
 final readonly class JsonLinesAuditSink implements AuditSinkInterface
 {
-    private AuditRedaction $redaction;
-
+    /**
+     * @param AuditRedaction $redaction The attributes to leave out besides the secret ones.
+     */
     public function __construct(
         private AppendOnlyFile $file,
-        ?AuditRedaction $redaction = null,
-    ) {
-        $this->redaction = $redaction ?? AuditRedaction::default();
-    }
+        private AuditRedaction $redaction = new AuditRedaction(),
+    ) {}
 
     public function write(ChangeRecord $record): void
     {

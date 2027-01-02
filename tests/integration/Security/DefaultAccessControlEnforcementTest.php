@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Schema\AttributeTypeSpelling;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\AccessControlInterface;
 use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\PrivilegedBypassAccessControl;
@@ -116,7 +117,7 @@ final class DefaultAccessControlEnforcementTest extends TestCase
             ),
         );
         $this->accessControl = new PrivilegedBypassAccessControl(
-            new RuleBasedAccessControl(BuiltInRules::all()),
+            new RuleBasedAccessControl(BuiltInRules::all($container->get(Schema::class))),
         );
     }
 

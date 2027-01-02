@@ -31,6 +31,7 @@ final readonly class AuditExporter
 
     public function __construct(
         private AuditSinkInterface $sink,
+        private SecretRedaction $secrets,
         private EventLogger $events = new EventLogger(null),
     ) {}
 
@@ -87,7 +88,7 @@ final readonly class AuditExporter
     private function write(ChangeRecord $record): void
     {
         try {
-            $this->sink->write($record);
+            $this->sink->write($this->secrets->apply($record));
         } catch (Throwable $e) {
             $this->failed(
                 $record->seq,

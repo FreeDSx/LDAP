@@ -45,6 +45,7 @@ readonly class AuditingChangeJournal implements ChangeJournalInterface
     public static function wrap(
         ChangeJournalInterface $journal,
         ChangeJournalConfig $config,
+        SecretRedaction $secrets,
         TransactionListenersInterface $transactions = new NoTransactionListeners(),
         EventLogger $events = new EventLogger(null),
     ): ChangeJournalInterface {
@@ -54,6 +55,7 @@ readonly class AuditingChangeJournal implements ChangeJournalInterface
                 $journal,
                 new AuditExporter(
                     $config->auditSink,
+                    $secrets,
                     $events,
                 ),
                 $transactions,

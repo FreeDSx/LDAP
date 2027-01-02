@@ -47,7 +47,7 @@ final readonly class SlowlyHidingPolicyFactory extends AccessPolicyFactory
             OperationType::Search,
         );
 
-        return new RuleBasedAccessControl($names->canonicalize(BuiltInRules::all()->prepend(
+        return new RuleBasedAccessControl($names->canonicalize(BuiltInRules::all($schema)->prepend(
             $hidden,
             ...(new AccessRuleCompiler($schema))->compile($access->getRules()),
         )));

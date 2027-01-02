@@ -29,6 +29,7 @@ use FreeDSx\Ldap\Search\Filters;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Integration\FreeDSx\Ldap\Configuration\Concern\ManagedServerTrait;
 use Tests\Integration\FreeDSx\Ldap\ServerTestCase;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\AuditLogFile;
 use Tests\Support\FreeDSx\Ldap\RawClientQueueTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
 use Tests\Support\FreeDSx\Ldap\Server\FlagFile;
@@ -37,6 +38,7 @@ use function array_fill;
 use function array_map;
 use function array_push;
 use function array_values;
+use function str_contains;
 
 /**
  * Serves schema sets the manager adds while the server runs.
@@ -125,6 +127,50 @@ abstract class SchemaSetsTestCase extends ServerTestCase
                     ],
                 )->toArray(),
             ],
+        );
+    }
+
+    public function test_a_value_of_an_added_secret_attribute_is_left_out_of_the_audit_log(): void
+    {
+        $auditLog = new AuditLogFile();
+        $auditLog->remove();
+
+        try {
+            $this->startServer(
+                '--log',
+                '--journal=audit',
+            );
+            $this->addSet(SchemaSetFixture::entry(
+                'pins',
+                [SchemaSetFixture::PIN],
+            ));
+            $addResult = $this->addResultOf(self::widget(
+                'acmePin',
+                '1234',
+            ));
+            $this->openConnection(self::ADMIN_DN)->delete(self::WIDGET_DN);
+            $written = self::pollFor(
+                $auditLog->contents(...),
+                static fn(string $contents): bool => str_contains(
+                    $contents,
+                    '"pre_image":{"objectClass"',
+                ),
+            );
+        } finally {
+            $auditLog->remove();
+        }
+
+        self::assertSame(
+            ResultCode::SUCCESS,
+            $addResult,
+        );
+        self::assertStringContainsString(
+            '"pre_image":{"objectClass"',
+            $written,
+        );
+        self::assertStringNotContainsString(
+            'acmePin',
+            $written,
         );
     }
 

@@ -21,9 +21,10 @@ use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\Operation\OperationType;
 use FreeDSx\Ldap\Operation\Request\ExtendedRequest;
 use FreeDSx\Ldap\Operation\ResultCode;
+use FreeDSx\Ldap\Schema\Definition\AttributeType;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Schema\Definition\PasswordPolicyOid;
-use FreeDSx\Ldap\Schema\SchemaResource;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\AccessControl\Policy\AccessPolicyFactory;
 use FreeDSx\Ldap\Server\AccessControl\Policy\BuiltInRules;
 use FreeDSx\Ldap\Server\AccessControl\Policy\RuleBasedAccessControl;
@@ -34,6 +35,7 @@ use FreeDSx\Ldap\Server\AccessControl\Rule\RelocationAccess;
 use FreeDSx\Ldap\Server\AccessControl\Subject\Subject;
 use FreeDSx\Ldap\Server\AccessControl\Subject\SubjectMatcherInterface;
 use FreeDSx\Ldap\Server\AccessControl\Target\Target;
+use FreeDSx\Ldap\Server\Config\SchemaConfig;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\NodeRole;
 use FreeDSx\Ldap\Server\GeneratedEntry;
@@ -52,10 +54,13 @@ final class BuiltInRulesTest extends TestCase
 
     private const ADMIN_DN = 'cn=admin,dc=foo,dc=bar';
 
+    private Schema $schema;
+
     private RuleBasedAccessControl $subject;
 
     protected function setUp(): void
     {
+        $this->schema = (new SchemaConfig())->resolve();
         $this->subject = $this->policy(new AccessSettings([self::ADMIN_DN]));
     }
 
@@ -281,6 +286,55 @@ final class BuiltInRulesTest extends TestCase
         }
     }
 
+    /**
+     * @param array<string, list<string>> $extensions
+     */
+    #[DataProvider('markProvider')]
+    public function test_no_one_may_read_or_filter_on_an_attribute_a_schema_marks_secret(
+        array $extensions,
+        bool $isAllowed,
+    ): void {
+        $schema = (new Schema())->addAttributeType(new AttributeType(
+            '1.3.6.1.4.1.99999.20.6',
+            ['acmePin'],
+            extensions: $extensions,
+        ));
+        $subject = (new AccessPolicyFactory())->make(
+            $schema,
+            new AccessSettings([self::ADMIN_DN]),
+        );
+
+        self::assertSame(
+            [$isAllowed, $isAllowed],
+            [
+                $subject->isAttributeReadable(
+                    $this->admin(),
+                    new Dn(self::OTHER_DN),
+                    'acmepin',
+                ),
+                $subject->mayFilterOnAttribute(
+                    $this->admin(),
+                    'acmePin',
+                ),
+            ],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{array<string, list<string>>, bool}>
+     */
+    public static function markProvider(): iterable
+    {
+        yield 'secret' => [
+            [AttributeType::EXTENSION_SECRET => [AttributeType::EXTENSION_ENABLED_VALUE]],
+            false,
+        ];
+        yield 'not marked' => [
+            [],
+            true,
+        ];
+    }
+
     #[DataProvider('passwordPolicyStateAttributeProvider')]
     public function test_only_an_administrator_may_read_the_password_policy_state(string $attribute): void
     {
@@ -495,7 +549,7 @@ final class BuiltInRulesTest extends TestCase
         SubjectMatcherInterface $denied,
         bool $isVisible,
     ): void {
-        $subject = new RuleBasedAccessControl(BuiltInRules::all()->prepend(OperationRule::deny(
+        $subject = new RuleBasedAccessControl(BuiltInRules::all($this->schema)->prepend(OperationRule::deny(
             $denied,
             Target::any(),
             OperationType::Search,
@@ -557,7 +611,7 @@ final class BuiltInRulesTest extends TestCase
 
     public function test_every_rule_is_named_as_built_in(): void
     {
-        $rules = BuiltInRules::all();
+        $rules = BuiltInRules::all($this->schema);
         $names = array_map(
             static fn(AclRuleInterface $rule): ?string => $rule->getName(),
             [
@@ -628,7 +682,7 @@ final class BuiltInRulesTest extends TestCase
     private function policy(AccessSettings $access): RuleBasedAccessControl
     {
         return (new AccessPolicyFactory())->make(
-            SchemaResource::Core->load(),
+            $this->schema,
             $access,
         );
     }

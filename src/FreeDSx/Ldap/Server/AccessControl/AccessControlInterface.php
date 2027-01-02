@@ -120,7 +120,7 @@ interface AccessControlInterface
     ): bool;
 
     /**
-     * Whether $token holds a grant over an attribute the schema marks X-CONFIDENTIAL. Separate from attribute read
+     * Whether $token holds a grant over an attribute the schema marks confidential. Separate from attribute read
      * access, and required in addition to it.
      *
      * Target-independent by design: this is answered before a search runs, when no entry is in hand yet.

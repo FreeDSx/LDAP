@@ -14,7 +14,7 @@ use Symfony\Component\Console\Exception\InvalidOptionException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Tests\Support\FreeDSx\Ldap\ConsoleOptionsTrait;
-use Tests\Support\FreeDSx\Ldap\TestWorker;
+use Tests\Support\FreeDSx\Ldap\Journal\Audit\AuditLogFile;
 
 /**
  * What the change journal records writes for.
@@ -79,6 +79,6 @@ final class JournalOptionGroup implements ServerOptionGroupInterface
      */
     private function auditSink(): AuditSinkInterface
     {
-        return new JsonLinesAuditSink(AppendOnlyFile::fromPath(TestWorker::path('audit.jsonl')));
+        return new JsonLinesAuditSink(AppendOnlyFile::fromPath((new AuditLogFile())->path));
     }
 }

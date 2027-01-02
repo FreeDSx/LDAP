@@ -232,7 +232,7 @@ final class ServerSubschemaHandlerTest extends TestCase
     private function responder(): GeneratedEntryResponder
     {
         return new GeneratedEntryResponder(
-            new RuleBasedAccessControl(BuiltInRules::all()),
+            new RuleBasedAccessControl(BuiltInRules::all($this->options->getSchema())),
             $this->fromContainer(
                 FilterEvaluatorInterface::class,
                 options: $this->options,

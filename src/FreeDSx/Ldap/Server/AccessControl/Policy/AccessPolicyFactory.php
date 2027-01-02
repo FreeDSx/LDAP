@@ -42,7 +42,7 @@ readonly class AccessPolicyFactory
 
         $stored = (new AccessRuleCompiler($schema))->compile($access->getRules());
 
-        $rules = $names->canonicalize(BuiltInRules::all()->prepend(...$stored));
+        $rules = $names->canonicalize(BuiltInRules::all($schema)->prepend(...$stored));
 
         return new RuleBasedAccessControl($rules->prepend(
             BuiltInRules::administratorEntries($rules->getAdministrators()),

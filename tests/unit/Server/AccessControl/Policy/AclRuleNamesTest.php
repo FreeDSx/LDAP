@@ -372,7 +372,7 @@ final class AclRuleNamesTest extends TestCase
     {
         $denied = Subject::dn('cn=other,dc=foo,dc=bar');
         $rules = $this->names(new AccessSettings(['cn=admin,dc=foo,dc=bar']))->canonicalize(
-            BuiltInRules::all()->prepend(ExtendedOperationRule::deny($denied)),
+            BuiltInRules::all(SchemaResource::Core->load())->prepend(ExtendedOperationRule::deny($denied)),
         );
 
         self::assertEquals(

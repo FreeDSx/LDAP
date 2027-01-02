@@ -33,6 +33,18 @@ final readonly class PendingChange
         public ?Entry $preImage = null,
     ) {}
 
+    public function withPreImage(Entry $preImage): self
+    {
+        return new self(
+            $this->changeType,
+            $this->dn,
+            $this->entryUuid,
+            $this->authzId,
+            $this->previousDn,
+            $preImage,
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */

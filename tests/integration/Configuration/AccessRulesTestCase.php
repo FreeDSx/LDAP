@@ -432,7 +432,7 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
-    public function test_a_private_key_is_shown_only_on_the_entries_a_rule_names_it_for(): void
+    public function test_a_private_key_is_revealed_only_on_the_entries_a_rule_names_it_for(): void
     {
         foreach ([self::USER_DN, self::ALICE_DN] as $dn) {
             $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
@@ -483,6 +483,19 @@ abstract class AccessRulesTestCase extends ServerTestCase
                 ),
             ],
         );
+        self::assertCount(
+            1,
+            $user->search(
+                Operations::search(Filters::not(Filters::present(self::PRIVATE_KEY)))
+                    ->base(self::ALICE_DN)
+                    ->useBaseScope(),
+            ),
+        );
+        self::assertTrue($user->compare(
+            self::USER_DN,
+            self::PRIVATE_KEY,
+            'a-key',
+        ));
     }
 
     /**

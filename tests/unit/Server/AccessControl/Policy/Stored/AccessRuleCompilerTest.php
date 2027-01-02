@@ -88,7 +88,7 @@ final class AccessRuleCompilerTest extends TestCase
         $this->outsider = new Dn('cn=bob,ou=other,dc=foo,dc=bar');
         $this->administrator = new Dn(self::ADMINISTRATOR);
         $this->administrators = new AccessSettings([self::ADMINISTRATOR]);
-        $this->schema = SchemaResource::Core->load();
+        $this->schema = SchemaResource::Core->load()->merge(SchemaResource::PasswordPolicy->load());
         $this->serve();
     }
 
@@ -460,6 +460,7 @@ final class AccessRuleCompilerTest extends TestCase
         $this->schema->addAttributeType(new AttributeType(
             '2.5.4.35',
             ['password', 'userPassword'],
+            extensions: [AttributeType::EXTENSION_SECRET => [AttributeType::EXTENSION_ENABLED_VALUE]],
         ));
         $this->serve(self::allow(self::people(
             AccessRight::Modify,

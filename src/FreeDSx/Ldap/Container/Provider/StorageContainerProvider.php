@@ -79,6 +79,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\ReadEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditingChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\SecretRedaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorder;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\HeldAdds;
@@ -516,6 +517,7 @@ final class StorageContainerProvider implements ContainerProviderInterface
                 ? $container->get(PdoChangeJournal::class)
                 : $container->get(InMemoryChangeJournal::class),
             $journalConfig,
+            new SecretRedaction($container->get(Schema::class)),
             $this->transactionListeners($container),
             new EventLogger(
                 $options->getLogger(),

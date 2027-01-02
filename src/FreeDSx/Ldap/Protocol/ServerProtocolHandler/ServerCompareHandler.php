@@ -106,7 +106,8 @@ readonly class ServerCompareHandler implements ServerProtocolHandlerInterface
         EqualityFilter $filter,
         TokenInterface $token,
     ): bool {
-        if ($this->withheld->isWithheldFromFilter($filter->getAttribute(), $token)) {
+        // Values the identity may read are compared, even when it may not filter on them.
+        if ($this->withheld->isWithheldFromResult($filter->getAttribute(), $token)) {
             return false;
         }
         if ($this->effectivePolicy->answers($filter)) {

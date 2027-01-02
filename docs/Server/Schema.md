@@ -338,11 +338,14 @@ $loaded = (new SubschemaLoader(SchemaLoadMode::Lenient))
 ### Confidential Attributes
 
 An attribute carrying the `X-CONFIDENTIAL` extension is withheld from results and search filters unless the identity
-holds a grant for it:
+holds a grant for it.
+
+Use `X-SECRET` instead for a password, a private key or the like. It does the same. An `allow` also only reaches the
+attribute by name, and the [audit log](Configuration.md#setchangejournalconfig) leaves it out:
 
 ```
 attributeTypes: ( 1.3.6.1.4.1.99999.1.2 NAME 'secretCode' EQUALITY 2.5.13.5
-  SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 X-CONFIDENTIAL 'TRUE' )
+  SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 X-SECRET 'TRUE' )
 ```
 
 See [Confidential Attributes](Access-Control.md#confidential-attributes) for granting access.

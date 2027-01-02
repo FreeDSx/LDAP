@@ -687,7 +687,7 @@ final class ServerMonitorHandlerTest extends TestCase
     private function responder(): GeneratedEntryResponder
     {
         return new GeneratedEntryResponder(
-            new RuleBasedAccessControl(BuiltInRules::all()),
+            new RuleBasedAccessControl(BuiltInRules::all($this->serverOptions()->getSchema())),
             $this->fromContainer(FilterEvaluatorInterface::class),
             $this->serverOptions()->getSchema(),
         );

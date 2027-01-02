@@ -223,6 +223,7 @@ The following are FreeDSx specific schema extensions.
 | `X-LINKED-BY` | The attribute is the reverse of a linked attribute and is derived from it (as `memberOf` is derived from `member`.   |
 | `X-MAX-VALUES` | How many values the attribute may hold across its options. Zero lifts the cap. |
 | `X-MAX-VALUE-BYTES` | How many bytes each value of the attribute may take. Zero lifts the cap. |
+| `X-SECRET` | `X-CONFIDENTIAL` for a password, a private key or the like. An `allow` only reaches it by name, and the audit log leaves it out. |
 
 [Schema Validation](Schema.md) covers what each one changes in practice.
 

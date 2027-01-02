@@ -15,9 +15,11 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\InMemoryStorage;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditExporter;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditingChangeJournal;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\SecretRedaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\PendingChange;
@@ -43,18 +45,24 @@ final class AuditingChangeJournalTest extends TestCase
 
     private InMemoryStorage $storage;
 
+    private SecretRedaction $secrets;
+
     private AuditingChangeJournal $subject;
 
     protected function setUp(): void
     {
         $this->sink = new CapturingAuditSink();
+        $this->secrets = new SecretRedaction(new Schema());
         $this->storage = EntryFixture::inMemoryStorage();
         $this->subject = new AuditingChangeJournal(
             new InMemoryChangeJournal(
                 new ReplicaId('node-a'),
                 transactions: $this->storage,
             ),
-            new AuditExporter($this->sink),
+            new AuditExporter(
+                $this->sink,
+                $this->secrets,
+            ),
             $this->storage,
         );
     }
@@ -64,6 +72,7 @@ final class AuditingChangeJournalTest extends TestCase
         $wrapped = AuditingChangeJournal::wrap(
             new InMemoryChangeJournal(),
             new ChangeJournalConfig(auditSink: new CapturingAuditSink()),
+            $this->secrets,
         );
 
         self::assertInstanceOf(
@@ -81,6 +90,7 @@ final class AuditingChangeJournalTest extends TestCase
             AuditingChangeJournal::wrap(
                 $journal,
                 new ChangeJournalConfig(),
+                $this->secrets,
             ),
         );
     }
@@ -177,6 +187,7 @@ final class AuditingChangeJournalTest extends TestCase
             new InMemoryChangeJournal(),
             new AuditExporter(
                 new FailingAuditSink(),
+                $this->secrets,
                 new EventLogger(
                     $logger,
                     EventLogPolicy::default(),

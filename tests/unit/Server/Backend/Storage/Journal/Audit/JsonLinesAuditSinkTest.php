@@ -18,6 +18,7 @@ use FreeDSx\Ldap\Entry\Attribute;
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Protocol\Authorization\AuthzId;
+use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\AuditRedaction;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Audit\JsonLinesAuditSink;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeRecord;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Change\ChangeType;
@@ -37,7 +38,10 @@ final class JsonLinesAuditSinkTest extends TestCase
         $path = tempnam(sys_get_temp_dir(), 'audit-test-');
         self::assertIsString($path);
         $this->path = $path;
-        $this->subject = new JsonLinesAuditSink(AppendOnlyFile::fromPath($this->path));
+        $this->subject = new JsonLinesAuditSink(
+            AppendOnlyFile::fromPath($this->path),
+            new AuditRedaction(['homePhone']),
+        );
     }
 
     protected function tearDown(): void
@@ -127,7 +131,10 @@ final class JsonLinesAuditSinkTest extends TestCase
         $preImage = new Entry(
             new Dn('cn=a,dc=example,dc=com'),
             new Attribute('cn', 'a'),
-            new Attribute('userPassword', 'secret'),
+            new Attribute(
+                'homePhone',
+                '555-0100',
+            ),
         );
 
         if ($extra !== null) {
