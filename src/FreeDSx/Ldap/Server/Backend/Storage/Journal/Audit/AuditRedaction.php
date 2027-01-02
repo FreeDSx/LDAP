@@ -42,12 +42,13 @@ final readonly class AuditRedaction
     }
 
     /**
-     * Excludes the attributes that carry password material: userPassword, the pwdHistory record and the SCRAM secret.
+     * Excludes the attributes that carry passwords, private keys or other secrets.
      */
     public static function default(): self
     {
         return new self([
             AttributeTypeOid::NAME_USER_PASSWORD,
+            AttributeTypeOid::NAME_USER_PKCS12,
             PasswordPolicyOid::NAME_PWD_HISTORY,
             SaslEntry::SECRET,
         ]);

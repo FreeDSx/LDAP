@@ -532,6 +532,7 @@ final class AccessRuleCompilerTest extends TestCase
         yield 'the reset flag' => ['pwdReset'];
         yield 'the history' => ['pwdHistory'];
         yield 'the certificate fingerprint' => ['freeDSxCertificateFingerprint'];
+        yield 'the private key' => ['userPKCS12'];
     }
 
     #[DataProvider('monitorTargetProvider')]

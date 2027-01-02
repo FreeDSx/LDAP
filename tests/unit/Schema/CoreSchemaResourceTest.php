@@ -86,6 +86,11 @@ final class CoreSchemaResourceTest extends TestCase
         );
     }
 
+    public function test_a_private_key_is_confidential(): void
+    {
+        self::assertTrue($this->schema->isConfidential('userPKCS12'));
+    }
+
     public function test_unique_member_uses_the_name_and_optional_uid_syntax(): void
     {
         $uniqueMember = $this->schema->getAttributeType('uniqueMember');
@@ -111,7 +116,7 @@ final class CoreSchemaResourceTest extends TestCase
     public function test_has_expected_syntax_count(): void
     {
         self::assertCount(
-            33,
+            36,
             $this->schema->getLdapSyntaxes(),
         );
     }
@@ -127,7 +132,7 @@ final class CoreSchemaResourceTest extends TestCase
     public function test_has_expected_attribute_type_count(): void
     {
         self::assertCount(
-            81,
+            97,
             $this->schema->getAttributeTypes(),
         );
     }
