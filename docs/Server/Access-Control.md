@@ -202,7 +202,7 @@ Change the rules that name a group before deleting or renaming it. Without its g
 ### Granted Only by Name
 
 - `*` in an `allow` leaves out `userPassword`, `pwdHistory`, `pwdReset`, `pwdAccountLockedTime`,
-  `freeDSxPasswordPolicy` and `freeDSxCertificateFingerprint`.
+  `freeDSxPasswordPolicy`, `freeDSxCertificateFingerprint` and `userPKCS12`.
 - An `allow` of every entry leaves out `cn=monitor`.
 - A rule reaches a registered node only through `replicas` or `freeDSxSubjectNode`.
 
@@ -373,7 +373,8 @@ again to continue.
 An attribute the [schema](Schema.md#confidential-attributes) marks `X-CONFIDENTIAL` is hidden from results, filters and
 sorting until a rule allows `readConfidential` of it. This includes administrators. Writes aren't affected.
 
-- `userPassword` and `pwdHistory` are hidden from everyone. To show one, also allow `read` of it in a second rule.
+- `userPassword`, `pwdHistory` and `userPKCS12` are hidden from everyone. To show one, also allow `read` of it in a
+  second rule.
 - The [password policy state](Password-Policy.md#operational-attributes) is hidden from everyone but administrators. The
   `passwordPolicyStateAccess` [preset](#presets) shows it to others.
 

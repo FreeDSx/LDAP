@@ -34,11 +34,15 @@ final class NisSchemaResourceTest extends TestCase
         $this->schema = SchemaResource::Nis->load();
     }
 
-    public function test_registers_all_13_attribute_types(): void
+    public function test_registers_every_attribute_type_and_object_class_of_the_rfc(): void
     {
         self::assertCount(
-            13,
+            27,
             $this->schema->getAttributeTypes(),
+        );
+        self::assertCount(
+            13,
+            $this->schema->getObjectClasses(),
         );
     }
 

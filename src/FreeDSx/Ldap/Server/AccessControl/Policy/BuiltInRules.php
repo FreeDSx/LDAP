@@ -160,6 +160,7 @@ class BuiltInRules
                 Target::any(),
                 AttributeTypeOid::NAME_USER_PASSWORD,
                 PasswordPolicyOid::NAME_PWD_HISTORY,
+                AttributeTypeOid::NAME_USER_PKCS12,
             )
                 ->forRead()
                 ->named(BuiltInRule::CredentialProtection->value),

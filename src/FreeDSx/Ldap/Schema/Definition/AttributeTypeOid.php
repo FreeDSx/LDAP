@@ -194,6 +194,12 @@ final class AttributeTypeOid
 
     public const DESC_JPEG_PHOTO = 'JPEG images';
 
+    public const OID_USER_PKCS12 = '2.16.840.1.113730.3.1.216';
+
+    public const NAME_USER_PKCS12 = 'userPKCS12';
+
+    public const DESC_USER_PKCS12 = 'PKCS #12 PFX PDU for exchange of personal identity information';
+
     public const OID_DISPLAY_NAME = '2.16.840.1.113730.3.1.241';
 
     public const NAME_DISPLAY_NAME = 'displayName';

@@ -93,6 +93,47 @@ trait LinkedReferenceTestsTrait
         );
     }
 
+    public function testAPersonFollowsRenamesOfTheirManagerAndSecretary(): void
+    {
+        $manager = $this->seedReferencedMember('link-manager');
+        $secretary = $this->seedReferencedMember('link-secretary');
+        $report = $this->seedReferencedMember('link-report');
+
+        $this->asAdmin(function (LdapClient $admin) use ($manager, $secretary, $report): void {
+            $admin->send(Operations::modify(
+                $report,
+                Change::add(
+                    'manager',
+                    $manager,
+                ),
+                Change::add(
+                    'secretary',
+                    $secretary,
+                ),
+            ));
+            $admin->rename(
+                $manager,
+                'cn=link-manager-after',
+            );
+            $admin->rename(
+                $secretary,
+                'cn=link-secretary-after',
+            );
+        });
+        $entry = $this->ldapClient()->readOrFail($report);
+
+        self::assertSame(
+            [
+                'cn=link-manager-after,dc=foo,dc=bar',
+                'cn=link-secretary-after,dc=foo,dc=bar',
+            ],
+            [
+                $entry->get('manager')?->firstValue(),
+                $entry->get('secretary')?->firstValue(),
+            ],
+        );
+    }
+
     public function testATaggedMemberFollowsARenameOfTheEntryItNames(): void
     {
         $member = $this->seedReferencedMember('link-tagged-renamed');

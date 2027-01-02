@@ -65,6 +65,8 @@ abstract class AccessRulesTestCase extends ServerTestCase
 
     private const LOCK = PasswordPolicyOid::NAME_PWD_ACCOUNT_LOCKED_TIME;
 
+    private const PRIVATE_KEY = 'userPKCS12';
+
     public function setUp(): void
     {
         $this->setServerMode('ldap-backend-storage');
@@ -430,6 +432,59 @@ abstract class AccessRulesTestCase extends ServerTestCase
         );
     }
 
+    public function test_a_private_key_is_shown_only_on_the_entries_a_rule_names_it_for(): void
+    {
+        foreach ([self::USER_DN, self::ALICE_DN] as $dn) {
+            $this->asManager(static fn(LdapClient $manager) => $manager->sendAndReceive(Operations::modify(
+                $dn,
+                Change::replace(
+                    self::PRIVATE_KEY,
+                    'a-key',
+                ),
+            )));
+        }
+        $user = $this->openConnection(self::USER_DN);
+        $before = self::privateKeysShown($user);
+
+        $this->addRule(AccessRuleFixture::allow(
+            'private keys',
+            [
+                AccessRuleEntry::RIGHT => ['readConfidential'],
+                AccessRuleEntry::ATTRIBUTE => [self::PRIVATE_KEY],
+                AccessRuleEntry::EVERY_ENTRY => [],
+            ],
+        ));
+        $this->addRule(AccessRuleFixture::allow(
+            'read everything',
+            [
+                AccessRuleEntry::RIGHT => ['read'],
+                AccessRuleEntry::ATTRIBUTE => ['*'],
+            ],
+        ));
+        $this->addRule(AccessRuleFixture::allow(
+            'own private key',
+            [
+                AccessRuleEntry::RIGHT => ['read'],
+                AccessRuleEntry::ATTRIBUTE => [self::PRIVATE_KEY],
+                RuleSubjectAttributes::IDENTITY => ['self'],
+            ],
+        ));
+
+        self::assertSame(
+            [
+                [],
+                [self::USER_DN],
+            ],
+            [
+                $before,
+                self::resultOnceChanged(
+                    static fn(): array => self::privateKeysShown($user),
+                    $before,
+                ),
+            ],
+        );
+    }
+
     /**
      * @param array<string, list<string>> $attributes
      */
@@ -733,6 +788,28 @@ abstract class AccessRulesTestCase extends ServerTestCase
             static fn(Entry $entry): string => $entry->getDn()->toString(),
             $found->toArray(),
         ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function privateKeysShown(LdapClient $client): array
+    {
+        $shown = [];
+        $found = $client->search(
+            Operations::search(
+                Filters::present('objectClass'),
+                self::PRIVATE_KEY,
+            )->base('dc=foo,dc=bar'),
+        );
+
+        foreach ($found as $entry) {
+            if ($entry->has(self::PRIVATE_KEY)) {
+                $shown[] = $entry->getDn()->toString();
+            }
+        }
+
+        return $shown;
     }
 
     private static function requestResult(

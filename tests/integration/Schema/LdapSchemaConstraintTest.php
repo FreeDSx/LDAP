@@ -604,6 +604,86 @@ final class LdapSchemaConstraintTest extends ServerTestCase
         );
     }
 
+    /**
+     * @param array<string, string|list<string>> $attributes
+     */
+    #[DataProvider('networkEntryProvider')]
+    public function test_a_network_entry_is_found_by_its_nis_attribute(
+        string $cn,
+        array $attributes,
+        FilterInterface $filter,
+    ): void {
+        $this->asAdmin(fn(LdapClient $admin) => $admin->create(Entry::fromArray(
+            "cn={$cn},dc=foo,dc=bar",
+            $attributes,
+        )));
+
+        $entries = $this->ldapClient()->search(
+            Operations::search($filter)
+                ->base('dc=foo,dc=bar')
+                ->useSubtreeScope(),
+        );
+
+        self::assertSame(
+            ["cn={$cn},dc=foo,dc=bar"],
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->toString(),
+                $entries->toArray(),
+            ),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{string, array<string, string|list<string>>, FilterInterface}>
+     */
+    public static function networkEntryProvider(): iterable
+    {
+        yield 'a host' => [
+            'nis-host',
+            [
+                'objectClass' => ['device', 'ipHost', 'ieee802Device', 'bootableDevice'],
+                'ipHostNumber' => '192.0.2.10',
+                'macAddress' => '00:00:5e:00:53:01',
+                'bootFile' => 'mach',
+                'manager' => 'cn=admin,dc=foo,dc=bar',
+            ],
+            Filters::equal(
+                'macAddress',
+                '00:00:5E:00:53:01',
+            ),
+        ];
+        yield 'a service' => [
+            'nis-service',
+            [
+                'objectClass' => 'ipService',
+                'ipServicePort' => '389',
+                'ipServiceProtocol' => ['tcp', 'udp'],
+            ],
+            Filters::and(
+                Filters::equal(
+                    'ipServicePort',
+                    '389',
+                ),
+                Filters::equal(
+                    'ipServiceProtocol',
+                    'TCP',
+                ),
+            ),
+        ];
+        yield 'a netgroup' => [
+            'nis-netgroup',
+            [
+                'objectClass' => 'nisNetgroup',
+                'nisNetgroupTriple' => '(nis-host,-,example.com)',
+                'memberNisNetgroup' => 'operators',
+            ],
+            Filters::startsWith(
+                'memberNisNetgroup',
+                'oper',
+            ),
+        ];
+    }
+
     public function test_a_posix_group_missing_its_required_gid_is_rejected(): void
     {
         $this->authenticateAdmin();
@@ -761,6 +841,28 @@ final class LdapSchemaConstraintTest extends ServerTestCase
             $person + [
                 'cn' => 'iop-unique',
                 'x500UniqueIdentifier' => "'0101'B",
+            ],
+        ];
+        yield 'inetOrgPerson contact, work and certificate attributes' => [
+            'cn=iop-full,dc=foo,dc=bar',
+            $person + [
+                'cn' => 'iop-full',
+                'audio' => "\x00\x01sound",
+                'carLicense' => '6ABC246',
+                'departmentNumber' => '42',
+                'employeeType' => 'Contractor',
+                'homePhone' => '+1 555 555 0101',
+                'homePostalAddress' => '1 Main St$Springfield',
+                'manager' => 'cn=admin,dc=foo,dc=bar',
+                'mobile' => '+1 555 555 0102',
+                'pager' => '+1 555 555 0103',
+                'photo' => "\x00\x01fax",
+                'preferredLanguage' => 'en-US, fr;q=0.5',
+                'roomNumber' => '0199',
+                'secretary' => 'cn=user,dc=foo,dc=bar',
+                'userCertificate' => "\x30\x03\x02\x01\x01",
+                'userPKCS12' => "\x30\x03\x02\x01\x02",
+                'userSMIMECertificate' => "\x30\x03\x02\x01\x03",
             ],
         ];
         yield 'domain telephoneNumber' => [
