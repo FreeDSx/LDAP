@@ -15,9 +15,9 @@ namespace Tests\Integration\FreeDSx\Ldap\Runner;
 
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\FiberPoolRunnerTrait;
+use Tests\Integration\FreeDSx\Ldap\Runner\Concern\KilledWorkersTestsTrait;
 use Tests\Integration\FreeDSx\Ldap\Runner\Concern\StraySignalTestsTrait;
 
-use function count;
 use function posix_kill;
 use function substr_count;
 
@@ -32,6 +32,7 @@ use const SIGTERM;
 final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
 {
     use FiberPoolRunnerTrait;
+    use KilledWorkersTestsTrait;
     use StraySignalTestsTrait;
 
     public function testTheProcessesAreNamedAfterWhatTheyDo(): void
@@ -45,48 +46,6 @@ final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
         self::assertSame(
             $expected,
             $this->waitForProcessNames($expected),
-        );
-    }
-
-    public function testTheConnectionsOfKilledWorkersNoLongerCountOnceOthersReplaceThem(): void
-    {
-        $this->createServerProcess(
-            'tcp',
-            ['--log', '--monitor', '--max-connections=2'],
-        );
-        $holders = $this->openRawClients(2);
-        $this->waitForServerOutputCount(
-            ServerEvent::ClientConnected->messageTemplate(),
-            2,
-        );
-        $isServedWhileFull = $this->bindsUser($this->buildClient('tcp'));
-
-        $this->signalEachWorker(
-            SIGKILL,
-            "reason='killed' signal=9",
-        );
-        $isServedAfterwards = $this->bindsUser($this->ldapClient());
-        $areReplaced = $this->pollUntil(fn(): bool => count($this->serverChildPids()) === self::WORKERS);
-        $this->closeRawClients($holders);
-        $this->authenticateAdmin();
-        $onlyThisClient = [
-            'serverWorkers' => ['2'],
-            'connectionsActive' => ['1'],
-        ];
-        $monitored = self::pollFor(
-            fn(): array => $this->ldapClient()
-                ->readOrFail(
-                    'cn=monitor',
-                    ['serverWorkers', 'connectionsActive'],
-                )
-                ->toArray(),
-            static fn(array $values): bool => $values === $onlyThisClient,
-            timeoutSeconds: 5.0,
-        );
-
-        self::assertSame(
-            [false, true, true, $onlyThisClient],
-            [$isServedWhileFull, $isServedAfterwards, $areReplaced, $monitored],
         );
     }
 
@@ -156,6 +115,14 @@ final class ServerRunnerFiberPooledTest extends ServerRunnerPooledTestCase
                     ServerEvent::ShutdownForced->messageTemplate(),
                 ),
             ],
+        );
+    }
+
+    protected function killEachWorker(): void
+    {
+        $this->signalEachWorker(
+            SIGKILL,
+            "reason='killed' signal=9",
         );
     }
 }

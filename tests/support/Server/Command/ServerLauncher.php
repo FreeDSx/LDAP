@@ -36,6 +36,14 @@ final class ServerLauncher
         private readonly array $loaders,
     ) {}
 
+    public static function announceReady(): void
+    {
+        fwrite(
+            STDOUT,
+            self::READY_MARKER . PHP_EOL,
+        );
+    }
+
     /**
      * @return list<OptionGroupInterface>
      */
@@ -123,16 +131,14 @@ final class ServerLauncher
         InputInterface $input,
         ServerOptions $options,
     ): void {
-        $options->setOnServerReady(static fn() => fwrite(
-            STDOUT,
-            self::READY_MARKER . PHP_EOL,
-        ));
         foreach ($this->groups as $group) {
             $group->apply(
                 $input,
                 $options,
             );
         }
+        // The services that fail on purpose are made before the server and need its logger.
+        $options->runSetupFile();
         foreach ($this->loaders as $loader) {
             $loader->validate($input);
         }

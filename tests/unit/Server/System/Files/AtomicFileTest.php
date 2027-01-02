@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\System\Clock\RecordingSleeper;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 final class AtomicFileTest extends TestCase
 {
@@ -74,7 +75,7 @@ final class AtomicFileTest extends TestCase
 
     public function test_the_replaced_file_is_readable_only_by_its_owner(): void
     {
-        if (PHP_OS_FAMILY === 'Windows') {
+        if (OperatingSystem::isWindows()) {
             self::markTestSkipped('Windows does not keep unix file permissions.');
         }
 
@@ -132,7 +133,7 @@ final class AtomicFileTest extends TestCase
 
     public function test_a_directory_it_cannot_write_to_is_refused_rather_than_written_elsewhere(): void
     {
-        if (PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
+        if (OperatingSystem::isWindows() || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
             self::markTestSkipped('Directory permissions do not keep this user out.');
         }
         $name = basename($this->directory);
@@ -182,7 +183,7 @@ final class AtomicFileTest extends TestCase
 
     public function test_a_file_that_cannot_be_removed_on_windows_is_retried_with_doubling_pauses_up_to_a_ceiling(): void
     {
-        if (PHP_OS_FAMILY !== 'Windows') {
+        if (!OperatingSystem::isWindows()) {
             self::markTestSkipped('Removal is only retried on Windows.');
         }
 
@@ -194,7 +195,7 @@ final class AtomicFileTest extends TestCase
 
     public function test_a_file_that_cannot_be_removed_elsewhere_fails_without_pausing(): void
     {
-        if (PHP_OS_FAMILY === 'Windows') {
+        if (OperatingSystem::isWindows()) {
             self::markTestSkipped('Removal is retried on Windows.');
         }
 

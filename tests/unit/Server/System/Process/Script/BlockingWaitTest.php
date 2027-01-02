@@ -15,19 +15,13 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\System\Process\Script;
 
 use FreeDSx\Ldap\Server\System\Process\Script\BlockingWait;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 
 use function fclose;
 use function feof;
 use function fread;
 use function fwrite;
 use function is_resource;
-use function stream_socket_pair;
-
-use const PHP_OS_FAMILY;
-use const STREAM_IPPROTO_IP;
-use const STREAM_PF_INET;
-use const STREAM_PF_UNIX;
-use const STREAM_SOCK_STREAM;
 
 final class BlockingWaitTest extends TestCase
 {
@@ -45,13 +39,7 @@ final class BlockingWaitTest extends TestCase
 
     protected function setUp(): void
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
-        [$this->connection, $this->script] = $pair;
+        [$this->connection, $this->script] = SocketPair::open();
         $this->subject = new BlockingWait(
             $this->connection,
             500,

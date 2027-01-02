@@ -18,19 +18,14 @@ use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Message\Operation;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process\ServerConnection;
 use FreeDSx\Ldap\Server\Backend\Storage\Adapter\Pdo\Worker\Process\ServerGoneException;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 
 use function fclose;
 use function fwrite;
 use function stream_set_timeout;
-use function stream_socket_pair;
 use function stream_socket_shutdown;
 
-use const PHP_OS_FAMILY;
-use const STREAM_IPPROTO_IP;
-use const STREAM_PF_INET;
-use const STREAM_PF_UNIX;
 use const STREAM_SHUT_WR;
-use const STREAM_SOCK_STREAM;
 
 final class ServerConnectionTest extends TestCase
 {
@@ -48,13 +43,7 @@ final class ServerConnectionTest extends TestCase
 
     protected function setUp(): void
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
-        [$this->worker, $this->server] = $pair;
+        [$this->worker, $this->server] = SocketPair::open();
         stream_set_timeout(
             $this->worker,
             5,

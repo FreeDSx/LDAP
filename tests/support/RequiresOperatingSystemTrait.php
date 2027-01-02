@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap;
 
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
+
 use const PHP_OS_FAMILY;
 
 /**
@@ -22,7 +24,7 @@ trait RequiresOperatingSystemTrait
 {
     protected function requireUnix(string $reason): void
     {
-        if (PHP_OS_FAMILY !== 'Windows') {
+        if (!OperatingSystem::isWindows()) {
             return;
         }
 

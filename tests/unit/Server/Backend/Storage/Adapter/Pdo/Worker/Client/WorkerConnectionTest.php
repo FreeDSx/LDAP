@@ -25,6 +25,7 @@ use FreeDSx\Socket\Io\Waiter\EventLoopWaiter;
 use FreeDSx\Socket\Socket;
 use FreeDSx\Socket\SocketOptions;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 
 use function fclose;
 use function fread;
@@ -32,13 +33,6 @@ use function fwrite;
 use function str_split;
 use function stream_get_contents;
 use function stream_set_timeout;
-use function stream_socket_pair;
-
-use const PHP_OS_FAMILY;
-use const STREAM_IPPROTO_IP;
-use const STREAM_PF_INET;
-use const STREAM_PF_UNIX;
-use const STREAM_SOCK_STREAM;
 
 final class WorkerConnectionTest extends TestCase
 {
@@ -55,26 +49,20 @@ final class WorkerConnectionTest extends TestCase
 
     protected function setUp(): void
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
-        $this->worker = $pair[1];
+        [$server, $this->worker] = SocketPair::open();
         stream_set_timeout(
             $this->worker,
             5,
         );
         $this->loop = EventLoop::create();
         $this->socket = new Socket(
-            $pair[0],
+            $server,
             (new SocketOptions())->setStreamWaiter(new EventLoopWaiter($this->loop)),
         );
         $this->subject = new WorkerConnection(
             $this->socket,
             new BlockingWait(
-                $pair[0],
+                $server,
                 0,
             ),
         );

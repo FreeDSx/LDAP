@@ -15,6 +15,7 @@ namespace Tests\Support\FreeDSx\Ldap\Server\AccessControl;
 
 use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Server\AccessControl\Target\TargetMatcherInterface;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 use function str_starts_with;
 
@@ -38,7 +39,7 @@ final readonly class SlowGeneratedEntriesTarget implements TargetMatcherInterfac
 
     private function wait(): void
     {
-        if (PHP_OS_FAMILY !== 'Windows') {
+        if (!OperatingSystem::isWindows()) {
             usleep($this->milliseconds * 1000);
 
             return;

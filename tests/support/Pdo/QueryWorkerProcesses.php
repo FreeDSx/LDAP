@@ -13,15 +13,14 @@ declare(strict_types=1);
 
 namespace Tests\Support\FreeDSx\Ldap\Pdo;
 
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
+use Tests\Support\FreeDSx\Ldap\Server\System\Process\WindowsProcesses;
+
 use function array_map;
-use function basename;
 use function exec;
 use function getmypid;
 use function posix_kill;
 use function sprintf;
-
-use const PHP_BINARY;
-use const PHP_OS_FAMILY;
 
 /**
  * The query workers a server started, or this process when no server is named.
@@ -33,8 +32,17 @@ final class QueryWorkerProcesses
      */
     public static function ids(?int $serverPid = null): array
     {
+        $parentPid = $serverPid ?? (int) getmypid();
+        if (OperatingSystem::isWindows()) {
+            return WindowsProcesses::startedBy($parentPid);
+        }
+
+        // Finds a worker by its script until it has a name, and never the shell that runs the lookup.
         exec(
-            self::lookup($serverPid ?? (int) getmypid()),
+            sprintf(
+                'pgrep -P %d -f "query[- ]worker"',
+                $parentPid,
+            ),
             $ids,
         );
 
@@ -46,7 +54,7 @@ final class QueryWorkerProcesses
 
     public static function kill(?int $serverPid = null): void
     {
-        if (PHP_OS_FAMILY !== 'Windows') {
+        if (!OperatingSystem::isWindows()) {
             self::signal(
                 9,
                 $serverPid,
@@ -56,10 +64,7 @@ final class QueryWorkerProcesses
         }
 
         foreach (self::ids($serverPid) as $id) {
-            exec(sprintf(
-                'taskkill /F /PID %d',
-                $id,
-            ));
+            WindowsProcesses::kill($id);
         }
     }
 
@@ -73,23 +78,5 @@ final class QueryWorkerProcesses
                 $signal,
             );
         }
-    }
-
-    private static function lookup(int $parentPid): string
-    {
-        if (PHP_OS_FAMILY === 'Windows') {
-            return sprintf(
-                'powershell -NoProfile -Command "(Get-CimInstance Win32_Process'
-                    . ' -Filter \'ParentProcessId=%d AND Name=\'\'%s\'\'\').ProcessId"',
-                $parentPid,
-                basename(PHP_BINARY),
-            );
-        }
-
-        // Finds a worker by its script until it has a name, and never the shell that runs the lookup.
-        return sprintf(
-            'pgrep -P %d -f "query[- ]worker"',
-            $parentPid,
-        );
     }
 }

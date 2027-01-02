@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Support\FreeDSx\Ldap;
 
 use RuntimeException;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 use function fclose;
 use function file_exists;
@@ -207,7 +208,7 @@ final class IsolatedTestRun
      */
     private function lockDirectory(): string
     {
-        $candidates = PHP_OS_FAMILY === 'Windows'
+        $candidates = OperatingSystem::isWindows()
             ? [sys_get_temp_dir()]
             : ['/tmp', sys_get_temp_dir()];
 

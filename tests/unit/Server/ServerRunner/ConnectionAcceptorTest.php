@@ -45,6 +45,7 @@ use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 use Tests\Support\FreeDSx\Ldap\Server\ScriptedSocketServer;
 use Tests\Support\FreeDSx\Ldap\Server\System\Process\LimitedTaskSpawner;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 use WeakReference;
 
 final class ConnectionAcceptorTest extends TestCase
@@ -1019,15 +1020,9 @@ final class ConnectionAcceptorTest extends TestCase
 
     private function connectedSocket(): Socket
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
-        $this->peers[] = $pair[1];
+        [$connection, $this->peers[]] = SocketPair::open();
 
-        return new Socket($pair[0]);
+        return new Socket($connection);
     }
 
     /**

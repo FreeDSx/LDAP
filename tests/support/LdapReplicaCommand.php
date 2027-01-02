@@ -343,7 +343,7 @@ final class LdapReplicaCommand extends Command
             TlsMode::StartTls->applyTo($network);
         }
 
-        return (new ServerOptions(
+        return new ServerOptions(
             databaseConfig: new DatabaseConfig(
                 new InMemoryStorageConfig(),
                 ['dc=foo,dc=bar'],
@@ -360,11 +360,7 @@ final class LdapReplicaCommand extends Command
                     'forward-interval',
                 )),
             ),
-        ))
-            ->setOnServerReady(fn() => fwrite(
-                STDOUT,
-                'server starting...' . PHP_EOL,
-            ));
+        );
     }
 
     private function replicaBind(InputInterface $input): BindRequest

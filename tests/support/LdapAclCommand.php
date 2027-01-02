@@ -178,7 +178,7 @@ class LdapAclCommand extends Command
             }
         }
 
-        $serverOptions = (new ServerOptions(
+        $serverOptions = new ServerOptions(
             DatabaseConfig::forSqlite(
                 $dbPath,
                 ['dc=foo,dc=bar'],
@@ -201,7 +201,7 @@ class LdapAclCommand extends Command
                         limits: new SearchLimits(maxSearchSize: 1),
                     )->to(RuleSubject::user('commonName=limited,dc=foo,dc=bar')),
                 ])),
-        ))->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
+        );
 
         (new RunnerOptionGroup())->apply(
             $input,
