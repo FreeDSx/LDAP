@@ -18,7 +18,8 @@ use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadStep;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
 use FreeDSx\Ldap\Server\System\Files\SharedFile;
@@ -42,7 +43,7 @@ final class WorkerConfigurationTest extends TestCase
      */
     private array $files;
 
-    private SharedReloadRounds $pool;
+    private ReloadRounds $pool;
 
     private RecordingLogger $eventLog;
 
@@ -75,7 +76,7 @@ final class WorkerConfigurationTest extends TestCase
             ->setLogger($this->eventLog);
         $this->reloadedOptions = TestServerOptions::defaults()->setConfigReloader($this->reloader);
         $this->files = SharedFile::openForEach(4);
-        $this->pool = new SharedReloadRounds(new ProcessCounters($this->files));
+        $this->pool = new ReloadRounds(new ProcessCounters($this->files));
         $this->subject = $this->workerReloadingWith(
             0,
             $this->startupOptions,
@@ -240,7 +241,7 @@ final class WorkerConfigurationTest extends TestCase
 
         self::assertSame(
             1,
-            $this->pool->applied(),
+            $this->pool->newest(ReloadStep::Applied),
         );
     }
 
@@ -403,7 +404,7 @@ final class WorkerConfigurationTest extends TestCase
                 $factory,
                 static fn(): ServerProtocolFactoryInterface => $factory,
             ),
-            new SharedReloadRounds($counters),
+            new ReloadRounds($counters),
         );
     }
 }

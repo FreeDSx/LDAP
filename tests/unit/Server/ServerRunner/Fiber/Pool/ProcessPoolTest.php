@@ -24,6 +24,7 @@ use FreeDSx\Ldap\Server\Metrics\Snapshot\ReplicaMetrics;
 use FreeDSx\Ldap\Server\Metrics\Store\SharedFileMetricsStore;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Forked\ForkedProcessStarter;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PooledProcessInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\Counter;
@@ -223,6 +224,28 @@ final class ProcessPoolTest extends TestCase
         );
     }
 
+    public function test_an_exit_code_is_reported_unless_the_process_has_reported_its_error(): void
+    {
+        $forker = new UnforkedChildForker(exit: null);
+        $subject = $this->poolWith(
+            $forker,
+            $this->eventLog,
+        );
+        $subject->startDue($this->listener);
+
+        $forker->children[0]->end(new ChildExit(1));
+        $forker->children[1]->end(new ChildExit(PoolProcesses::REPORTED_ERROR_EXIT_CODE));
+        $subject->reap();
+
+        self::assertSame(
+            [1],
+            $this->eventLog->valuesOf(
+                ServerEvent::ProcessLost,
+                EventContext::EXIT_CODE,
+            ),
+        );
+    }
+
     private function passRestartDelay(): void
     {
         $this->clock->setTo($this->clock->now()->modify('+1 second'));
@@ -241,9 +264,11 @@ final class ProcessPoolTest extends TestCase
         return new ProcessPool(
             [$this->slot(0), $this->slot(1)],
             new ForkedProcessStarter(
-                [$process, $process],
+                new PoolProcesses(
+                    [$process, $process],
+                    $events,
+                ),
                 $forker,
-                $events,
             ),
             $this->counters,
             new ProcessMetrics(

@@ -35,7 +35,7 @@ use const SIGUSR2;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class PcntlServerSignals implements ServerSignalsInterface
+class PcntlServerSignals implements PoolSignalsInterface
 {
     /**
      * @var array<int, callable|int> The handlers to put back by signal.
@@ -67,6 +67,11 @@ class PcntlServerSignals implements ServerSignalsInterface
                 static fn(): null => null,
             );
         }
+    }
+
+    public function dispatch(): void
+    {
+        pcntl_signal_dispatch();
     }
 
     public function restore(): void

@@ -84,6 +84,14 @@ class ProcessCounters
         );
     }
 
+    public function increment(Counter $counter): void
+    {
+        $this->set(
+            $counter,
+            ($this->column($counter)[$this->process] ?? 0) + 1,
+        );
+    }
+
     /**
      * What the counter adds up to over every process.
      */

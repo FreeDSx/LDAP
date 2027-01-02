@@ -31,4 +31,6 @@ enum Counter: int
     case AppliedReload = 3;
 
     case StartedWithReload = 4;
+
+    case AskedReload = 5;
 }

@@ -30,7 +30,6 @@ use FreeDSx\Ldap\Server\System\Clock\ExponentialBackoff;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\SystemClock;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Ldap\Server\System\Files\SharedFile;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\DirectorySettingsInterface;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettingsReader;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
@@ -96,8 +95,10 @@ use FreeDSx\Ldap\Server\System\Resources\SystemResources;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionAcceptor;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionSlotsInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Forked\ForkedPoolFiles;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Forked\ForkedProcessStarter;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PooledProcessInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolFilesInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\TaskProcess;
@@ -112,8 +113,8 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\MetricsPublisher;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadRounds;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedConnectionSlots;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\WorkerBalance;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\ForkedProcessSignals;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\NoServerSignals;
@@ -128,6 +129,10 @@ use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerMode;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\FiberRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\PcntlRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Process\FiberProcessRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Process\PcntlProcessRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Process\PooledFiberProcessRuntime;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Process\ProcessRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\FiberSocketRuntime;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\PcntlSocketRuntime;
@@ -142,6 +147,7 @@ use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
 use function array_fill;
+use function max;
 
 use const SIGURG;
 
@@ -181,6 +187,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             ),
             ConnectionCeiling::class => $this->makeConnectionCeiling(...),
             RuntimeInterface::class => $this->makeRuntime(...),
+            ProcessRuntimeInterface::class => $this->makeProcessRuntime(...),
             SocketRuntimeInterface::class => $this->makeSocketRuntime(...),
             StorageRuntimeInterface::class => $this->makeStorageRuntime(...),
             ScriptStarter::class => static fn(Container $c): ScriptStarter => new ScriptStarter(
@@ -214,6 +221,15 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(PhpRuntime::class),
                 $c->get(ProcessTraits::class)->supportsMultipleWorkers,
                 $c->get(WorkerLimits::class),
+            ),
+            PoolFilesInterface::class => static fn(Container $c): PoolFilesInterface => new ForkedPoolFiles(
+                self::processesOfPool($c),
+            ),
+            ProcessCounters::class => static fn(Container $c): ProcessCounters => new ProcessCounters(
+                $c->get(PoolFilesInterface::class)->counters(),
+            ),
+            ReloadRounds::class => static fn(Container $c): ReloadRounds => new ReloadRounds(
+                $c->get(ProcessCounters::class),
             ),
             ServerMemory::class => $this->makeServerMemory(...),
             ConnectionCapacity::class => static fn(Container $c): ConnectionCapacity => new ConnectionCapacity(
@@ -318,11 +334,36 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             RunnerMode::Fiber => new FiberRuntime(
                 $container->get(EventLoop::class),
                 $container->get(EventLoopTaskSpawner::class),
-                $container->get(ReloadRequester::class),
                 $container->get(PhpRuntime::class),
-                $container->get(WorkerLimit::class)->workers(),
             ),
         };
+    }
+
+    private function makeProcessRuntime(Container $container): ProcessRuntimeInterface
+    {
+        if ($this->runnerMode($container) === RunnerMode::Pcntl) {
+            return new PcntlProcessRuntime();
+        }
+
+        return $container->get(WorkerLimit::class)->workers() > 1
+            ? new PooledFiberProcessRuntime(
+                $container->get(PoolFilesInterface::class),
+                $container->get(ReloadRounds::class),
+            )
+            : new FiberProcessRuntime($container->get(ReloadRequester::class));
+    }
+
+    /**
+     * Besides the workers there is a process for background tasks and the pool itself.
+     *
+     * @return positive-int
+     */
+    private static function processesOfPool(Container $container): int
+    {
+        return max(
+            1,
+            $container->get(WorkerLimit::class)->workers(),
+        ) + 2;
     }
 
     private function makeSocketRuntime(Container $container): SocketRuntimeInterface
@@ -405,15 +446,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeFiberServerRunner(Container $container): ServerRunnerInterface
     {
         $configuration = $this->makeRunnerConfiguration($container);
-        $backgroundTasks = $this->makeSpawnedBackgroundTasks($container);
-        $workers = $container->get(WorkerLimit::class)->workers();
 
-        return $workers > 1
+        return $container->get(WorkerLimit::class)->workers() > 1
             ? $this->makePooledFiberRunner(
                 $container,
                 $configuration,
-                $workers,
-                $backgroundTasks,
             )
             : $this->makeFiberProcessRunner(
                 $container,
@@ -424,7 +461,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ),
                 new ProcessConnectionSlots(),
                 $this->makeServerSignals($container->get(PhpRuntime::class)),
-                $backgroundTasks,
+                $this->makeSpawnedBackgroundTasks($container),
             );
     }
 
@@ -460,41 +497,26 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makePooledFiberRunner(
         Container $container,
         RunnerConfiguration $configuration,
-        int $workers,
-        BackgroundTasksInterface $backgroundTasks,
     ): PooledFiberRunner {
         $options = $container->get(ServerListenerOptionsInterface::class);
-        $processes = $backgroundTasks->hasTasks() ? $workers + 1 : $workers;
-        // The pool itself needs a file handle too.
-        $counters = new ProcessCounters(SharedFile::openForEach($processes + 1));
-        $reloadRounds = new SharedReloadRounds($counters);
-        $events = $this->makeEventLogger($options);
+        $workers = $container->get(WorkerLimit::class)->workers();
+        $hasTasks = $this->makeSpawnedBackgroundTasks($container)->hasTasks();
 
         return new PooledFiberRunner(
             socketServerFactory: $container->get(SocketServerFactory::class),
             signals: new PcntlServerSignals(),
             processes: new ProcessPool(
-                $this->makeFiberPoolSlots($processes),
-                new ForkedProcessStarter(
-                    $this->makeFiberPoolProcesses(
-                        $container,
-                        new WorkerConfiguration(
-                            $configuration,
-                            $reloadRounds,
-                        ),
-                        $counters,
-                        $workers,
-                        $backgroundTasks,
-                    ),
-                    $container->get(ChildForker::class),
-                    $events,
+                $this->makeFiberPoolSlots($hasTasks ? $workers + 1 : $workers),
+                $this->makeForkedProcessStarter(
+                    $container,
+                    $configuration,
                 ),
-                $counters,
+                $container->get(ProcessCounters::class),
                 $this->processMetrics($container),
                 $container->get(ClockInterface::class),
-                $events,
+                $this->makeEventLogger($options),
             ),
-            reloadRounds: $reloadRounds,
+            reloadRounds: $container->get(ReloadRounds::class),
             resettable: $container->get(ResettableInterface::class),
             // The pool itself runs no event loop.
             sleeper: new BlockingSleeper(),
@@ -518,22 +540,38 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         return $slots;
     }
 
-    /**
-     * @return list<PooledProcessInterface>
-     */
+    private function makeForkedProcessStarter(
+        Container $container,
+        RunnerConfiguration $configuration,
+    ): ForkedProcessStarter {
+        $forker = $container->get(ChildForker::class);
+
+        return new ForkedProcessStarter(
+            $this->makeFiberPoolProcesses(
+                $container,
+                $configuration,
+                new ForkedProcessSignals(
+                    new PcntlServerSignals(),
+                    $forker,
+                ),
+            ),
+            $forker,
+        );
+    }
+
     private function makeFiberPoolProcesses(
         Container $container,
-        WorkerConfiguration $configuration,
-        ProcessCounters $counters,
-        int $workers,
-        BackgroundTasksInterface $backgroundTasks,
-    ): array {
-        $signals = new ForkedProcessSignals(
-            new PcntlServerSignals(),
-            $container->get(ChildForker::class),
-        );
+        RunnerConfiguration $configuration,
+        ServerSignalsInterface $signals,
+    ): PoolProcesses {
+        $counters = $container->get(ProcessCounters::class);
+        $workers = $container->get(WorkerLimit::class)->workers();
+        $backgroundTasks = $this->makeSpawnedBackgroundTasks($container);
         $workerConfiguration = new WorkerServerConfiguration(
-            $configuration,
+            new WorkerConfiguration(
+                $configuration,
+                $container->get(ReloadRounds::class),
+            ),
             $container->get(ConnectionCeiling::class),
             $container->get(MetricsRecorderInterface::class),
             $container->get(ClockInterface::class),
@@ -561,6 +599,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         );
         if ($backgroundTasks->hasTasks()) {
             $processes[] = new TaskProcess(
+                $counters,
                 $container->get(EventLoopTaskSpawner::class),
                 $backgroundTasks,
                 $signals,
@@ -568,7 +607,10 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             );
         }
 
-        return $processes;
+        return new PoolProcesses(
+            $processes,
+            $this->makeEventLogger($container->get(ServerListenerOptionsInterface::class)),
+        );
     }
 
     private function makeServerSignals(PhpRuntime $runtime): ServerSignalsInterface
@@ -799,6 +841,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
         $instances = [
             // Kept since a reload never changes the runner.
             RuntimeInterface::class => $container->get(RuntimeInterface::class),
+            ProcessRuntimeInterface::class => $container->get(ProcessRuntimeInterface::class),
             MetricsRecorderInterface::class => $container->get(MetricsRecorderInterface::class),
             MetricsSnapshotProvider::class => $container->get(MetricsSnapshotProvider::class),
             // Kept so metrics from before and after a reload count in one store.
@@ -813,7 +856,8 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
             // Kept since a reload never changes how many processes serve the clients.
             ConnectionCeiling::class => $container->get(ConnectionCeiling::class),
             // Built once here, in the owner before it forks; a generation building its own would do so in a child.
-            ReloadRequesterInterface::class => $container->get(RuntimeInterface::class)->reloadRequester(),
+            ReloadRequesterInterface::class => $container->get(ProcessRuntimeInterface::class)
+                ->reloadRequester(),
         ];
 
         $metricsRollup = $this->makeMetricsRollup($container);
@@ -913,7 +957,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     private function makeMetricsStore(Container $container): MetricsStoreInterface
     {
         return $container->get(ServerListenerOptionsInterface::class)->isMonitorEnabled()
-            ? $container->get(RuntimeInterface::class)->metricsStore()
+            ? $container->get(ProcessRuntimeInterface::class)->metricsStore()
             : new ArrayMetricsStore();
     }
 

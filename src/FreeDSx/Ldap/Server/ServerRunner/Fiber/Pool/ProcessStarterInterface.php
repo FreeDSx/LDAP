@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
-use FreeDSx\Ldap\Exception\ForkFailedException;
+use FreeDSx\Ldap\Exception\ProcessNotStartedException;
 use FreeDSx\Socket\SocketServerInterface;
 
 /**
@@ -26,15 +26,10 @@ use FreeDSx\Socket\SocketServerInterface;
 interface ProcessStarterInterface
 {
     /**
-     * What a process ends with once it has reported an error.
-     */
-    public const REPORTED_ERROR_EXIT_CODE = 1;
-
-    /**
      * @param int $id The place in the pool that the process takes.
      * @param SocketServerInterface $listener Shared with the other processes of the pool.
      * @param bool $replacesLost Whether the process it replaces ended unexpectedly.
-     * @throws ForkFailedException
+     * @throws ProcessNotStartedException
      */
     public function start(
         int $id,

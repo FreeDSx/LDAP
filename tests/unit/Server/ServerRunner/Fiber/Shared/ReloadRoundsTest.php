@@ -14,22 +14,23 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared;
 
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\SharedReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadStep;
 use FreeDSx\Ldap\Server\System\Files\SharedFile;
 use PHPUnit\Framework\TestCase;
 
-final class SharedReloadRoundsTest extends TestCase
+final class ReloadRoundsTest extends TestCase
 {
     private const POOL = 2;
 
     private ProcessCounters $counters;
 
-    private SharedReloadRounds $subject;
+    private ReloadRounds $subject;
 
     protected function setUp(): void
     {
         $this->counters = new ProcessCounters(SharedFile::openForEach(self::POOL + 1));
-        $this->subject = new SharedReloadRounds($this->counters);
+        $this->subject = new ReloadRounds($this->counters);
     }
 
     public function test_a_request_joins_a_round_no_worker_has_begun(): void
@@ -39,7 +40,7 @@ final class SharedReloadRoundsTest extends TestCase
 
         self::assertSame(
             1,
-            $this->subject->requested(),
+            $this->subject->newest(ReloadStep::Requested),
         );
     }
 
@@ -47,26 +48,35 @@ final class SharedReloadRoundsTest extends TestCase
     {
         $this->subject->request();
         $this->counters->claim(1);
-        $this->subject->markBegun(1);
+        $this->subject->record(
+            ReloadStep::Begun,
+            1,
+        );
         $this->counters->claim(self::POOL);
         $this->subject->request();
 
         self::assertSame(
             2,
-            $this->subject->requested(),
+            $this->subject->newest(ReloadStep::Requested),
         );
     }
 
     public function test_the_applied_round_is_the_newest_of_any_worker(): void
     {
         $this->counters->claim(0);
-        $this->subject->markApplied(2);
+        $this->subject->record(
+            ReloadStep::Applied,
+            2,
+        );
         $this->counters->claim(1);
-        $this->subject->markApplied(1);
+        $this->subject->record(
+            ReloadStep::Applied,
+            1,
+        );
 
         self::assertSame(
             2,
-            $this->subject->applied(),
+            $this->subject->newest(ReloadStep::Applied),
         );
     }
 }

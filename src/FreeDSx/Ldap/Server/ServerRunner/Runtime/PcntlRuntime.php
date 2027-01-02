@@ -13,11 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
-use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\Metrics\Store\ArrayMetricsStore;
-use FreeDSx\Ldap\Server\Metrics\Store\MetricsStoreInterface;
-use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\BlockingStoppableSleeper;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
@@ -33,8 +29,6 @@ use FreeDSx\Ldap\ServerListenerOptionsInterface;
  */
 class PcntlRuntime implements RuntimeInterface
 {
-    private ?OwnerReloadRequester $reloadRequester = null;
-
     public function sleeper(): SleeperInterface
     {
         return new BlockingSleeper();
@@ -43,19 +37,6 @@ class PcntlRuntime implements RuntimeInterface
     public function stoppableSleeper(): StoppableSleeperInterface
     {
         return new BlockingStoppableSleeper();
-    }
-
-    /**
-     * Must be asked for first in the process that owns the server, before it forks.
-     */
-    public function reloadRequester(): ReloadRequesterInterface
-    {
-        return $this->reloadRequester ??= new OwnerReloadRequester();
-    }
-
-    public function metricsStore(): MetricsStoreInterface
-    {
-        return new ArrayMetricsStore();
     }
 
     public function requirements(ServerListenerOptionsInterface $options): array

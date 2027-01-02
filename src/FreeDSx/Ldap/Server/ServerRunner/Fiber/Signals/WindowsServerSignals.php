@@ -28,7 +28,7 @@ use const PHP_WINDOWS_EVENT_CTRL_C;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class WindowsServerSignals implements ServerSignalsInterface
+class WindowsServerSignals implements PoolSignalsInterface
 {
     /**
      * @var ?Closure(int): void
@@ -48,6 +48,11 @@ class WindowsServerSignals implements ServerSignalsInterface
         };
         sapi_windows_set_ctrl_handler($this->handler);
     }
+
+    /**
+     * PHP calls the handler by itself.
+     */
+    public function dispatch(): void {}
 
     public function restore(): void
     {
