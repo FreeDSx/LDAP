@@ -30,11 +30,14 @@ use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
+use FreeDSx\Ldap\Server\Initialization\Requirement\UnchangedOptionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\UpstreamConfidentialityRequirement;
 use FreeDSx\Ldap\Server\Middleware\Control\CriticalControlValidator;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 
 /**
  * Registers the forwarding-proxy services.
@@ -87,8 +90,17 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
 
     private function makeConfigurationChecks(Container $container): ConfigurationChecks
     {
+        $options = $container->get(ProxyOptions::class);
+
         return new ConfigurationChecks(
-            requirements: [new UpstreamConfidentialityRequirement($container->get(ProxyOptions::class))],
+            requirements: [new UpstreamConfidentialityRequirement($options)],
+            startupRequirements: [
+                new UnchangedOptionsRequirement(
+                    $options,
+                    $container->get(WorkerLimit::class),
+                    $container->get(PhpRuntime::class),
+                ),
+            ],
         );
     }
 

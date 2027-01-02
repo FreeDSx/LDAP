@@ -55,7 +55,11 @@ final readonly class EventLogPolicy
 
     public static function default(): self
     {
-        return self::all()->disable(...self::OPT_IN_EVENTS);
+        /** @var ?self $default */
+        static $default = null;
+
+        // Made only once since every open connection holds on to it.
+        return $default ??= self::all()->disable(...self::OPT_IN_EVENTS);
     }
 
     public static function all(): self

@@ -74,7 +74,7 @@ final class PasswordConfig
      */
     public function getQualityChecker(): PasswordQualityCheckerInterface
     {
-        return $this->qualityChecker ??= new DefaultPasswordQualityChecker();
+        return $this->qualityChecker ?? new DefaultPasswordQualityChecker();
     }
 
     public function setQualityChecker(PasswordQualityCheckerInterface $checker): self

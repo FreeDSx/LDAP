@@ -56,12 +56,15 @@ use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaNodeBindRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaStorageRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaSyncBaseRequirement;
 use FreeDSx\Ldap\Server\Initialization\Requirement\ReplicaUpstreamConfidentialityRequirement;
+use FreeDSx\Ldap\Server\Initialization\Requirement\UnchangedOptionsRequirement;
 use FreeDSx\Ldap\Server\Initialization\RequirementInterface;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ProcessTraits;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Storage\StorageRuntimeInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\DataSyncReadiness;
 
@@ -131,6 +134,13 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
             $this->makeRequirements($container),
             $this->makeAdvisories($container),
             $this->makeServedAdvisories($container),
+            [
+                new UnchangedOptionsRequirement(
+                    $container->get(ServerOptions::class),
+                    $container->get(WorkerLimit::class),
+                    $container->get(PhpRuntime::class),
+                ),
+            ],
         );
     }
 

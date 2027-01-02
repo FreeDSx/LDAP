@@ -70,7 +70,7 @@ trait ServerListenerOptionsTrait
 
     public function getEventLogPolicy(): EventLogPolicy
     {
-        return $this->eventLogPolicy ??= EventLogPolicy::default();
+        return $this->eventLogPolicy ?? EventLogPolicy::default();
     }
 
     /**
@@ -129,7 +129,7 @@ trait ServerListenerOptionsTrait
 
     public function getMetricsRecorder(): MetricsRecorderInterface
     {
-        return $this->metricsRecorder ??= new NullMetricsRecorder();
+        return $this->metricsRecorder ?? new NullMetricsRecorder();
     }
 
     public function setMetricsRecorder(MetricsRecorderInterface $metricsRecorder): self
