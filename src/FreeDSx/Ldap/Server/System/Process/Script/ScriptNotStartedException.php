@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Process\Script;
 
-use FreeDSx\Ldap\Exception\RuntimeException;
+use FreeDSx\Ldap\Exception\ProcessNotStartedException;
 
 /**
  * The system refused to start another process.
@@ -22,4 +22,4 @@ use FreeDSx\Ldap\Exception\RuntimeException;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ScriptNotStartedException extends RuntimeException {}
+class ScriptNotStartedException extends ProcessNotStartedException {}

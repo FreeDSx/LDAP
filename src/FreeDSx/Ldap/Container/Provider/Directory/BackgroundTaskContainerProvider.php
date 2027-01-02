@@ -48,6 +48,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\LdapClientForwardStateSen
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwarder;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\Forward\PasswordPolicyForwardWorker;
 use FreeDSx\Ldap\Server\PasswordPolicy\Replica\ReplicaPasswordStateStoreInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Runtime\Process\ProcessRuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\RuntimeInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\Socket\SocketRuntimeInterface;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
@@ -172,7 +173,7 @@ final class BackgroundTaskContainerProvider implements ContainerProviderInterfac
         $hostManagedShutdown = $options->getRunnerConfig()->sharesProcess();
 
         // Resolved here since a forked task runs in a child of the process that reloads.
-        $reloads = $container->get(RuntimeInterface::class)->reloadRequester();
+        $reloads = $container->get(ProcessRuntimeInterface::class)->reloadRequester();
 
         return new LongLivedTasks([
             new LongLivedTask(

@@ -18,6 +18,9 @@ use FreeDSx\Ldap\Operation\ResultCode;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 
+use function count;
+use function substr_count;
+
 use const SIGKILL;
 
 #[Group('runner-twin-fiber')]
@@ -36,7 +39,7 @@ final class DirectorySettingsFiberTest extends DirectorySettingsTestCase
         );
         $this->changeMaxSearchSize('2');
         $workers = $this->workerPids();
-        $this->waitForServerOutputCount(
+        $output = $this->waitForServerOutputCount(
             'Server configuration reloaded',
             self::WORKERS,
         );
@@ -46,13 +49,20 @@ final class DirectorySettingsFiberTest extends DirectorySettingsTestCase
                 $worker,
                 SIGKILL,
             );
-            $this->waitForServerOutput(ServerLauncher::READY_MARKER);
+            $output .= $this->waitForServerOutput(ServerLauncher::READY_MARKER);
         }
         $this->authenticateUser();
 
-        self::assertCount(
-            self::WORKERS,
-            $workers,
+        // Each worker reloads once for the change, and its replacement does so as it starts.
+        self::assertSame(
+            [self::WORKERS, self::WORKERS * 2],
+            [
+                count($workers),
+                substr_count(
+                    $output,
+                    'Server configuration reloaded',
+                ),
+            ],
         );
         $this->expectException(OperationException::class);
         $this->expectExceptionCode(ResultCode::SIZE_LIMIT_EXCEEDED);

@@ -15,7 +15,6 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\EventLoop\EventLoop;
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\ServerRunner\Fiber\ReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\FiberRuntime;
 use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use FreeDSx\Ldap\Server\System\Process\TaskSpawner\EventLoopTaskSpawner;
@@ -24,8 +23,6 @@ use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
 
 final class FiberRuntimeTest extends TestCase
 {
-    private ReloadRequester $reloadRequester;
-
     private FiberRuntime $subject;
 
     protected function setUp(): void
@@ -62,14 +59,6 @@ final class FiberRuntimeTest extends TestCase
         );
     }
 
-    public function test_every_reload_goes_through_the_requester_the_server_listens_to(): void
-    {
-        self::assertSame(
-            $this->reloadRequester,
-            $this->subject->reloadRequester(),
-        );
-    }
-
     private function runtime(bool $isWindows): FiberRuntime
     {
         $php = $this->createMock(PhpRuntime::class);
@@ -77,13 +66,10 @@ final class FiberRuntimeTest extends TestCase
             ->method('isWindows')
             ->willReturn($isWindows);
         $loop = EventLoop::create();
-        $tasks = new EventLoopTaskSpawner($loop);
-        $this->reloadRequester = new ReloadRequester($tasks);
 
         return new FiberRuntime(
             $loop,
-            $tasks,
-            $this->reloadRequester,
+            new EventLoopTaskSpawner($loop),
             $php,
         );
     }

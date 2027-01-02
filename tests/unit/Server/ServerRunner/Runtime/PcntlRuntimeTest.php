@@ -14,18 +14,12 @@ declare(strict_types=1);
 namespace Tests\Unit\FreeDSx\Ldap\Server\ServerRunner\Runtime;
 
 use FreeDSx\Ldap\Server\Initialization\Requirement\RunnerExtensionsRequirement;
-use FreeDSx\Ldap\Server\ServerRunner\Pcntl\OwnerReloadRequester;
 use FreeDSx\Ldap\Server\ServerRunner\Runtime\PcntlRuntime;
 use PHPUnit\Framework\TestCase;
-use Tests\Support\FreeDSx\Ldap\RequiresExtensionsTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
-
-use function posix_getpid;
 
 final class PcntlRuntimeTest extends TestCase
 {
-    use RequiresExtensionsTrait;
-
     private PcntlRuntime $subject;
 
     protected function setUp(): void
@@ -44,22 +38,6 @@ final class PcntlRuntimeTest extends TestCase
                 ),
             ],
             $this->subject->requirements(TestServerOptions::defaults()),
-        );
-    }
-
-    public function test_it_requests_a_reload_from_the_process_that_first_asked_for_the_requester(): void
-    {
-        $this->requirePosix();
-
-        $requester = $this->subject->reloadRequester();
-
-        self::assertEquals(
-            new OwnerReloadRequester(posix_getpid()),
-            $requester,
-        );
-        self::assertSame(
-            $requester,
-            $this->subject->reloadRequester(),
         );
     }
 

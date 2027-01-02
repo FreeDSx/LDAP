@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
-use FreeDSx\Ldap\Exception\ForkFailedException;
+use FreeDSx\Ldap\Exception\ProcessNotStartedException;
 use FreeDSx\Ldap\Server\Logging\EventContext;
 use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ProcessLostReason;
@@ -26,6 +26,7 @@ use FreeDSx\Socket\SocketServerInterface;
 use Throwable;
 
 use function array_keys;
+use function in_array;
 
 /**
  * Starts the processes of a pool, and replaces each one that ends.
@@ -166,7 +167,7 @@ class ProcessPool
                 $listener,
                 $slot->wasLost(),
             );
-        } catch (ForkFailedException $e) {
+        } catch (ProcessNotStartedException $e) {
             $slot->notStarted($this->now());
             $this->reportLost(
                 $slot,
@@ -232,7 +233,8 @@ class ProcessPool
             return;
         }
 
-        if ($exit->exitCode > ProcessStarterInterface::REPORTED_ERROR_EXIT_CODE) {
+        $expected = [null, 0, PoolProcesses::REPORTED_ERROR_EXIT_CODE];
+        if (!in_array($exit->exitCode, $expected, true)) {
             $this->reportLost(
                 $slot,
                 ProcessLostReason::Exited,

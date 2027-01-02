@@ -44,8 +44,13 @@ final class ScriptedChildProcess extends ChildProcess
     public function signal(int $signal): void
     {
         if ($signal === SIGKILL) {
-            $this->exit = new ChildExit(signal: SIGKILL);
+            $this->end(new ChildExit(signal: SIGKILL));
         }
+    }
+
+    public function end(ChildExit $exit): void
+    {
+        $this->exit = $exit;
     }
 
     public function awaitEnd(): void {}

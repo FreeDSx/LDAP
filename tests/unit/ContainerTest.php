@@ -174,6 +174,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Journal\InMemoryChangeJournal;
 use FreeDSx\Ldap\Container\CarriedServices;
 use FreeDSx\Ldap\Container\ContainerReloadFactory;
 use FreeDSx\Ldap\Container\OpenedSession;
+use FreeDSx\Ldap\Container\OpenedStorage;
 use FreeDSx\Ldap\Operation\ResultCode;
 use FreeDSx\Ldap\Server\Backend\ReadBackendInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\RetentionPolicy;
@@ -235,6 +236,7 @@ use FreeDSx\Ldap\Server\Initialization\ServerInitialization;
 use FreeDSx\Ldap\Server\ServerProtocolFactory;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ConnectionCeiling;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolFilesInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\PooledServerRunner as PooledFiberRunner;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\ServerRunner as FiberServerRunner;
 use FreeDSx\Ldap\Server\ServerRunner\PcntlServerRunner;
@@ -2191,6 +2193,21 @@ class ContainerTest extends TestCase
             PooledFiberRunner::class,
             $container->get(ServerRunnerInterface::class),
         );
+    }
+
+    public function test_using_the_storage_opens_none_of_the_files_several_workers_share(): void
+    {
+        $files = $this->createMock(PoolFilesInterface::class);
+        $files
+            ->expects(self::never())
+            ->method('counters');
+        $container = Container::forServer(
+            (new ServerOptions(TestServerOptions::database($this->sharedStorage())))
+                ->setRunnerConfig(RunnerConfig::forFiber(4)),
+            [PoolFilesInterface::class => $files],
+        );
+
+        $container->get(OpenedStorage::class);
     }
 
     public function test_the_fiber_runner_starts_and_warns_of_the_clients_it_can_wait_on(): void

@@ -18,6 +18,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ReloadNotAdoptedReason;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\ServerProtocolFactoryInterface;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadRounds;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ReloadStep;
 use FreeDSx\Ldap\Server\ServerRunner\RunnerConfiguration;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
 
@@ -42,7 +44,7 @@ class WorkerConfiguration
 
     public function __construct(
         private readonly RunnerConfiguration $configuration,
-        private readonly ReloadRoundsInterface $reloadRounds,
+        private readonly ReloadRounds $reloadRounds,
     ) {}
 
     public function options(): ServerListenerOptionsInterface
@@ -67,15 +69,21 @@ class WorkerConfiguration
      */
     public function adoptOnStart(array $context): void
     {
-        $this->seenRound = $this->reloadRounds->requested();
+        $this->seenRound = $this->reloadRounds->newest(ReloadStep::Requested);
         if ($this->seenRound === 0 || !$this->configuration->canReload()) {
             return;
         }
 
-        $this->reloadRounds->markBegun($this->seenRound);
+        $this->reloadRounds->record(
+            ReloadStep::Begun,
+            $this->seenRound,
+        );
         if ($this->configuration->reload($context)) {
             $this->adoptedRound = $this->seenRound;
-            $this->reloadRounds->markStartedWith($this->seenRound);
+            $this->reloadRounds->record(
+                ReloadStep::StartedWith,
+                $this->seenRound,
+            );
 
             return;
         }
@@ -98,18 +106,24 @@ class WorkerConfiguration
      */
     public function catchUp(array $context): bool
     {
-        $round = $this->reloadRounds->requested();
+        $round = $this->reloadRounds->newest(ReloadStep::Requested);
         if ($round <= $this->seenRound) {
             return false;
         }
 
         $this->seenRound = $round;
-        $this->reloadRounds->markBegun($round);
+        $this->reloadRounds->record(
+            ReloadStep::Begun,
+            $round,
+        );
         if (!$this->configuration->reload($context)) {
             return false;
         }
         $this->adoptedRound = $round;
-        $this->reloadRounds->markApplied($round);
+        $this->reloadRounds->record(
+            ReloadStep::Applied,
+            $round,
+        );
 
         return true;
     }
@@ -119,7 +133,7 @@ class WorkerConfiguration
      */
     public function isBehind(): bool
     {
-        $applied = $this->reloadRounds->applied();
+        $applied = $this->reloadRounds->newest(ReloadStep::Applied);
 
         return $this->adoptedRound < $applied && $this->seenRound >= $applied;
     }
@@ -129,7 +143,7 @@ class WorkerConfiguration
      */
     public function isCurrent(): bool
     {
-        return $this->adoptedRound >= $this->reloadRounds->applied()
-            && $this->adoptedRound >= $this->reloadRounds->startedWith();
+        return $this->adoptedRound >= $this->reloadRounds->newest(ReloadStep::Applied)
+            && $this->adoptedRound >= $this->reloadRounds->newest(ReloadStep::StartedWith);
     }
 }

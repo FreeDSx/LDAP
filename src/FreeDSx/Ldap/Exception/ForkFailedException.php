@@ -18,4 +18,4 @@ namespace FreeDSx\Ldap\Exception;
  *
  * @author Chad Sikorra <Chad.Sikorra@gmail.com>
  */
-class ForkFailedException extends RuntimeException {}
+class ForkFailedException extends ProcessNotStartedException {}
