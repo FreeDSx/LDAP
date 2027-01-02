@@ -17,7 +17,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessStarterInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\RunningProcessInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildForker;
-use FreeDSx\Socket\SocketServerInterface;
+use FreeDSx\Socket\SocketServer;
 
 /**
  * Forks the processes of a pool.
@@ -35,7 +35,7 @@ readonly class ForkedProcessStarter implements ProcessStarterInterface
 
     public function start(
         int $id,
-        SocketServerInterface $listener,
+        SocketServer $listener,
         bool $replacesLost,
     ): RunningProcessInterface {
         $child = $this->forker->start(

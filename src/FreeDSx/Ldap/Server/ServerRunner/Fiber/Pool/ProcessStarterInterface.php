@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool;
 
 use FreeDSx\Ldap\Exception\ProcessNotStartedException;
-use FreeDSx\Socket\SocketServerInterface;
+use FreeDSx\Socket\SocketServer;
 
 /**
  * Starts the processes of a pool.
@@ -27,13 +27,13 @@ interface ProcessStarterInterface
 {
     /**
      * @param int $id The place in the pool that the process takes.
-     * @param SocketServerInterface $listener Shared with the other processes of the pool.
+     * @param SocketServer $listener Shared with the other processes of the pool.
      * @param bool $replacesLost Whether the process it replaces ended unexpectedly.
      * @throws ProcessNotStartedException
      */
     public function start(
         int $id,
-        SocketServerInterface $listener,
+        SocketServer $listener,
         bool $replacesLost,
     ): RunningProcessInterface;
 }
