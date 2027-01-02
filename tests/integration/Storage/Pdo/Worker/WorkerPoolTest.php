@@ -32,6 +32,7 @@ use Tests\Support\FreeDSx\Ldap\Clock\FrozenClock;
 use Tests\Support\FreeDSx\Ldap\Middleware\CallLog;
 use Tests\Support\FreeDSx\Ldap\Pdo\QueryWorkerProcesses;
 use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 
 use function count;
 use function feof;
@@ -44,18 +45,12 @@ use function putenv;
 use function rmdir;
 use function scandir;
 use function stream_set_timeout;
-use function stream_socket_pair;
 use function sys_get_temp_dir;
 use function touch;
 use function uniqid;
 use function unlink;
 
 use const PATH_SEPARATOR;
-use const PHP_OS_FAMILY;
-use const STREAM_IPPROTO_IP;
-use const STREAM_PF_INET;
-use const STREAM_PF_UNIX;
-use const STREAM_SOCK_STREAM;
 
 final class WorkerPoolTest extends TestCase
 {
@@ -348,13 +343,7 @@ final class WorkerPoolTest extends TestCase
 
     public function test_a_client_sees_its_connection_end_when_a_worker_started_after_it_connected(): void
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
-        [$client, $accepted] = $pair;
+        [$client, $accepted] = SocketPair::open();
         stream_set_timeout(
             $client,
             5,

@@ -23,6 +23,7 @@ use Tests\Support\FreeDSx\Ldap\RequiresOperatingSystemTrait;
 use Tests\Support\FreeDSx\Ldap\Server\Command\AuthOptionGroup;
 use Tests\Support\FreeDSx\Ldap\Server\Command\ServerLauncher;
 use Tests\Support\FreeDSx\Ldap\Server\Command\TlsMode;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 use Tests\Support\FreeDSx\Ldap\TestCertificate;
 use Tests\Support\FreeDSx\Ldap\TestWorker;
 
@@ -125,7 +126,7 @@ class ServerTestCase extends LdapTestCase
      */
     protected static function isRunnerAvailable(): bool
     {
-        return PHP_OS_FAMILY !== 'Windows'
+        return !OperatingSystem::isWindows()
             || extension_loaded('sockets');
     }
 
@@ -338,7 +339,7 @@ class ServerTestCase extends LdapTestCase
      */
     protected function requestServerReload(): void
     {
-        PHP_OS_FAMILY === 'Windows'
+        OperatingSystem::isWindows()
             ? $this->sendServerConsoleEvent(PHP_WINDOWS_EVENT_CTRL_BREAK)
             : $this->sendServerSignal(SIGHUP);
     }
@@ -348,7 +349,7 @@ class ServerTestCase extends LdapTestCase
      */
     protected function requestServerShutdown(): void
     {
-        PHP_OS_FAMILY === 'Windows'
+        OperatingSystem::isWindows()
             ? $this->sendServerConsoleEvent(PHP_WINDOWS_EVENT_CTRL_C)
             : $this->sendServerSignal(SIGTERM);
     }
@@ -598,7 +599,7 @@ class ServerTestCase extends LdapTestCase
     private static function descendantPids(int $pid): array
     {
         // Stopping a process there takes its descendants with it.
-        if (PHP_OS_FAMILY === 'Windows') {
+        if (OperatingSystem::isWindows()) {
             return [];
         }
 

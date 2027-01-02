@@ -17,11 +17,15 @@ use Tests\Support\FreeDSx\Ldap\Logging\StdoutLogger;
 use Tests\Support\FreeDSx\Ldap\Server\System\Resources\AddressSpace;
 
 /**
- * The runner, its workers, the memory it runs under and whether the server logs to stdout.
+ * The runner, its workers, the memory it runs under and what the server writes to stdout.
  */
 final class RunnerOptionGroup implements ListenerOptionGroupInterface
 {
     use ConsoleOptionsTrait;
+
+    private const READY_SETUP = __DIR__ . '/../../../resources/setup/ready-server.php';
+
+    private const LOGGING_SETUP = __DIR__ . '/../../../resources/setup/logging-server.php';
 
     public function define(Command $command): void
     {
@@ -104,7 +108,11 @@ final class RunnerOptionGroup implements ListenerOptionGroupInterface
             $runnerConfig->setFiberStackSize(...),
         );
         $options->setRunnerConfig($runnerConfig);
-        $options->setLogger($input->getOption('log') === true ? new StdoutLogger() : null);
+        $isLogging = $input->getOption('log') === true;
+
+        $options instanceof ServerOptions
+            ? $options->setSetupFile($isLogging ? self::LOGGING_SETUP : self::READY_SETUP)
+            : $options->setLogger($isLogging ? new StdoutLogger() : null);
     }
 
     private function limitMemory(InputInterface $input): void

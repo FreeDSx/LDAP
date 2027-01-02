@@ -167,7 +167,7 @@ final class LdapPasswordPolicyCommand extends Command
             }
         }
 
-        $options = (new ServerOptions(
+        $options = new ServerOptions(
             new DatabaseConfig(
                 $this->sqliteConfig(
                     $input,
@@ -181,8 +181,7 @@ final class LdapPasswordPolicyCommand extends Command
                     [self::ADMIN_DN],
                     rules: self::standingRules(),
                 )),
-        ))
-            ->setOnServerReady(fn() => fwrite(STDOUT, 'server starting...' . PHP_EOL));
+        );
         (new RunnerOptionGroup())->apply(
             $input,
             $options,

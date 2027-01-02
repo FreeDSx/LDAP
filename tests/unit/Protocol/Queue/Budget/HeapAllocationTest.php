@@ -16,6 +16,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Protocol\Queue\Budget;
 use FreeDSx\Ldap\Protocol\Queue\Budget\HeapAllocation;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 final class HeapAllocationTest extends TestCase
 {
@@ -56,7 +57,7 @@ final class HeapAllocationTest extends TestCase
     public function test_a_huge_string_rounds_to_what_the_system_allocates_and_keeps_a_record_of_it(): void
     {
         self::assertSame(
-            PHP_OS_FAMILY === 'Windows'
+            OperatingSystem::isWindows()
                 ? 4_194_328
                 : 2_162_712,
             HeapAllocation::ofString(2_097_128),

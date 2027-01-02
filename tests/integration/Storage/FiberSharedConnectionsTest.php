@@ -63,15 +63,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Pdo\ThrowawaySqliteDatabase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\TestServerOptions;
+use Tests\Support\FreeDSx\Ldap\Server\System\SocketPair;
 
 use function microtime;
-use function stream_socket_pair;
-
-use const PHP_OS_FAMILY;
-use const STREAM_IPPROTO_IP;
-use const STREAM_PF_INET;
-use const STREAM_PF_UNIX;
-use const STREAM_SOCK_STREAM;
 
 final class FiberSharedConnectionsTest extends TestCase
 {
@@ -290,16 +284,11 @@ final class FiberSharedConnectionsTest extends TestCase
 
     private function connect(): ClientQueue
     {
-        $pair = stream_socket_pair(
-            PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX,
-            STREAM_SOCK_STREAM,
-            STREAM_IPPROTO_IP,
-        );
-        self::assertIsArray($pair);
+        [$accepted, $client] = SocketPair::open();
 
         $io = new EventLoopIo(new EventLoopWaiter($this->container->get(EventLoop::class)));
         $handler = $this->container->get(ServerProtocolFactoryInterface::class)->make(new Socket(
-            $pair[0],
+            $accepted,
             (new SocketOptions())->setIo($io),
         ));
         $this->container->get(EventLoopTaskSpawner::class)->spawn(static function () use ($handler): void {
@@ -309,7 +298,7 @@ final class FiberSharedConnectionsTest extends TestCase
         $pool
             ->method('connect')
             ->willReturn(new Socket(
-                $pair[1],
+                $client,
                 (new SocketOptions())->setIo($io),
             ));
 

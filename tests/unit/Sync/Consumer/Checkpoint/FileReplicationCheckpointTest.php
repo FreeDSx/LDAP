@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\System\Files\AtomicFile;
 use FreeDSx\Ldap\Server\System\Files\FileException;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\FileReplicationCheckpoint;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\FreeDSx\Ldap\Server\System\OperatingSystem;
 
 final class FileReplicationCheckpointTest extends TestCase
 {
@@ -198,7 +199,7 @@ final class FileReplicationCheckpointTest extends TestCase
 
     private function skipWhenPermissionsDoNotApply(): void
     {
-        if (PHP_OS_FAMILY === 'Windows' || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
+        if (OperatingSystem::isWindows() || (function_exists('posix_geteuid') && posix_geteuid() === 0)) {
             self::markTestSkipped('File permissions do not keep this user out.');
         }
     }
