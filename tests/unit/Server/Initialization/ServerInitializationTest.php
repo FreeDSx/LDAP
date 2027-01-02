@@ -36,6 +36,8 @@ final class ServerInitializationTest extends TestCase
 {
     private RequirementInterface&MockObject $requirement;
 
+    private RequirementInterface&MockObject $startupRequirement;
+
     private AdvisoryInterface&MockObject $advisory;
 
     private AdvisoryInterface&MockObject $servedAdvisory;
@@ -53,6 +55,7 @@ final class ServerInitializationTest extends TestCase
     protected function setUp(): void
     {
         $this->requirement = $this->createMock(RequirementInterface::class);
+        $this->startupRequirement = $this->createMock(RequirementInterface::class);
         $this->advisory = $this->createMock(AdvisoryInterface::class);
         $this->servedAdvisory = $this->createMock(AdvisoryInterface::class);
         $this->directory = $this->createMock(DirectoryPreparationInterface::class);
@@ -60,12 +63,13 @@ final class ServerInitializationTest extends TestCase
         $this->memory = $this->createMock(ServerMemory::class);
         $this->logger = new RecordingLogger();
 
+        $checks = new ConfigurationChecks(
+            [$this->requirement],
+            [$this->advisory],
+            [$this->servedAdvisory],
+        );
         $this->subject = new ServerInitialization(
-            new ConfigurationChecks(
-                [$this->requirement],
-                [$this->advisory],
-                [$this->servedAdvisory],
-            ),
+            $checks->merge(new ConfigurationChecks(startupRequirements: [$this->startupRequirement])),
             $this->directory,
             new EventLogger(
                 $this->logger,
@@ -201,6 +205,16 @@ final class ServerInitializationTest extends TestCase
             ->expects(self::never())
             ->method('warnings');
 
+        $this->subject->reload();
+    }
+
+    public function test_a_startup_requirement_is_checked_at_the_start_and_not_on_a_reload(): void
+    {
+        $this->startupRequirement
+            ->expects(self::once())
+            ->method('assertMet');
+
+        $this->subject->start();
         $this->subject->reload();
     }
 

@@ -48,7 +48,8 @@ readonly class ServerInitialization
     public function start(): void
     {
         try {
-            $this->assertRequirementsMet();
+            self::assertMet($this->checks->requirements());
+            self::assertMet($this->checks->startupRequirements());
             $this->memory->omitTraceArguments();
             $this->memory->limitProcess();
             $this->memory->limitFiberStacks();
@@ -95,17 +96,18 @@ readonly class ServerInitialization
      */
     public function reload(): void
     {
-        $this->assertRequirementsMet();
+        self::assertMet($this->checks->requirements());
         $this->directory->prepareToReload();
         $this->memoryHeadroom->assertMet();
     }
 
     /**
+     * @param list<RequirementInterface> $requirements
      * @throws RuntimeException
      */
-    private function assertRequirementsMet(): void
+    private static function assertMet(array $requirements): void
     {
-        foreach ($this->checks->requirements() as $requirement) {
+        foreach ($requirements as $requirement) {
             $requirement->assertMet();
         }
     }

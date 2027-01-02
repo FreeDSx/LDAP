@@ -26,11 +26,13 @@ readonly class ConfigurationChecks
      * @param list<RequirementInterface> $requirements Checked at startup and on each reload.
      * @param list<AdvisoryInterface> $startupAdvisories Judged once, as the server starts.
      * @param list<AdvisoryInterface> $servedAdvisories Judged against each configuration the server adopts.
+     * @param list<RequirementInterface> $startupRequirements Checked once, as the server starts.
      */
     public function __construct(
         private array $requirements = [],
         private array $startupAdvisories = [],
         private array $servedAdvisories = [],
+        private array $startupRequirements = [],
     ) {}
 
     /**
@@ -39,6 +41,14 @@ readonly class ConfigurationChecks
     public function requirements(): array
     {
         return $this->requirements;
+    }
+
+    /**
+     * @return list<RequirementInterface>
+     */
+    public function startupRequirements(): array
+    {
+        return $this->startupRequirements;
     }
 
     /**
@@ -66,6 +76,7 @@ readonly class ConfigurationChecks
             [...$this->requirements, ...$other->requirements],
             [...$this->startupAdvisories, ...$other->startupAdvisories],
             [...$this->servedAdvisories, ...$other->servedAdvisories],
+            [...$this->startupRequirements, ...$other->startupRequirements],
         );
     }
 }

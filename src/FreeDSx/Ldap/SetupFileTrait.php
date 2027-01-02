@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Server\Configuration\Setup\PackedOptions;
 use FreeDSx\Ldap\Server\Configuration\Setup\SetupFile;
+use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 
 /**
  * The setup file shared by ServerOptions and ProxyOptions.
@@ -24,6 +26,8 @@ trait SetupFileTrait
     private ?SetupFile $setupFile = null;
 
     private bool $isSetUp = false;
+
+    private ?PackedOptions $packedOptions = null;
 
     /**
      * @api
@@ -55,11 +59,32 @@ trait SetupFileTrait
      */
     public function runSetupFile(): void
     {
-        if ($this->isSetUp) {
+        if ($this->isSetUp && $this->setupFile !== null) {
             return;
         }
 
+        $this->packedOptions = null;
+        // Only Windows starts workers that need the options as text.
+        $packed = (new PhpRuntime())->isWindows()
+            ? new PackedOptions($this)
+            : null;
         $this->setupFile?->run($this);
         $this->isSetUp = true;
+        $packed?->settle($this);
+        $this->packedOptions = $packed;
+    }
+
+    /**
+     * @internal
+     */
+    public function getPackedOptions(): PackedOptions
+    {
+        if ($this->packedOptions === null) {
+            $packed = new PackedOptions($this);
+            $packed->settle($this);
+            $this->packedOptions = $packed;
+        }
+
+        return $this->packedOptions;
     }
 }

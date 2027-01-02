@@ -153,7 +153,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
      */
     public function getIdentityResolver(): BindNameResolverInterface
     {
-        return $this->identityResolver ??= new AttributeSearchBindNameResolver();
+        return $this->identityResolver ?? new AttributeSearchBindNameResolver();
     }
 
     public function setIdentityResolver(BindNameResolverInterface $identityResolver): self
@@ -229,7 +229,7 @@ final class ServerOptions implements ServerListenerOptionsInterface
         }
 
         return $this->getReplicationConfig()->isProvider()
-            ? $this->changeJournalConfig = new ChangeJournalConfig()
+            ? new ChangeJournalConfig()
             : null;
     }
 

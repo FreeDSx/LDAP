@@ -31,7 +31,6 @@ use function fstat;
 use function ftruncate;
 use function fwrite;
 use function getmypid;
-use function is_resource;
 use function sprintf;
 use function stat;
 use function strlen;
@@ -73,12 +72,23 @@ final class AppendOnlyFile
     ) {}
 
     /**
-     * A clone opens a handle of its own rather than sharing one the original may close.
+     * A clone starts over with a handle of its own rather than sharing one the original may close.
      */
     public function __clone()
     {
         $this->handle = null;
         $this->handleOwner = null;
+        $this->hasGivenUp = false;
+    }
+
+    /**
+     * Leaves out the handle of this process.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function __serialize(): array
+    {
+        return (array) clone $this;
     }
 
     public static function fromPath(
@@ -263,8 +273,7 @@ final class AppendOnlyFile
      */
     private function isHandleCurrent(): bool
     {
-        // Serializing leaves a number in place of the handle.
-        return is_resource($this->handle)
+        return $this->handle !== null
             && $this->handleOwner === getmypid()
             && $this->holdsCurrentFile($this->handle);
     }
@@ -293,7 +302,7 @@ final class AppendOnlyFile
 
     private function closeHandle(): void
     {
-        if (is_resource($this->handle)) {
+        if ($this->handle !== null) {
             fclose($this->handle);
         }
         $this->handle = null;

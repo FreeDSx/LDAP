@@ -132,7 +132,7 @@ final class ConsumerConfig
      */
     public function getReconnectBackoff(): ReconnectBackoff
     {
-        return $this->reconnectBackoff ??= new ReconnectBackoff();
+        return $this->reconnectBackoff ?? new ReconnectBackoff();
     }
 
     public function setReconnectBackoff(ReconnectBackoff $reconnectBackoff): self
