@@ -49,16 +49,24 @@ readonly class ScriptStarter
 
     /**
      * @param array<string, string> $settings The PHP settings of the script (its memory limit is that of this process).
+     * @param list<string> $arguments
+     * @param bool $isSilent Whether its output is dropped rather than added to that of this process.
      * @throws ScriptNotStartedException when the system refuses another process.
      */
     public function start(
         string $script,
         array $settings = [],
+        array $arguments = [],
+        bool $isSilent = true,
     ): ScriptProcess {
-        [$process, $connection] = $this->open($this->command(
+        $command = $this->command(
             $script,
             $settings,
-        ));
+        );
+        [$process, $connection] = $this->open(
+            [...$command, ...$arguments],
+            $isSilent,
+        );
 
         return new ScriptProcess(
             $process,
@@ -79,8 +87,10 @@ readonly class ScriptStarter
      * @return array{resource, resource} The process and the connection to it.
      * @throws ScriptNotStartedException
      */
-    private function open(array $command): array
-    {
+    private function open(
+        array $command,
+        bool $isSilent,
+    ): array {
         $error = 'unknown error';
         // An error handler of the application could otherwise hide the reason of a failure.
         set_error_handler(static function (
@@ -95,10 +105,9 @@ readonly class ScriptStarter
         try {
             $process = proc_open(
                 $command,
-                [
-                    ['socket'],
-                    ['null'],
-                ],
+                $isSilent
+                    ? [['socket'], ['null']]
+                    : [['socket']],
                 $pipes,
                 options: ['bypass_shell' => true],
             );

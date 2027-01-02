@@ -21,7 +21,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Signals\PoolSignalsInterface;
 use FreeDSx\Ldap\Server\ServerRunner\ServerRunnerInterface;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\Server\System\Clock\Sleeper\SleeperInterface;
-use FreeDSx\Socket\SocketServerInterface;
+use FreeDSx\Socket\SocketServer;
 
 use function ceil;
 
@@ -89,7 +89,7 @@ class PooledServerRunner implements ServerRunnerInterface
         }
     }
 
-    private function keepRunning(SocketServerInterface $listener): void
+    private function keepRunning(SocketServer $listener): void
     {
         while (true) {
             $this->processes->reap();
@@ -123,7 +123,7 @@ class PooledServerRunner implements ServerRunnerInterface
         $this->appliedRound = $applied;
     }
 
-    private function stop(SocketServerInterface $listener): void
+    private function stop(SocketServer $listener): void
     {
         $this->processes->stop();
         // Shutting the listener down fails an accept that still waits on it.

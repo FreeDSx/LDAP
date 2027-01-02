@@ -40,6 +40,7 @@ use FreeDSx\Ldap\Server\Config\Replication\UpstreamProtection;
 use FreeDSx\Ldap\Server\Config\Storage\PdoConfig;
 use FreeDSx\Ldap\Server\Configuration\Directory\Node\OwnNode;
 use FreeDSx\Ldap\Server\Configuration\Directory\Settings\ServedSettings;
+use FreeDSx\Ldap\Server\Configuration\Setup\PackedOptions;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextBindAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CleartextPasswordStorageAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\CredentialHashFloorAdvisory;
@@ -90,6 +91,8 @@ final class DirectoryServerContainerProvider implements ContainerProviderInterfa
                 $c->get(ServerOptions::class)->getDatabaseConfig()->getStorageConfig(),
                 $c->get(WorkerLimits::class),
             ),
+            PackedOptions::class => static fn(Container $c): PackedOptions
+                => $c->get(ServerOptions::class)->getPackedOptions(),
             // The listener adds its own checks to these.
             ConfigurationChecks::class => $this->makeConfigurationChecks(...),
             ResettableInterface::class => $this->makeResettable(...),

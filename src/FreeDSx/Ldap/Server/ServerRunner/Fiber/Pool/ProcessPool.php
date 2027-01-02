@@ -22,7 +22,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessCounters;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Shared\ProcessMetrics;
 use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
-use FreeDSx\Socket\SocketServerInterface;
+use FreeDSx\Socket\SocketServer;
 use Throwable;
 
 use function array_keys;
@@ -53,7 +53,7 @@ class ProcessPool
     /**
      * Starts what is missing, except for a process that ended too soon and has a delay to wait out.
      */
-    public function startDue(SocketServerInterface $listener): void
+    public function startDue(SocketServer $listener): void
     {
         foreach ($this->slots as $slot) {
             if ($slot->isDue($this->now())) {
@@ -159,7 +159,7 @@ class ProcessPool
 
     private function start(
         ProcessSlot $slot,
-        SocketServerInterface $listener,
+        SocketServer $listener,
     ): void {
         try {
             $process = $this->starter->start(

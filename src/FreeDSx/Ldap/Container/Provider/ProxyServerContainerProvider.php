@@ -27,6 +27,7 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Settings\NoDirectorySettings;
 use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoFollowedConfiguration;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
+use FreeDSx\Ldap\Server\Configuration\Setup\PackedOptions;
 use FreeDSx\Ldap\Server\Initialization\ConfigurationChecks;
 use FreeDSx\Ldap\Server\Initialization\DirectoryPreparationInterface;
 use FreeDSx\Ldap\Server\Initialization\NoDirectoryPreparation;
@@ -56,6 +57,8 @@ final class ProxyServerContainerProvider implements ContainerProviderInterface
                 descriptorsPerClient: 2,
                 socketsPerClient: 2,
             ),
+            PackedOptions::class => static fn(Container $c): PackedOptions
+                => $c->get(ProxyOptions::class)->getPackedOptions(),
             // The listener adds its own checks to these.
             ConfigurationChecks::class => $this->makeConfigurationChecks(...),
             ResettableInterface::class => static fn(): ResettableInterface => new NonResettable(),

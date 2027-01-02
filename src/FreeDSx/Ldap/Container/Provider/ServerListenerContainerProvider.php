@@ -36,6 +36,7 @@ use FreeDSx\Ldap\Server\Configuration\FollowedConfigurationInterface;
 use FreeDSx\Ldap\Server\Configuration\NoReloadRequester;
 use FreeDSx\Ldap\Server\Configuration\ReloadCoordinator;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
+use FreeDSx\Ldap\Server\Configuration\Setup\PackedOptions;
 use FreeDSx\Ldap\Server\Configuration\ThrottledReloadRequester;
 use FreeDSx\Ldap\Server\Initialization\Advisory\HeldRequestSizeAdvisory;
 use FreeDSx\Ldap\Server\Initialization\Advisory\MemoryLimitAdvisory;
@@ -101,6 +102,8 @@ use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolFilesInterface;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\PoolProcesses;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessPool;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\ProcessSlot;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedPoolFiles;
+use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\Started\StartedProcessStarter;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\TaskProcess;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\WorkerProcess;
 use FreeDSx\Ldap\Server\ServerRunner\Fiber\Pool\WorkerServerConfiguration;
@@ -145,6 +148,7 @@ use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerConfiguration;
 use FreeDSx\Ldap\Server\ServerRunner\Worker\WorkerLimit;
 use FreeDSx\Ldap\Server\SocketServerFactory;
 use FreeDSx\Ldap\ServerListenerOptionsInterface;
+use FreeDSx\Socket\Io\BlockingIo;
 
 use function array_fill;
 use function max;
@@ -222,7 +226,11 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 $c->get(ProcessTraits::class)->supportsMultipleWorkers,
                 $c->get(WorkerLimits::class),
             ),
-            PoolFilesInterface::class => static fn(Container $c): PoolFilesInterface => new ForkedPoolFiles(
+            PoolFilesInterface::class => static fn(Container $c): PoolFilesInterface
+                => $c->get(PhpRuntime::class)->isWindows()
+                    ? $c->get(StartedPoolFiles::class)
+                    : new ForkedPoolFiles(self::processesOfPool($c)),
+            StartedPoolFiles::class => static fn(Container $c): StartedPoolFiles => StartedPoolFiles::create(
                 self::processesOfPool($c),
             ),
             ProcessCounters::class => static fn(Container $c): ProcessCounters => new ProcessCounters(
@@ -504,13 +512,18 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
 
         return new PooledFiberRunner(
             socketServerFactory: $container->get(SocketServerFactory::class),
-            signals: new PcntlServerSignals(),
+            signals: $container->get(PhpRuntime::class)->isWindows()
+                ? new WindowsServerSignals()
+                : new PcntlServerSignals(),
             processes: new ProcessPool(
                 $this->makeFiberPoolSlots($hasTasks ? $workers + 1 : $workers),
-                $this->makeForkedProcessStarter(
-                    $container,
-                    $configuration,
-                ),
+                $container->get(PhpRuntime::class)->isWindows()
+                    // The configuration was built only as a check here since each process builds its own.
+                    ? $this->makeStartedProcessStarter($container)
+                    : $this->makeForkedProcessStarter(
+                        $container,
+                        $configuration,
+                    ),
                 $container->get(ProcessCounters::class),
                 $this->processMetrics($container),
                 $container->get(ClockInterface::class),
@@ -556,6 +569,25 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
                 ),
             ),
             $forker,
+        );
+    }
+
+    private function makeStartedProcessStarter(Container $container): StartedProcessStarter
+    {
+        $php = $container->get(PhpRuntime::class);
+
+        return new StartedProcessStarter(
+            // The pool itself runs no event loop.
+            new ScriptStarter(
+                new BlockingIo(),
+                $php,
+                $container->get(PhpIni::class),
+            ),
+            $container->get(StartedPoolFiles::class),
+            $container->get(WorkerLimit::class)->workers(),
+            $container->get(PackedOptions::class)->toText(),
+            $php->autoloadFiles(),
+            $container->get(ClockInterface::class),
         );
     }
 

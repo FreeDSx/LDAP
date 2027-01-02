@@ -58,12 +58,22 @@ class ScriptProcess
         );
     }
 
+    public function id(): int
+    {
+        return proc_get_status($this->process)['pid'];
+    }
+
     /**
      * Whether the process still runs (the system keeps a trace of one that ended until this is asked).
      */
     public function isRunning(): bool
     {
         return !$this->isClosed && proc_get_status($this->process)['running'];
+    }
+
+    public function exitCode(): int
+    {
+        return proc_get_status($this->process)['exitcode'];
     }
 
     /**

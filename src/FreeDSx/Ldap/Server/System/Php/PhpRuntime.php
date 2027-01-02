@@ -13,10 +13,16 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\System\Php;
 
+use Composer\Autoload\ClassLoader;
+
+use function array_keys;
+use function array_unshift;
 use function basename;
+use function class_exists;
 use function defined;
 use function extension_loaded;
 use function function_exists;
+use function is_file;
 use function is_string;
 
 use const PHP_BINARY;
@@ -72,6 +78,32 @@ class PhpRuntime
     public function binary(): string
     {
         return PHP_BINARY;
+    }
+
+    /**
+     * The autoload files of Composer in use, in the order to load them in.
+     *
+     * @return list<string>
+     */
+    public function autoloadFiles(): array
+    {
+        if (!class_exists(ClassLoader::class, autoload: false)) {
+            return [];
+        }
+
+        $files = [];
+        foreach (array_keys(ClassLoader::getRegisteredLoaders()) as $directory) {
+            $file = $directory . '/autoload.php';
+            if (is_file($file)) {
+                // The newest comes first here since it is asked first for a class.
+                array_unshift(
+                    $files,
+                    $file,
+                );
+            }
+        }
+
+        return $files;
     }
 
     /**

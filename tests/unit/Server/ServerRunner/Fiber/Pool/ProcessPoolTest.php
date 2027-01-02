@@ -36,7 +36,7 @@ use FreeDSx\Ldap\Server\System\Files\SharedTexts;
 use FreeDSx\Ldap\Server\System\Process\Child\ChildExit;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartPolicy;
 use FreeDSx\Ldap\Server\System\Process\Restart\RestartTracker;
-use FreeDSx\Socket\SocketServerInterface;
+use FreeDSx\Socket\SocketServer;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -65,7 +65,7 @@ final class ProcessPoolTest extends TestCase
 
     private RecordingLogger $eventLog;
 
-    private SocketServerInterface $listener;
+    private SocketServer $listener;
 
     protected function setUp(): void
     {
@@ -79,7 +79,7 @@ final class ProcessPoolTest extends TestCase
         $this->storeOfReader = new SharedFileMetricsStore(new SharedTexts($files));
         $this->clock = FrozenClock::fromString('2026-01-01T00:00:00Z');
         $this->eventLog = new RecordingLogger();
-        $this->listener = $this->createStub(SocketServerInterface::class);
+        $this->listener = $this->createStub(SocketServer::class);
     }
 
     public function test_a_killed_process_is_reported_no_longer_counted_and_replaced(): void
