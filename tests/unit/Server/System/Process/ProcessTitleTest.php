@@ -46,7 +46,7 @@ final class ProcessTitleTest extends TestCase
     {
         $this->requirePosix();
         $php = $this->createStub(PhpRuntime::class);
-        $php->method('hasFunction')
+        $php->method('supportsProcessTitles')
             ->willReturn(false);
 
         (new ProcessTitle($php))->nameMain();

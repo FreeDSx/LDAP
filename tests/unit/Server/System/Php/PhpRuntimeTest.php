@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
 use PHPUnit\Framework\TestCase;
 
 use function class_exists;
+use function extension_loaded;
 
 final class PhpRuntimeTest extends TestCase
 {
@@ -27,24 +28,35 @@ final class PhpRuntimeTest extends TestCase
         $this->subject = new PhpRuntime();
     }
 
-    public function test_it_tells_which_extensions_are_loaded(): void
+    public function test_forks_and_signals_need_the_extensions_for_process_control(): void
     {
         self::assertSame(
-            [true, false],
             [
-                $this->subject->hasExtension('standard'),
-                $this->subject->hasExtension('no_such_extension'),
+                extension_loaded('pcntl') && extension_loaded('posix'),
+                extension_loaded('pcntl'),
+            ],
+            [
+                $this->subject->supportsForking(),
+                $this->subject->supportsSignals(),
             ],
         );
     }
 
-    public function test_it_tells_which_functions_exist(): void
+    public function test_a_process_has_a_name_of_its_own_everywhere_but_on_windows(): void
     {
         self::assertSame(
-            [true, false],
+            DIRECTORY_SEPARATOR !== '\\',
+            $this->subject->supportsProcessTitles(),
+        );
+    }
+
+    public function test_nothing_is_missing_when_the_configuration_disables_no_function(): void
+    {
+        self::assertSame(
+            [[], true],
             [
-                $this->subject->hasFunction('strlen'),
-                $this->subject->hasFunction('no_such_function'),
+                $this->subject->missingProcessFunctions(),
+                $this->subject->supportsIniChanges(),
             ],
         );
     }

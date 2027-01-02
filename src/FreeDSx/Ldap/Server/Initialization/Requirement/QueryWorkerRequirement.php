@@ -26,21 +26,11 @@ use FreeDSx\Ldap\Server\System\Php\PhpRuntime;
  */
 readonly class QueryWorkerRequirement implements RequirementInterface
 {
-    private const FUNCTIONS = [
-        'proc_open',
-        'proc_close',
-        'proc_get_status',
-        'proc_terminate',
-    ];
-
     public function __construct(private PhpRuntime $php) {}
 
     public function assertMet(): void
     {
-        $missing = array_filter(
-            self::FUNCTIONS,
-            fn(string $function): bool => !$this->php->hasFunction($function),
-        );
+        $missing = $this->php->missingProcessFunctions();
 
         if ($missing === []) {
             return;

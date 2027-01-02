@@ -76,10 +76,7 @@ final class IgnoredSignalsTest extends TestCase
     {
         $php = $this->createStub(PhpRuntime::class);
         $php
-            ->method('hasExtension')
-            ->willReturn(true);
-        $php
-            ->method('hasFunction')
+            ->method('supportsSignals')
             ->willReturn(false);
 
         (new IgnoredSignals($php))->install();

@@ -50,8 +50,8 @@ readonly class WorkersRequirement implements RequirementInterface
             $workers,
             match ($reason) {
                 SingleWorkerReason::StorageNotShareable => 'in-memory storage cannot be shared between processes',
-                SingleWorkerReason::ProcessesUnavailable => 'PHP needs the pcntl and posix extensions to start them, or '
-                    . 'proc_open and the autoloader of Composer on Windows',
+                SingleWorkerReason::ProcessesUnavailable => 'PHP needs the functions of the pcntl and posix extensions '
+                    . 'to start them, or the proc_* functions and the autoloader of Composer on Windows',
                 SingleWorkerReason::ObjectsNotShareable => 'on Windows, a setup file must set the objects of these '
                     . 'settings: ' . implode(
                         ', ',

@@ -44,8 +44,7 @@ readonly class IgnoredSignals
 
             return;
         }
-        // Some systems disable this function while the extension is there.
-        if (!$this->php->hasFunction('pcntl_signal')) {
+        if (!$this->php->supportsSignals()) {
             return;
         }
 

@@ -689,7 +689,7 @@ final class ServerListenerContainerProvider implements ContainerProviderInterfac
     {
         return match (true) {
             $runtime->receivesConsoleEvents() => new WindowsServerSignals(),
-            $runtime->hasExtension('pcntl') => new PcntlServerSignals(),
+            $runtime->supportsSignals() => new PcntlServerSignals(),
             default => new NoServerSignals(),
         };
     }
