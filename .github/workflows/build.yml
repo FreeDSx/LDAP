@@ -43,19 +43,26 @@ jobs:
           # Without PCNTL the plain suites already run on fibers.
           - operating-system: windows-latest
             php-versions: '8.3'
+            suite: integration-server
+          - operating-system: windows-latest
+            php-versions: '8.3'
             database: 'mysql:8.4'
-            suite: integration
+            suite: integration-directory
             exclude-groups: --exclude-group runner-twin-fiber-mysql
           - operating-system: windows-latest
             php-versions: '8.4'
             suite: integration
+            exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.5'
             suite: integration
             exclude-groups: --exclude-group runner-twin-fiber
           - operating-system: windows-latest
             php-versions: '8.6'
-            suite: integration
+            suite: integration-server
+          - operating-system: windows-latest
+            php-versions: '8.6'
+            suite: integration-directory
     name: PHP ${{ matrix.php-versions }} Test on ${{ matrix.operating-system }}${{ matrix.label }} (${{ matrix.suite }})
     steps:
       # The matrix's MySQL or MariaDB for the MySQL-gated tests. They self-skip on the legs without one.
@@ -145,8 +152,9 @@ jobs:
           path: ${{ steps.composer-cache.outputs.dir }}
           key: ${{ runner.os }}-composer-${{ hashFiles('composer.lock') }}
 
+      # One suite of each PHP version runs them: server on Windows, directory on Linux.
       - name: Run Unit Tests
-        if: matrix.suite != 'integration-server'
+        if: matrix.suite != (runner.os == 'Windows' && 'integration-directory' || 'integration-server')
         run: composer run-script test-unit
 
       # Runs after the unit tests: some compare strings by identity, and cached code breaks that.

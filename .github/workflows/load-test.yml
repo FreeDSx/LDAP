@@ -1,107 +1,78 @@
 name: Load Test
 on:
-  pull_request:
-    paths:
-      - 'src/**'
-      - 'resources/**'
-      - 'tests/performance/**'
-      - 'tests/support/**'
-      - 'tests/resources/seed/**'
-      - 'tests/bin/ldap-*.php'
-      - 'composer.json'
-      - 'composer.lock'
-      - '.github/workflows/load-test.yml'
-  push:
-    branches: [main, '1.0']
+  # Runs only while this is the default branch.
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to test
+        type: string
+        required: true
   workflow_dispatch:
-
-concurrency:
-  group: load-test-${{ github.ref }}
-  cancel-in-progress: true
+    inputs:
+      duration:
+        description: Seconds to measure
+        type: number
+        default: 60
+      clients:
+        description: Concurrent clients
+        type: number
+        default: 16
+      entries:
+        description: Entries to seed in SQLite and MySQL (1000 when empty)
+        type: number
 
 jobs:
   load-test:
+    if: github.event_name != 'schedule' || github.repository == 'FreeDSx/LDAP'
     runs-on: ubuntu-latest
-    name: ${{ matrix.profile }}
+    timeout-minutes: 30
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        # Shared runners are a regression check, not a load-test data point, so they seed a smaller directory than the default.
+        # Shared machines vary too much to judge speed by more than a loose floor.
+        # The fiber runner is tested on PHP 8.6 for its poller, and with {SSHA} because argon2 verification blocks a worker's loop.
+        # In-memory storage scans every entry a filtered search covers, and stays small.
         include:
-          - { id: sqlite-pcntl, php: '8.5', backend: sqlite, runner: pcntl, profile: 'sqlite:pcntl', workers: 1, entries: 1000, args: '' }
-          # The fiber runner is tested on PHP 8.6 for its poller, and with {SSHA} because argon2 verification blocks a worker's loop.
-          # In-memory storage scans every entry a filtered search covers and stays small; one worker is a smoke check.
-          - { id: memory-fiber, php: '8.6', backend: memory, runner: fiber, profile: 'memory:fiber', workers: 1, entries: 100,  args: '--password-hash=ssha' }
-          # The worker count is left to auto-detect, for a pool on whatever cores the runner has.
-          - { id: sqlite-fiber, php: '8.6', backend: sqlite, runner: fiber, profile: 'sqlite:fiber', workers: 0, entries: 1000, args: '--password-hash=ssha' }
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v3
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php }}
-          extensions: pdo_sqlite, pcntl, opcache
-          coverage: none
-          ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
-
-      - name: Get Composer Cache Directory
-        id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      # Restores the newest cache, which the build saves whenever the resolved lock changes.
-      - name: Restore Composer cache
-        uses: actions/cache/restore@v3
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install Composer dependencies
-        run: composer install --no-progress --prefer-dist --optimize-autoloader
-
-      - name: Run load test
-        uses: nick-fields/retry@v3
-        with:
-          max_attempts: 3
-          timeout_minutes: 5
-          command: |
-            php tests/bin/ldap-load-test.php \
-              --backend=${{ matrix.backend }} \
-              --runner=${{ matrix.runner }} \
-              --ci-profile=${{ matrix.profile }} \
-              --workers=${{ matrix.workers }} \
-              --seed-entries=${{ matrix.entries }} \
-              --features=production \
-              --duration=15 --warmup=3 --clients=16 --rng-seed=1 \
-              --output=json \
-              --threshold-report=threshold-${{ matrix.id }}.json \
-              ${{ matrix.args }} \
-              > raw-${{ matrix.id }}.json
-
-      - name: Upload load-test artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: load-test-${{ matrix.id }}
-          path: |
-            raw-*.json
-            threshold-*.json
-
-  load-test-mysql:
-    runs-on: ubuntu-latest
-    name: mysql + ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: pcntl, php: '8.5', profile: 'mysql:pcntl', workers: 1, args: '' }
-          # The worker count is left to auto-detect, with {SSHA} because argon2 verification blocks a worker's loop.
-          - { runner: fiber, php: '8.6', profile: 'mysql:fiber', workers: 0, args: '--password-hash=ssha' }
+          - name: PCNTL with SQLite
+            php: '8.5'
+            backend: sqlite
+            args: --runner=pcntl --ci-profile=sqlite:pcntl
+          - name: PCNTL with MySQL
+            php: '8.5'
+            backend: mysql
+            database: 'mysql:8.0'
+            args: --runner=pcntl --ci-profile=mysql:pcntl
+          - name: Fiber with memory
+            php: '8.6'
+            backend: memory
+            entries: 100
+            args: --runner=fiber --workers=1 --password-hash=ssha --ci-profile=memory:fiber
+          - name: Fiber with SQLite
+            php: '8.6'
+            backend: sqlite
+            args: --runner=fiber --workers=1 --password-hash=ssha --max-errors=0
+          - name: Fiber with MySQL
+            php: '8.6'
+            backend: mysql
+            database: 'mysql:8.0'
+            args: --runner=fiber --workers=1 --password-hash=ssha --max-errors=0
+          # The worker count is left to auto-detect, for a pool on whatever cores the machine has.
+          - name: Fiber pool with SQLite
+            php: '8.6'
+            backend: sqlite
+            args: --runner=fiber --workers=0 --password-hash=ssha --ci-profile=sqlite:fiber
+          - name: Fiber pool with MySQL
+            php: '8.6'
+            backend: mysql
+            database: 'mysql:8.0'
+            args: --runner=fiber --workers=0 --password-hash=ssha --ci-profile=mysql:fiber
     services:
+      # Without an image the service is left out.
       mysql:
-        image: mysql:8.0
+        image: ${{ matrix.database }}
         env:
           MYSQL_ROOT_PASSWORD: root
           MYSQL_DATABASE: freedsx
@@ -115,12 +86,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v3
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: pdo_mysql, pcntl, opcache
+          extensions: pdo_sqlite, pdo_mysql, pcntl, opcache
           coverage: none
           ini-values: opcache.enable_cli=1, opcache.jit_buffer_size=128M, opcache.jit=function
 
@@ -139,34 +112,31 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader
 
+      # Never retried, since an error that happens once is what this looks for.
       - name: Run load test
-        uses: nick-fields/retry@v3
         env:
           MYSQL_DSN: 'mysql:host=127.0.0.1;port=3306;dbname=freedsx'
           MYSQL_USER: root
           MYSQL_PASSWORD: root
-        with:
-          max_attempts: 3
-          timeout_minutes: 5
-          command: |
-            php tests/bin/ldap-load-test.php \
-              --backend=mysql \
-              --runner=${{ matrix.runner }} \
-              --ci-profile=${{ matrix.profile }} \
-              --workers=${{ matrix.workers }} \
-              --seed-entries=1000 \
-              --features=production \
-              --duration=15 --warmup=3 --clients=16 --rng-seed=1 \
-              --output=json \
-              --threshold-report=threshold-mysql-${{ matrix.runner }}.json \
-              ${{ matrix.args }} \
-              > raw-mysql-${{ matrix.runner }}.json
+        # The default shell ignores a failure ahead of a pipe.
+        shell: bash
+        run: |
+          php tests/bin/ldap-load-test.php \
+            --backend=${{ matrix.backend }} \
+            --seed-entries=${{ matrix.entries || inputs.entries || 1000 }} \
+            --features=production \
+            --duration=${{ inputs.duration || 60 }} \
+            --warmup=3 \
+            --clients=${{ inputs.clients || 16 }} \
+            --rng-seed=1 \
+            ${{ matrix.args }} \
+            2>&1 | tee report.txt
 
-      - name: Upload load-test artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: load-test-mysql-${{ matrix.runner }}
-          path: |
-            raw-*.json
-            threshold-*.json
+      - name: Show the report in the summary
+        if: always() && hashFiles('report.txt') != ''
+        run: |
+          {
+            echo '```'
+            cat report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
