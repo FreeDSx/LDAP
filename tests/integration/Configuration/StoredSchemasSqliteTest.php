@@ -93,6 +93,80 @@ final class StoredSchemasSqliteTest extends TestCase
         acmeColor: Blue
         LDIF;
 
+    private const POSIX_GROUP_DN = 'cn=staff,dc=foo,dc=bar';
+
+    private const POSIX_GROUP = self::DOMAIN . <<<LDIF
+
+
+        dn: cn=staff,dc=foo,dc=bar
+        objectClass: groupOfNames
+        objectClass: posixGroup
+        cn: staff
+        gidNumber: 10
+        LDIF;
+
+    public function test_the_first_start_stores_the_nis_schema(): void
+    {
+        $this->start();
+
+        self::assertNotNull($this->stored(SchemaSetFixture::dn('nis')));
+    }
+
+    public function test_the_nis_schema_stays_out_once_the_first_start_left_it_out(): void
+    {
+        $this->start($this->optionsWithoutNis());
+
+        $this->start();
+
+        self::assertNull($this->stored(SchemaSetFixture::dn('nis')));
+        self::assertNull(
+            Container::forServer($this->defaultOptions())
+                ->get(Schema::class)
+                ->getAttributeType('uidNumber'),
+        );
+    }
+
+    public function test_leaving_out_the_nis_schema_once_it_is_stored_is_reported(): void
+    {
+        $this->start();
+        $logger = new RecordingLogger();
+
+        $this->start($this->optionsWithoutNis()->setLogger($logger));
+
+        self::assertSame(
+            [SchemaSetFixture::dn('nis')],
+            $logger->valuesOf(
+                ServerEvent::ConfigOverridden,
+                EventContext::DN,
+            ),
+        );
+    }
+
+    public function test_a_group_of_names_can_be_a_posix_group_once_rfc2307bis_replaces_nis(): void
+    {
+        $this->start($this->optionsWithRfc2307bis());
+
+        $this->server()->seed(new StringLdifLoader(self::POSIX_GROUP));
+
+        self::assertNotNull($this->stored(self::POSIX_GROUP_DN));
+    }
+
+    public function test_the_default_settings_report_nothing_about_another_nis_schema_that_is_stored(): void
+    {
+        $this->start($this->optionsWithRfc2307bis());
+        $logger = new RecordingLogger();
+
+        $this->start($this->defaultOptions()->setLogger($logger));
+
+        self::assertSame(
+            [],
+            $logger->valuesOf(
+                ServerEvent::ConfigOverridden,
+                EventContext::DN,
+            ),
+        );
+    }
+
     public function test_a_set_stored_on_the_first_start_is_served_without_being_configured(): void
     {
         $this->start($this->optionsWith());
@@ -281,10 +355,8 @@ final class StoredSchemasSqliteTest extends TestCase
         ];
     }
 
-    public function test_a_seed_may_use_a_set_configured_after_the_first_start_and_not_stored_yet(): void
+    public function test_a_seed_before_the_first_start_may_use_a_configured_set(): void
     {
-        $this->start();
-
         (new LdapServer($this->optionsWith()))->seed(new StringLdifLoader(self::CONTENT));
         $this->start($this->optionsWith());
 
@@ -521,6 +593,25 @@ final class StoredSchemasSqliteTest extends TestCase
                 '( broken',
             ),
         );
+    }
+
+    private function optionsWithoutNis(): ServerOptions
+    {
+        $options = $this->defaultOptions();
+        $options->getInitialSettings()->removeSchema('nis');
+
+        return $options;
+    }
+
+    private function optionsWithRfc2307bis(): ServerOptions
+    {
+        $options = $this->optionsWithoutNis();
+        $options->getInitialSettings()->addSchema(
+            'nis',
+            new LdifSchemaSource(__DIR__ . '/../../resources/schema/rfc2307bis.ldif'),
+        );
+
+        return $options;
     }
 
     private function optionsWith(string $equality = MatchingRuleOid::OID_CASE_IGNORE_MATCH): ServerOptions

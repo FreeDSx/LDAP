@@ -460,7 +460,7 @@ final class ServerOptionsTest extends TestCase
         $schema = $this->subject->getSchema();
 
         self::assertNotNull($schema->getAttributeType(AttributeTypeOid::NAME_CN));
-        self::assertNotNull($schema->getAttributeType(NisAttributeTypeOid::NAME_UID_NUMBER));
+        self::assertNull($schema->getAttributeType(NisAttributeTypeOid::NAME_UID_NUMBER));
         self::assertNotNull($schema->getAttributeType(PasswordPolicyOid::NAME_PWD_MIN_LENGTH));
         self::assertNotNull($schema->getObjectClass(PasswordPolicyOid::NAME_PWD_POLICY));
     }

@@ -35,6 +35,7 @@ readonly class SchemaKind implements InitialEntryKindInterface
     public function __construct(
         private StoredSchemas $stored,
         private InitialSchemas $initial,
+        private InitialSchemas $defaults,
     ) {}
 
     public function container(): ConfigDn
@@ -52,6 +53,14 @@ readonly class SchemaKind implements InitialEntryKindInterface
         return array_map(
             SchemaEntry::build(...),
             $this->initial->sets(),
+        );
+    }
+
+    public function defaults(): array
+    {
+        return array_map(
+            SchemaEntry::build(...),
+            $this->defaults->sets(),
         );
     }
 

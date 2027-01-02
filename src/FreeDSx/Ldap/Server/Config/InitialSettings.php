@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Config;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
+use FreeDSx\Ldap\Schema\SchemaResource;
 use FreeDSx\Ldap\Schema\SchemaSourceInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AccessSettings;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
@@ -27,8 +28,7 @@ use FreeDSx\Ldap\Server\PasswordPolicy\PasswordPolicy;
 use SensitiveParameter;
 
 use function array_keys;
-use function array_map;
-use function strval;
+use function sprintf;
 
 /**
  * The values the server's own entries are first stored with, after which the directory owns them.
@@ -44,7 +44,7 @@ final class InitialSettings
     /**
      * @var array<string, SchemaSourceInterface>
      */
-    private array $schemas = [];
+    private array $schemas = ['nis' => SchemaResource::Nis];
 
     /**
      * @param ?string $managerPassword Given hashed; a manager without one cannot bind with a password.
@@ -183,16 +183,57 @@ final class InitialSettings
         if ($name === '') {
             throw new InvalidArgumentException('A schema must have a name.');
         }
-        EntryName::assertDistinct(
-            ConfigDn::Schemas,
-            $name,
-            ...array_map(
-                strval(...),
-                array_keys($this->schemas),
-            ),
-        );
+        $used = $this->findSchemaName($name);
+        if ($used !== null) {
+            throw new InvalidArgumentException(sprintf(
+                'The name "%s" is already used. Remove that schema first to replace it.',
+                $used,
+            ));
+        }
         $this->schemas[$name] = $source;
 
         return $this;
+    }
+
+    /**
+     * Leaves out the schema added under the name, such as the default "nis".
+     *
+     * @throws InvalidArgumentException when no schema has the name
+     */
+    public function removeSchema(string $name): self
+    {
+        $used = $this->findSchemaName($name);
+        if ($used === null) {
+            throw new InvalidArgumentException(sprintf(
+                'There is no schema named "%s" to remove.',
+                $name,
+            ));
+        }
+        unset($this->schemas[$used]);
+
+        return $this;
+    }
+
+    private function findSchemaName(string $name): ?string
+    {
+        $dn = EntryName::toDn(
+            $name,
+            ConfigDn::Schemas,
+        );
+
+        foreach (array_keys($this->schemas) as $used) {
+            // A numeric name such as "1" arrives as an integer key.
+            $used = (string) $used;
+            $usedDn = EntryName::toDn(
+                $used,
+                ConfigDn::Schemas,
+            );
+
+            if ($usedDn->equals($dn)) {
+                return $used;
+            }
+        }
+
+        return null;
     }
 }

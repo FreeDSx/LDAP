@@ -29,7 +29,6 @@ final class SchemaConfig
 {
     private const SHIPPED = [
         SchemaResource::Core,
-        SchemaResource::Nis,
         SchemaResource::PasswordPolicy,
         SchemaResource::Config,
     ];

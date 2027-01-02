@@ -20,9 +20,8 @@ use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Schema\Definition\AttributeTypeOid;
 use FreeDSx\Ldap\Server\Configuration\Directory\Section\SettingValues;
 
-use function array_map;
-use function array_unique;
 use function count;
+use function sprintf;
 use function strtolower;
 
 /**
@@ -65,16 +64,21 @@ readonly class EntryName
         ConfigDn $container,
         string ...$names,
     ): void {
-        $entries = array_map(
-            static fn(string $name): string => self::toDn(
+        $used = [];
+
+        foreach ($names as $name) {
+            $entry = self::toDn(
                 $name,
                 $container,
-            )->normalizedString(),
-            $names,
-        );
+            )->normalizedString();
 
-        if (count(array_unique($entries)) !== count($entries)) {
-            throw new InvalidArgumentException('Each rule or schema must have a name of its own.');
+            if (isset($used[$entry])) {
+                throw new InvalidArgumentException(sprintf(
+                    'The name "%s" is already used. Each rule must have a name of its own.',
+                    $name,
+                ));
+            }
+            $used[$entry] = true;
         }
     }
 }

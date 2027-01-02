@@ -124,18 +124,6 @@ final class ServedSchemasTest extends TestCase
         );
     }
 
-    public function test_the_configured_sets_count_as_stored_only_after_the_first_start(): void
-    {
-        $before = $this->subject->read();
-        $this->storage->store(self::initializedContainer());
-        $this->storage->store(EntryFixture::withUuid(SchemaSetFixture::entry('configured')));
-
-        self::assertSame(
-            [false, true],
-            [$before->isStored, $this->subject->read()->isStored],
-        );
-    }
-
     public function test_the_time_changes_only_with_the_sets(): void
     {
         $first = $this->subject->read();

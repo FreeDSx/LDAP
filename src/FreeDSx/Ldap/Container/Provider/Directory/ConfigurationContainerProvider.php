@@ -31,6 +31,7 @@ use FreeDSx\Ldap\Server\Backend\Storage\Contract\WriteEntryInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Journal\Capture\ChangeRecorderInterface;
 use FreeDSx\Ldap\Server\Backend\Write\WriteOperationDispatcher;
 use FreeDSx\Ldap\Server\Backend\Write\WriterStanding;
+use FreeDSx\Ldap\Server\Config\InitialSettings;
 use FreeDSx\Ldap\Server\Config\ListenerProtection;
 use FreeDSx\Ldap\Server\Config\Replication\ReplicationSettingsSourceInterface;
 use FreeDSx\Ldap\Server\Config\Stored\AuthSettings;
@@ -98,6 +99,7 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextKeyInitializer;
 use FreeDSx\Ldap\Server\NamingContext\NamingContextRegistry;
 use FreeDSx\Ldap\Server\PasswordPolicy\Account\AccountStateEvaluator;
+use FreeDSx\Ldap\Server\System\Clock\ClockInterface;
 use FreeDSx\Ldap\ServerOptions;
 use FreeDSx\Ldap\Sync\Consumer\Checkpoint\SharedSyncState;
 use FreeDSx\Ldap\Sync\Consumer\Readiness\SyncStateInitializer;
@@ -327,24 +329,32 @@ final class ConfigurationContainerProvider implements ContainerProviderInterface
      */
     private function makeSchemaInitializer(Container $container): SchemaFingerprintInitializer
     {
-        $stored = $container->get(StoredSchemas::class);
-        $options = $container->get(ServerOptions::class);
-        $storesNone = $options->getReplicationConfig()->isConsumer()
-            || $options->getInitialSettings()->getSchemas() === [];
+        $isConsumer = $container->get(ServerOptions::class)
+            ->getReplicationConfig()
+            ->isConsumer();
 
         return new SchemaFingerprintInitializer(
             $container->get(SchemaFingerprintRecorder::class),
-            $stored,
             $container->get(TransactionalWriteInterface::class),
-            $storesNone
+            $isConsumer
                 ? null
                 : $this->makeInitialEntryInitializer(
                     $container,
-                    new SchemaKind(
-                        $stored,
-                        $container->get(InitialSchemas::class),
-                    ),
+                    $this->makeSchemaKind($container),
                 ),
+        );
+    }
+
+    private function makeSchemaKind(Container $container): SchemaKind
+    {
+        return new SchemaKind(
+            $container->get(StoredSchemas::class),
+            $container->get(InitialSchemas::class),
+            new InitialSchemas(
+                (new InitialSettings())->getSchemas(),
+                $container->get(SchemaAssembly::class),
+                $container->get(ClockInterface::class),
+            ),
         );
     }
 

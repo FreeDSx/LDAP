@@ -35,10 +35,12 @@ final class InitialSchemasTest extends TestCase
         $source
             ->method('load')
             ->willReturn(SchemaSetFixture::set('any')->definitions);
-        $settings = (new InitialSettings())->addSchema(
-            '1',
-            $source,
-        );
+        $settings = (new InitialSettings())
+            ->removeSchema('nis')
+            ->addSchema(
+                '1',
+                $source,
+            );
 
         self::assertSame(
             ['1'],
@@ -55,6 +57,14 @@ final class InitialSchemasTest extends TestCase
         $this->expectExceptionMessage(SchemaSetFixture::dn('missing'));
 
         self::schemasFrom(['missing' => new LdifSchemaSource(__DIR__ . '/no-such-file.ldif')])->sets();
+    }
+
+    public function test_a_source_that_defines_nothing_is_refused(): void
+    {
+        $this->expectException(UnreadableEntryException::class);
+        $this->expectExceptionMessage('defines no attribute type, object class or syntax');
+
+        self::schemasFrom(['empty' => FixedSchemaSource::withAttributeTypes()])->sets();
     }
 
     public function test_a_definition_is_refused_for_what_its_entry_would_read_back_as(): void

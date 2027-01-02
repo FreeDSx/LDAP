@@ -43,6 +43,11 @@ interface InitialEntryKindInterface
     public function configured(): array;
 
     /**
+     * @return list<Entry> Each one a server given no settings would first store.
+     */
+    public function defaults(): array;
+
+    /**
      * Whether the directory stores one, readable or not.
      *
      * @throws InvalidArgumentException when one that may not be left out cannot be read
