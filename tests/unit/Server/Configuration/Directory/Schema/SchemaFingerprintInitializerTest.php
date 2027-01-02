@@ -22,8 +22,8 @@ use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprint;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\StoredSchemas;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryInitializer;
 use FreeDSx\Ldap\Server\Configuration\Directory\Seed\SeededEntryInitializer;
-use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
@@ -44,7 +44,10 @@ final class SchemaFingerprintInitializerTest extends TestCase
         $this->transaction
             ->method('atomic')
             ->willReturnCallback($this->storage->atomic(...));
-        $sets = $this->createStub(DirectoryInitializerInterface::class);
+        $sets = $this->createStub(InitialEntryInitializer::class);
+        $sets
+            ->method('isYetToStore')
+            ->willReturnCallback($this->isYetToStore(...));
         $sets
             ->method('initialize')
             ->willReturnCallback($this->storeConfigured(...));
@@ -97,22 +100,24 @@ final class SchemaFingerprintInitializerTest extends TestCase
         );
     }
 
-    private function initializerOf(?DirectoryInitializerInterface $sets): SchemaFingerprintInitializer
+    private function initializerOf(?InitialEntryInitializer $sets): SchemaFingerprintInitializer
     {
-        $stored = new StoredSchemas(
-            $this->storage,
-            $this->storage,
-        );
-
         return new SchemaFingerprintInitializer(
             new SchemaFingerprintRecorder(
-                $stored,
+                new StoredSchemas(
+                    $this->storage,
+                    $this->storage,
+                ),
                 $this->storage,
             ),
-            $stored,
             $this->transaction,
             $sets,
         );
+    }
+
+    private function isYetToStore(): bool
+    {
+        return $this->storage->find(ConfigDn::Schemas->dn()->normalize()) === null;
     }
 
     private function storeConfigured(): void

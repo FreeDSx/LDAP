@@ -14,13 +14,9 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check;
 
 use FreeDSx\Ldap\Schema\Definition\AttributeType;
-use FreeDSx\Ldap\Schema\Definition\LdapSyntax;
 use FreeDSx\Ldap\Schema\Definition\ObjectClass;
 use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSet;
-
-use function array_map;
-use function array_merge;
 
 /**
  * A schema set with what its definitions are checked against.
@@ -40,7 +36,7 @@ readonly class CheckedSchemaSet
         public SchemaSet $set,
         public Schema $shipped,
         public Schema $complete,
-        private array $earlier = [],
+        public array $earlier = [],
     ) {}
 
     /**
@@ -57,16 +53,5 @@ readonly class CheckedSchemaSet
     public function objectClasses(): array
     {
         return $this->set->definitions->getObjectClasses();
-    }
-
-    /**
-     * @return list<AttributeType|ObjectClass|LdapSyntax> Those of the earlier sets, followed by those of this one.
-     */
-    public function definitionsSoFar(): array
-    {
-        return array_merge(...array_map(
-            static fn(SchemaSet $set): array => $set->all(),
-            [...$this->earlier, $this->set],
-        ));
     }
 }

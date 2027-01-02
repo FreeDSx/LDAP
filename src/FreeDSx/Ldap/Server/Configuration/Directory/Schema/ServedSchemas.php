@@ -59,7 +59,7 @@ class ServedSchemas
         }
         $content = self::contentOf($sets);
 
-        if ($this->served?->isStored === $isStored && $content === $this->servedContent) {
+        if ($this->served !== null && $content === $this->servedContent) {
             return $this->served;
         }
         $served = new ResolvedSchema(
@@ -70,7 +70,6 @@ class ServedSchemas
             $this->assembly->replacedBy($sets),
             $this->assembly->brokenBy($sets),
             SchemaFingerprint::of($sets),
-            $isStored,
         );
         $this->servedContent = $content;
 

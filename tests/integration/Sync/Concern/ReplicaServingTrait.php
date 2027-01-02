@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Tests\Integration\FreeDSx\Ldap\Sync\Concern;
 
 use FreeDSx\Ldap\Entry\Entry;
+use FreeDSx\Ldap\Exception\NoticeOfDisconnectException;
 use FreeDSx\Ldap\Exception\OperationException;
 use FreeDSx\Ldap\LdapClient;
 use FreeDSx\Ldap\Operation\ResultCode;
@@ -51,7 +52,7 @@ trait ReplicaServingTrait
     protected function waitForReplicaReady(float $timeoutSeconds = 15.0): void
     {
         $isReady = $this->pollUntil(
-            fn(): bool => $this->asManager(static fn(LdapClient $manager): bool => $manager->read(
+            fn(): bool => $this->isServed(static fn(LdapClient $manager): bool => $manager->read(
                 ConfigDn::DataSync->value,
                 [DataSyncMarker::BASE],
             )?->has(DataSyncMarker::BASE) === true),
@@ -72,15 +73,30 @@ trait ReplicaServingTrait
     }
 
     /**
+     * @throws NoticeOfDisconnectException
      * @throws OperationException
      */
     protected function replicaServes(): bool
     {
-        try {
-            $this->asManager(static fn(LdapClient $manager): mixed => $manager->read('dc=foo,dc=bar'));
+        return $this->isServed(static function (LdapClient $manager): bool {
+            $manager->read('dc=foo,dc=bar');
 
             return true;
-        } catch (OperationException $e) {
+        });
+    }
+
+    /**
+     * @param callable(LdapClient): bool $check
+     *
+     * @throws NoticeOfDisconnectException
+     * @throws OperationException
+     */
+    private function isServed(callable $check): bool
+    {
+        try {
+            return $this->asManager($check);
+        } catch (OperationException|NoticeOfDisconnectException $e) {
+            // A replica that takes the schema of its provider ends a search in progress.
             if ($e->getCode() !== ResultCode::UNAVAILABLE) {
                 throw $e;
             }

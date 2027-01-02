@@ -83,10 +83,12 @@ class InitialSchemas
             $name = (string) $name;
 
             try {
-                $sets[] = self::asStored(new SchemaSet(
+                $given = new SchemaSet(
                     $name,
                     $source->load(),
-                ));
+                );
+                self::assertNotEmpty($given);
+                $sets[] = self::asStored($given);
             } catch (SchemaParseException|InvalidArgumentException $e) {
                 throw new UnreadableEntryException(
                     EntryName::toDn(
@@ -102,6 +104,18 @@ class InitialSchemas
         }
 
         return $sets;
+    }
+
+    /**
+     * A file that names its definitions in another way than the standard attributes reads as an empty schema.
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function assertNotEmpty(SchemaSet $given): void
+    {
+        if ($given->all() === []) {
+            throw new InvalidArgumentException('The schema defines no attribute type, object class or syntax.');
+        }
     }
 
     /**

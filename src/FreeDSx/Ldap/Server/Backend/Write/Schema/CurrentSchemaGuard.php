@@ -20,7 +20,6 @@ use FreeDSx\Ldap\Schema\ResolvedSchema;
 use FreeDSx\Ldap\Server\Backend\Storage\Capability\SchemaAdoption\SchemaFingerprintStoreInterface;
 use FreeDSx\Ldap\Server\Backend\Storage\Exception\OutdatedSchemaException;
 use FreeDSx\Ldap\Server\Configuration\Directory\ConfigDn;
-use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprint;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaFingerprintRecorder;
 use FreeDSx\Ldap\Server\Configuration\ReloadRequesterInterface;
 
@@ -87,7 +86,7 @@ readonly class CurrentSchemaGuard
     {
         $stored = $this->fingerprints->holdSchemaFingerprint();
 
-        if ($stored === null || $stored === $this->schema->fingerprint || $this->isYetToBeStored($stored)) {
+        if ($stored === null || $stored === $this->schema->fingerprint) {
             return;
         }
 
@@ -95,11 +94,5 @@ readonly class CurrentSchemaGuard
         $this->reloads->request();
 
         throw new OutdatedSchemaException();
-    }
-
-    private function isYetToBeStored(string $stored): bool
-    {
-        return !$this->schema->isStored
-            && $stored === SchemaFingerprint::of([]);
     }
 }

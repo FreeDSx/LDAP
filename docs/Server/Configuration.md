@@ -1304,13 +1304,15 @@ $options = new ServerOptions(
 | `setSearchLimits`    | `SearchLimitSettings`, the [search limits](#stored-search-limits) and their [rules](#stored-search-limit-rules) | the default of each value, no rules |
 | `setEntryLimits`     | `EntryLimitSettings`, the [entry limits](#stored-entry-limits)                           | the default of each value  |
 | `setReplication`     | `ReplicationSettings`, the [replication settings](#stored-replication-settings)          | the default of each value  |
-| `addSchema`          | A [schema of your own](Schema.md#adding-a-schema) under a name                           | none                       |
+| `addSchema`          | A [schema of your own](Schema.md#adding-a-schema) under a name                           | `nis`                      |
+| `removeSchema`       | The name of a schema to [leave out](Schema.md#leaving-out-or-replacing-nis)              | none                       |
 
 A start logs `server.config.overridden` when a value set here to other than its default is not the one the directory
 serves.
 
 A replica stores its own manager password. It uses its other initial settings only until it has its provider's, except
-the password policy, which always comes from the provider. Only its manager password is reported as overridden.
+the password policy and the schemas, which always come from the provider. Only its manager password is reported as
+overridden.
 
 ### Stored Search Limits
 

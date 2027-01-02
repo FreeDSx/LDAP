@@ -9,6 +9,7 @@ Schema Validation
     * [SchemaConfig:setValidationMode](#schemaconfigsetvalidationmode)
 * [Custom Schema](#custom-schema)
     * [Adding a Schema](#adding-a-schema)
+    * [Leaving Out or Replacing NIS](#leaving-out-or-replacing-nis)
     * [Custom Sources](#custom-sources)
         * [What Is Not Read](#what-is-not-read)
         * [SchemaLoadMode](#schemaloadmode)
@@ -189,8 +190,11 @@ Each of these is refused with `constraintViolation`.
 
 ## Custom Schema
 
-The shipped schemas are the RFC 4519/4512 core, the RFC 2307 NIS definitions, the password policy definitions,
-and the definitions of the server's own settings. They are always loaded.
+The shipped schemas are the RFC 4519/4512 core, the password policy definitions, and the definitions of the server's
+own settings. They are always loaded.
+
+The first start also stores the RFC 2307 NIS definitions, as `cn=nis,cn=schema,cn=shared`. They can be
+[left out or replaced](#leaving-out-or-replacing-nis).
 
 Schema is written in RFC 4512 description strings, which is the form every directory publishes and the form
 `.schema` and `.ldif` schema files use. Load those directly rather than transcribing them. Building definitions in
@@ -246,8 +250,22 @@ A new schema is refused when it:
 - Refers to an attribute, object class, syntax or matching rule that does not exist
 - Has a subtype or a [back-link](#back-links) of a password attribute, a
   [confidential attribute](#confidential-attributes), a `freeDSx` attribute or an attribute only the server can write
-- Defines a name or OID differently from another added schema
+- Defines a name or OID differently from another stored schema
 - Adds a [linked attribute](#linked-attributes) or a back-link while the server runs on in-memory storage
+
+### Leaving Out or Replacing NIS
+
+Remove the NIS schema before the first start to leave it out. Add another in its place to replace it, such as
+RFC 2307bis:
+
+```php
+$initialSettings
+    ->removeSchema('nis')
+    ->addSchema(
+        'rfc2307bis',
+        new LdifSchemaSource('/path/to/rfc2307bis.ldif'),
+    );
+```
 
 ### Custom Sources
 

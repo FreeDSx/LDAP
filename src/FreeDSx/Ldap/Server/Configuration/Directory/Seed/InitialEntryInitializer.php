@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Seed;
 
+use FreeDSx\Ldap\Entry\Dn;
 use FreeDSx\Ldap\Entry\Entry;
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Exception\OperationException;
@@ -27,6 +28,8 @@ use FreeDSx\Ldap\Server\Logging\EventLogger;
 use FreeDSx\Ldap\Server\Logging\ServerEvent;
 use FreeDSx\Ldap\Server\Utility\Uuid;
 
+use function array_combine;
+use function array_map;
 use function sprintf;
 
 /**
@@ -51,7 +54,7 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
      */
     public function initialize(): void
     {
-        if ($this->unmarkedContainer() !== null && $this->kind->configured() !== []) {
+        if ($this->isYetToStore()) {
             // Storing only some of the access rules could let in what the others keep out.
             $this->writes->whileHolding(
                 $this->kind->container()->dn(),
@@ -59,10 +62,36 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
             );
         }
 
-        $configured = $this->comparable();
-        if ($configured !== []) {
-            $this->reportOverridden($configured);
+        try {
+            $configured = $this->kind->configured();
+        } catch (UnreadableEntryException $e) {
+            // A file the configured ones came from may be gone after the first start.
+            $this->recordOverridden(
+                $e->dn,
+                [],
+                $e,
+            );
+
+            return;
         }
+
+        $this->reportOverridden($configured);
+    }
+
+    /**
+     * Whether the configured entries were neither stored nor kept out by an earlier start.
+     *
+     * @throws UnreadableEntryException when a configured entry cannot be loaded
+     */
+    public function isYetToStore(): bool
+    {
+        if ($this->unmarkedContainer() === null) {
+            return false;
+        }
+
+        // A later start must not store the defaults that this one leaves out.
+        return $this->kind->configured() !== []
+            || $this->kind->defaults() !== [];
     }
 
     /**
@@ -157,61 +186,70 @@ readonly class InitialEntryInitializer implements DirectoryInitializerInterface
     }
 
     /**
-     * The configured ones, or none when a file they came from is gone after the first start.
-     *
-     * @return list<Entry>
-     */
-    private function comparable(): array
-    {
-        try {
-            return $this->kind->configured();
-        } catch (UnreadableEntryException $e) {
-            $this->events->record(
-                ServerEvent::ConfigOverridden,
-                [
-                    EventContext::DN => $e->dn->toString(),
-                    EventContext::SETTINGS => [],
-                ],
-                cause: $e,
-            );
-
-            return [];
-        }
-    }
-
-    /**
      * @param list<Entry> $configuredEntries
      *
      * @throws InvalidArgumentException
      */
     private function reportOverridden(array $configuredEntries): void
     {
-        $served = [];
+        $configured = self::byDn($configuredEntries);
+        $defaults = self::byDn($this->kind->defaults());
+        $compared = $configured + $defaults;
 
-        foreach ($this->kind->stored() as $entry) {
-            $served[$entry->getDn()->normalizedString()] = $entry;
+        if ($compared === []) {
+            return;
         }
+        $stored = self::byDn($this->kind->stored());
 
-        foreach ($configuredEntries as $configured) {
-            $dn = $configured->getDn();
-            $entry = $served[$dn->normalizedString()] ?? new Entry($dn);
+        foreach ($compared as $key => $entry) {
+            $none = new Entry($entry->getDn());
+            $served = $stored[$key] ?? $none;
             $overridden = OverriddenSettings::between(
-                $configured,
-                $entry,
-                $entry,
+                $configured[$key] ?? $none,
+                $defaults[$key] ?? $served,
+                $served,
             );
 
-            if ($overridden === []) {
-                continue;
+            if ($overridden !== []) {
+                $this->recordOverridden(
+                    $served->getDn(),
+                    $overridden,
+                );
             }
-
-            $this->events->record(
-                ServerEvent::ConfigOverridden,
-                [
-                    EventContext::DN => $entry->getDn()->toString(),
-                    EventContext::SETTINGS => $overridden,
-                ],
-            );
         }
+    }
+
+    /**
+     * @param list<Entry> $entries
+     *
+     * @return array<string, Entry>
+     */
+    private static function byDn(array $entries): array
+    {
+        return array_combine(
+            array_map(
+                static fn(Entry $entry): string => $entry->getDn()->normalizedString(),
+                $entries,
+            ),
+            $entries,
+        );
+    }
+
+    /**
+     * @param list<string> $settings
+     */
+    private function recordOverridden(
+        Dn $dn,
+        array $settings,
+        ?UnreadableEntryException $cause = null,
+    ): void {
+        $this->events->record(
+            ServerEvent::ConfigOverridden,
+            [
+                EventContext::DN => $dn->toString(),
+                EventContext::SETTINGS => $settings,
+            ],
+            cause: $cause,
+        );
     }
 }

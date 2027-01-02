@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace FreeDSx\Ldap\Server\Configuration\Directory\Schema;
 
 use FreeDSx\Ldap\Server\Backend\Storage\Contract\TransactionalWriteInterface;
+use FreeDSx\Ldap\Server\Configuration\Directory\Seed\InitialEntryInitializer;
 use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 
 /**
@@ -26,19 +27,20 @@ use FreeDSx\Ldap\Server\Initialization\DirectoryInitializerInterface;
 readonly class SchemaFingerprintInitializer implements DirectoryInitializerInterface
 {
     /**
-     * @param ?DirectoryInitializerInterface $sets null on a server with no sets of its own to store
+     * @param ?InitialEntryInitializer $sets null on a server that gets its sets from another
      */
     public function __construct(
         private SchemaFingerprintRecorder $recorder,
-        private StoredSchemas $stored,
         private TransactionalWriteInterface $transaction,
-        private ?DirectoryInitializerInterface $sets,
+        private ?InitialEntryInitializer $sets,
     ) {}
 
     public function initialize(): void
     {
+        $isYetToStore = $this->sets?->isYetToStore() ?? false;
+
         // An ordinary start must not wait for the writes of another server.
-        if ($this->hasStoredSets() && $this->recorder->isRecorded()) {
+        if (!$isYetToStore && $this->recorder->isRecorded()) {
             $this->storeSets();
 
             return;
@@ -47,12 +49,6 @@ readonly class SchemaFingerprintInitializer implements DirectoryInitializerInter
         $this->transaction->atomic(function (): void {
             $this->recorder->recordAfter($this->storeSets(...));
         });
-    }
-
-    private function hasStoredSets(): bool
-    {
-        return $this->sets === null
-            || $this->stored->isInitialized();
     }
 
     private function storeSets(): void

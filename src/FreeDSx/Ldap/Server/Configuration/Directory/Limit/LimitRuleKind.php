@@ -57,6 +57,11 @@ readonly class LimitRuleKind implements InitialEntryKindInterface
         );
     }
 
+    public function defaults(): array
+    {
+        return [];
+    }
+
     /**
      * @throws UnreadableEntryException when any rule cannot be read
      */

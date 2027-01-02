@@ -15,6 +15,7 @@ namespace Tests\Unit\FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check;
 
 use FreeDSx\Ldap\Exception\InvalidArgumentException;
 use FreeDSx\Ldap\Server\Configuration\Directory\Schema\Check\DistinctDefinitionsCheck;
+use FreeDSx\Ldap\Server\Configuration\Directory\Schema\SchemaSet;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FreeDSx\Ldap\Server\Configuration\SchemaSetFixture;
@@ -32,7 +33,7 @@ final class DistinctDefinitionsCheckTest extends TestCase
     public function test_a_set_is_refused_when_an_earlier_one_differs_on(string $earlier): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('is used by two different definitions');
+        $this->expectExceptionMessage('is used by two different definitions. The other one is in the schema "earlier".');
 
         $this->subject->check(SchemaSetFixture::checked(
             SchemaSetFixture::set('acme'),
@@ -53,6 +54,35 @@ final class DistinctDefinitionsCheckTest extends TestCase
         ];
         yield 'the same OID' => [
             "( 1.3.6.1.4.1.99999.20.1 NAME 'acmeShade' SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )",
+        ];
+    }
+
+    #[DataProvider('earlierProvider')]
+    public function test_a_set_that_clashes_with_itself_is_refused_without_blaming(SchemaSet ...$earlier): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('/is used by two different definitions\.$/');
+
+        $this->subject->check(SchemaSetFixture::checked(
+            SchemaSetFixture::set(
+                'acme',
+                objectClasses: ["( 1.3.6.1.4.1.99999.20.9 NAME 'acmeColor' AUXILIARY )"],
+            ),
+            ...$earlier,
+        ));
+    }
+
+    /**
+     * @return iterable<string, list<SchemaSet>>
+     */
+    public static function earlierProvider(): iterable
+    {
+        yield 'any when there is no other' => [];
+        yield 'an earlier one' => [
+            SchemaSetFixture::set(
+                'earlier',
+                [SchemaSetFixture::BADGE],
+            ),
         ];
     }
 

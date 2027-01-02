@@ -106,7 +106,7 @@ final class EntryNameTest extends TestCase
     public function test_names_that_differ_only_in_case_are_not_distinct(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('a name of its own');
+        $this->expectExceptionMessage('The name "HR Sync" is already used.');
 
         EntryName::assertDistinct(
             ConfigDn::Limits,

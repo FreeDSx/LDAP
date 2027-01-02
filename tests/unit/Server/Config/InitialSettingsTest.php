@@ -118,6 +118,23 @@ final class InitialSettingsTest extends TestCase
         );
     }
 
+    public function test_removing_a_schema_that_was_never_added_is_refused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->subject->removeSchema('acme');
+    }
+
+    public function test_a_schema_is_removed_by_its_name_in_a_different_case(): void
+    {
+        $this->subject->removeSchema('NIS');
+
+        self::assertSame(
+            [],
+            $this->subject->getSchemas(),
+        );
+    }
+
     #[DataProvider('refusedSchemaNameProvider')]
     public function test_a_schema_is_refused_with(string $name): void
     {

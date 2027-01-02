@@ -28,7 +28,6 @@ readonly class ResolvedSchema
      * @param list<string> $replaced The shipped definitions that stored ones are used in place of.
      * @param list<string> $broken The other shipped definitions that refer to one no longer there.
      * @param string $fingerprint Of the definitions it adds to the shipped ones.
-     * @param bool $isStored False for configured definitions that the first start is yet to store.
      */
     public function __construct(
         public Schema $schema,
@@ -36,6 +35,5 @@ readonly class ResolvedSchema
         public array $replaced = [],
         public array $broken = [],
         public string $fingerprint = '',
-        public bool $isStored = true,
     ) {}
 }

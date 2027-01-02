@@ -57,6 +57,11 @@ readonly class AccessRuleKind implements InitialEntryKindInterface
         );
     }
 
+    public function defaults(): array
+    {
+        return [];
+    }
+
     /**
      * @throws UnreadableEntryException when a rule that may be a deny cannot be read
      */

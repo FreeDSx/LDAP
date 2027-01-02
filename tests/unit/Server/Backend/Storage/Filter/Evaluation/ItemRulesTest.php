@@ -17,6 +17,7 @@ use FreeDSx\Ldap\Schema\Definition\MatchingRuleOid;
 use FreeDSx\Ldap\Schema\Matching\Comparator\CaseIgnoreComparator;
 use FreeDSx\Ldap\Schema\Matching\Comparator\IntegerComparator;
 use FreeDSx\Ldap\Schema\Matching\EqualityComparatorResolver;
+use FreeDSx\Ldap\Schema\Schema;
 use FreeDSx\Ldap\Search\Filters;
 use FreeDSx\Ldap\Server\Backend\Storage\Filter\Evaluation\ItemRules;
 use FreeDSx\Ldap\ServerOptions;
@@ -34,7 +35,7 @@ final class ItemRulesTest extends TestCase
 
     protected function setUp(): void
     {
-        $schema = $this->fromContainer(ServerOptions::class)->getSchema();
+        $schema = $this->fromContainer(Schema::class);
 
         $this->subject = new ItemRules(
             $schema,
