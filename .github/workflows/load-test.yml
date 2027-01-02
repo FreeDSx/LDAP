@@ -1,0 +1,12 @@
+name: Load Test
+on:
+  # GitHub runs a schedule only from the default branch, which is not main yet.
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+jobs:
+  main:
+    uses: FreeDSx/LDAP/.github/workflows/load-test.yml@main
+    with:
+      ref: main
